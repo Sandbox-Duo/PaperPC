@@ -41,12 +41,14 @@ known_issues:
   - "O Job Object limita processo/tempo/memória, mas não nega acesso a ficheiros ou rede."
 
 last_change:
-  summary: "Adiciona o Material Lab Liquid Glass à UI egui, com fundo de fitas cromadas, preview de lente arrastável, quatro presets e 18 controlos locais."
+  summary: "Resolução do wallpaper sem alterar o ecrã: corrige o UV do modo Contain (usava cover), evita regenerar a textura quando a resolução não muda e melhora a ampliação com bicúbico Mitchell-Netravali (mantém a redução por área ponderada)."
   files:
-    - "apps/paperpc/src/ui.rs"
-    - "PaperPC.md"
+    - "apps/paperpc/src/main.rs"
+    - "crates/paperpc-renderer/src/image.rs"
+    - "docs/decisions/0019-wallpaper-resolution-quality.md"
+    - "docs/architecture.md"
     - "paperpc_state.yaml"
-  tests: "`cargo fmt --all -- --check`, `cargo check -p paperpc`, `cargo test -p paperpc` (15 testes) e `cargo build -p paperpc` passam. O Material Lab foi aberto visualmente; a interação com presets/arrastamento não foi validada porque houve atividade do utilizador na janela."
-  limitations: "O Material Lab é uma demonstração pintada em egui: refração, blur de framebuffer e integração com o renderer não existem; os controlos não são persistidos nem aplicados ao desktop. O seletor Light/Auto/Dark ainda não altera toda a paleta personalizada. Wallpaper Engine .pkg/.dxs não são suportados."
+  tests: "`cargo fmt --all -- --check`; `cargo test --workspace` (114 passam, 1 ignorado, incluindo 27 em paperpc-renderer e 17 em paperpc) e `cargo build -p paperpc`; smoke test GPU: `render wallpaper` e `--contain` durante 2-3 s em 1920x1080 sem falhas e com o ecrã inalterado."
+  limitations: "O working tree inclui WIP alheio em `ui.rs`, `paperpc-config` (widget_options) e `diagnose.rs`, restaurado de um stash e mantido; só foi ajustado o mínimo para compilar/formatar e um teste incoerente (`widget_options = {}` passa a ser aceite como ausência de opções). A resolução do Windows nunca é alterada; não há vídeo/GIF nem cache em disco. A qualidade é melhorada na geração da textura (CPU); a amostragem no shader continua linear. 2K/4K real e hot-plug completo continuam por validar."
 
-next_prompt: "Continuar a refinar a UI egui em mudanças pequenas: validar presets/arrastamento e responsividade do Material Lab, tornar o seletor de tema coerente com a paleta e preservar o estado vazio/desativado do catálogo. Não integrar efeitos de framebuffer nem alterar o renderer de wallpaper sem requisito verificável."
+next_prompt: "Terminar o WIP de widget_options em paperpc-config, confirmar visualmente o wallpaper no desktop e avaliar 2K/4K real; manter a proibição de alterar a resolução do ecrã."

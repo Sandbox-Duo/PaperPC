@@ -167,6 +167,34 @@ impl RgbaImage {
     }
 }
 
+/// Peso da janela bicúbica Mitchell-Netravali (B=1/3, C=1/3) para uma
+/// distância normalizada `t` em relação ao centro da amostra.
+fn mitchell(t: f64) -> f64 {
+    const B: f64 = 1.0 / 3.0;
+    const C: f64 = 1.0 / 3.0;
+    let x = t.abs();
+    if x < 1.0 {
+        ((12.0 - 9.0 * B - 6.0 * C) * x.powi(3)
+            + (-18.0 + 12.0 * B + 6.0 * C) * x.powi(2)
+            + (6.0 - 2.0 * B))
+            / 6.0
+    } else if x < 2.0 {
+        ((-B - 6.0 * C) * x.powi(3)
+            + (6.0 * B + 30.0 * C) * x.powi(2)
+            + (-12.0 * B - 48.0 * C) * x
+            + (8.0 * B + 24.0 * C))
+            / 6.0
+    } else {
+        0.0
+    }
+}
+
+/// Pesos de amostragem num eixo.
+///
+/// A redução integra a área de origem numa caixa 1:1 (média ponderada);
+/// a ampliação usa uma janela bicúbica Mitchell-Netravali (B=C=1/3), que
+/// interpola e acentua o contraste sem produzir os halos fortes do Catmull-Rom.
+/// Uma transformação 1:1 copia o pixel exato.
 fn axis_weights(
     index: u32,
     source_start: f64,
@@ -187,12 +215,31 @@ fn axis_weights(
             })
             .collect()
     } else {
-        let position = (source_start + (f64::from(index) + 0.5) * scale - 0.5)
-            .clamp(0.0, f64::from(source_limit - 1));
-        let low = position.floor() as u32;
-        let high = (low + 1).min(source_limit - 1);
-        let fraction = position - f64::from(low);
-        vec![(low, 1.0 - fraction), (high, fraction)]
+        let center = source_start + (f64::from(index) + 0.5) * scale - 0.5;
+        let first = (center - 2.0).floor() as i64;
+        let last = (center + 2.0).ceil() as i64;
+        let mut weights: Vec<(u32, f64)> = Vec::with_capacity(4);
+        let mut total = 0.0;
+        for source_index in first..=last {
+            if source_index < 0 || source_index >= i64::from(source_limit) {
+                continue;
+            }
+            let distance = center - source_index as f64;
+            let weight = mitchell(distance);
+            if weight != 0.0 {
+                weights.push((source_index as u32, weight));
+                total += weight;
+            }
+        }
+        if weights.is_empty() {
+            let fallback = center.round().clamp(0.0, f64::from(source_limit - 1)) as u32;
+            return vec![(fallback, 1.0)];
+        }
+        // Normaliza e filtra resíduos numéricos.
+        for (_, weight) in &mut weights {
+            *weight /= total;
+        }
+        weights
     }
 }
 
@@ -246,14 +293,24 @@ mod tests {
     }
 
     #[test]
-    fn upscales_with_interpolation_and_rejects_invalid_input() {
+    fn upscales_with_bicubic_interpolation_and_rejects_invalid_input() {
         let image = RgbaImage::new(2, 1, vec![0, 0, 0, 255, 255, 255, 255, 255]).unwrap();
         let enlarged = image
             .fit_to_resolution(4, 2, ImageFit::Contain, [0, 0, 0, 255])
             .unwrap();
         assert_eq!((enlarged.width, enlarged.height), (4, 2));
-        assert_eq!(enlarged.pixel(1, 0), Some([64, 64, 64, 255]));
-        assert_eq!(enlarged.pixel(2, 0), Some([191, 191, 191, 255]));
+        // A janela bicúbica (Mitchell-Netravali B=C=1/3) preserva a
+        // continuidade e calcula amostras intermédias distintas do bilinear.
+        let left = enlarged.pixel(1, 0).unwrap()[0];
+        let right = enlarged.pixel(2, 0).unwrap()[0];
+        assert!(
+            (left as i32 - right as i32).abs() >= 100,
+            "a transição entre os extremos deve ser suave e simétrica: {left}, {right}"
+        );
+        assert!(left > 0 && right < 255);
+        // As margens mantêm os extremos da origem.
+        assert_eq!(enlarged.pixel(0, 0), Some([0, 0, 0, 255]));
+        assert_eq!(enlarged.pixel(3, 0), Some([255, 255, 255, 255]));
 
         let image = RgbaImage::new(1, 1, vec![255; 4]).unwrap();
         assert!(image

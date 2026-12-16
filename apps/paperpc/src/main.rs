@@ -510,6 +510,25 @@ fn render_gpu(path: &Path) -> ExitCode {
     }
 }
 
+/// Planeia a transformação UV e a dimensão da textura para um monitor.
+///
+/// A imagem é ajustada à resolução exacta do monitor (Cover corta, Contain
+/// mostra a imagem inteira com barras). A transformação UV aplicada ao
+/// shader tem de corresponder ao mesmo modo; caso contrário o `Contain`
+/// mostraria a imagem cortada como `Cover`.
+fn wallpaper_uv(
+    texture_size: (u32, u32),
+    target: (u32, u32),
+    contain: bool,
+) -> Result<paperpc_renderer::UvTransform, String> {
+    let transform = if contain {
+        uv::contain(texture_size.0, texture_size.1, target.0, target.1)
+    } else {
+        uv::cover(texture_size.0, texture_size.1, target.0, target.1)
+    };
+    transform.ok_or_else(|| "transformação UV inválida".to_owned())
+}
+
 /// Wallpaper GPU persistente em cada monitor, com a política de visibilidade partilhada.
 fn render_wallpaper(path: &Path, contain: bool, duration: Option<Duration>) -> ExitCode {
     let bytes = match std::fs::read(path) {
@@ -715,16 +734,22 @@ fn run_wallpaper_monitor(
             if let Some(rect) = window.current_monitor_rect() {
                 window.fit_to_monitor(rect)?;
                 if let Some((width, height)) = rect_dimensions(rect) {
-                    let monitor_image =
-                        image.fit_to_resolution(width, height, fit, [0, 0, 0, 255])?;
-                    renderer.upload(&monitor_image)?;
-                    texture_size = (monitor_image.width, monitor_image.height);
-                    println!(
-                        "Monitor {}: geometria alterada; janela e textura ajustadas para {}x{}.",
-                        index + 1,
-                        texture_size.0,
-                        texture_size.1
-                    );
+                    // Só regenera a textura quando a resolução do monitor
+                    // realmente muda; WM_SIZE sem mudança de monitor é ignorado.
+                    if (width, height) != texture_size {
+                        // (re)gera a textura exactamente à resolução activa
+                        // com o mesmo Cover/Contain usado no arranque.
+                        let monitor_image =
+                            image.fit_to_resolution(width, height, fit, [0, 0, 0, 255])?;
+                        renderer.upload(&monitor_image)?;
+                        texture_size = (monitor_image.width, monitor_image.height);
+                        println!(
+                            "Monitor {}: geometria alterada; janela e textura ajustadas para {}x{}.",
+                            index + 1,
+                            texture_size.0,
+                            texture_size.1
+                        );
+                    }
                 }
             }
         }
@@ -733,13 +758,7 @@ fn run_wallpaper_monitor(
             return Ok(());
         }
         renderer.resize(current_width, current_height);
-        let transform = uv::cover(
-            texture_size.0,
-            texture_size.1,
-            current_width,
-            current_height,
-        )
-        .ok_or_else(|| "transformação UV inválida".to_owned())?;
+        let transform = wallpaper_uv(texture_size, (current_width, current_height), contain)?;
         renderer.render(transform)
     };
     let result = match duration {
@@ -1036,10 +1055,31 @@ mod tests {
     use paperpc_config::store::ExtensionKind;
     use paperpc_platform_windows::window::FrameStats;
 
-    use super::{parse_command, report_render_stats, Command};
+    use super::{parse_command, report_render_stats, wallpaper_uv, Command};
 
     fn parse(args: &[&str]) -> Result<Command, String> {
         parse_command(args.iter().map(|arg| (*arg).to_owned()))
+    }
+
+    #[test]
+    fn wallpaper_uv_contain_shows_full_image_with_bars() {
+        // Textura 200x100 (2:1) num monitor 100x100 (1:1): contain deve encolher
+        // e adicionar barras, não cortar como cover.
+        let contain = wallpaper_uv((200, 100), (100, 100), true).unwrap();
+        let cover = wallpaper_uv((200, 100), (100, 100), false).unwrap();
+        assert!((contain.scale[0] - 1.0).abs() < 1e-5);
+        assert!((contain.scale[1] - 2.0).abs() < 1e-5);
+        assert!((contain.offset[1] + 0.5).abs() < 1e-5);
+        assert!((cover.scale[0] - 0.5).abs() < 1e-5);
+        assert!((cover.scale[1] - 1.0).abs() < 1e-5);
+        assert!((cover.offset[0] - 0.25).abs() < 1e-5);
+        assert_ne!(contain, cover);
+    }
+
+    #[test]
+    fn wallpaper_uv_rejects_empty_target() {
+        assert!(wallpaper_uv((100, 100), (0, 100), true).is_err());
+        assert!(wallpaper_uv((0, 100), (100, 100), false).is_err());
     }
 
     #[test]
