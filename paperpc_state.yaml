@@ -1,17 +1,17 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 31
-branch: main
+current_turn: 32
+branch: liquid-glass-ui
 
 status:
   implemented:
     - "CLI de configuração: validação Lua isolada, estado ativo, hot reload, diagnóstico, gestão declarativa de widgets/plugins."
     - "UI egui liquid-inspired com bandeja, catálogo de sete widgets e quatro plugins; os valores base são informativos."
     - "Ciclo de rendering com política Active/Reduced/Paused, métricas e protótipo GDI."
-    - "Backend wgpu/WGSL para BMP, preview GPU e overlay persistente por monitor."
+    - "Backend wgpu/WGSL para BMP, preview GPU e overlay persistente por monitor; o overlay reage a mudanças de resolução (WM_DISPLAYCHANGE/WM_SIZE)."
   missing:
     - "Runtime de wallpaper/widgets/plugins, persistência de opções por extensão e concessão segura de capacidades."
-    - "Controlo do overlay pela UI/bandeja, arranque automático opcional e reação a hot-plug/mudanças de resolução."
+    - "Controlo do overlay pela UI/bandeja, arranque automático opcional e hot-plug completo (monitores adicionados/removidos durante execução)."
     - "Editor Lua, efeitos do sistema e personalização de taskbar por APIs suportadas."
 
 branches:
@@ -33,21 +33,20 @@ decisions:
 known_issues:
   - "O overlay pode cobrir ícones; não usa WorkerW/Progman e não altera o wallpaper persistente do Windows."
   - "O overlay fica ativo apenas enquanto o comando CLI permanece em execução; a UI/bandeja ainda não o gere."
-  - "Hot-plug e mudança de resolução com o overlay ativo não foram implementados."
+  - "Mudança de resolução com o overlay ativo já reposiciona a janela e regenera a textura; hot-plug completo (adicionar/remover monitores) continua sem implementação."
   - "O backend GPU suporta BMP sem compressão e o teste de pipeline GPU está ignorado por depender de adaptador/janela."
   - "As entradas do catálogo não têm runtime nem persistência de configurações individuais."
   - "O Job Object limita processo/tempo/memória, mas não nega acesso a ficheiros ou rede."
 
 last_change:
-  summary: "Textura por monitor na resolução ativa, filtragem cover/contain e deteção fullscreen sem falso positivo de janela maximizada."
+  summary: "Overlay de wallpaper reage a WM_DISPLAYCHANGE/WM_SIZE: reposiciona a janela para o retângulo atual do monitor e regenera a textura exata à nova resolução."
   files:
     - "apps/paperpc/src/main.rs"
-    - "crates/paperpc-renderer/src/image.rs"
     - "crates/paperpc-platform-windows/src/window.rs"
     - "docs/decisions/0018-persistent-multimonitor-wallpaper-overlay.md"
-    - "docs/branches/integration.md"
+    - "docs/architecture.md"
     - "paperpc_state.yaml"
-  tests: "cargo fmt --all -- --check, cargo test --workspace (107 passaram, 1 ignorado), cargo build -p paperpc. Smoke test GPU dos três previews em 1920x1080: textura 1920x1080, 111 frames por preview, 0 pausas e 0 falhas; --contain: 112 frames, 0 pausas/falhas. Clippy com -D warnings apontou avisos preexistentes em paperpc-platform-windows."
-  limitations: "Confirmação visual manual da textura ainda pendente; GPU real só verificada em 1920x1080, 2K/4K apenas no cálculo dimensional. Mudança de resolução/hot-plug durante execução não reconfigura o overlay. UI/bandeja ainda não o gere. Wallpaper Engine .pkg/.dxs não são suportados."
+  tests: "cargo fmt --all -- --check; cargo test -p paperpc-platform-windows (23), -p paperpc-renderer (22), -p paperpc-core (13), -p paperpc-config (34) — todos passam; cargo build -p paperpc com ui.rs do HEAD passa. Smoke test manual com overlay ativo: 1920x1080 -> 1280x720 -> 1920x1080, sem falhas e com log de reconfiguração da textura."
+  limitations: "`apps/paperpc/src/ui.rs` tem trabalho alheio não commitado (laboratório de material) que atualmente não compila; não foi tocado. Breve pausa do overlay durante a transição de resolução (janela de transição do Windows). Hot-plug completo, 2K/4K real, confirmação visual e controlo pela UI/bandeja continuam por fazer. Wallpaper Engine .pkg/.dxs não são suportados."
 
-next_prompt: "Confirmar visualmente o wallpaper no desktop e avaliar atualizações de resolução/hot-plug; depois integrar controlo do overlay na UI/bandeja, mantendo auto-arranque desativado e sem suporte especulativo a Wallpaper Engine."
+next_prompt: "Terminar o trabalho em curso em ui.rs, confirmar visualmente o wallpaper no desktop e ligar o controlo do overlay à UI/bandeja, mantendo auto-arranque desativado e sem suporte especulativo a Wallpaper Engine."
