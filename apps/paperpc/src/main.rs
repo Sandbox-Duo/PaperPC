@@ -1,6 +1,5 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -11,14 +10,10 @@ use paperpc_core::visibility::{decide, PowerState, Presence, VisibilityInput};
 use paperpc_core::widget::{clock_state, Permissions, WidgetState};
 use paperpc_core::PRODUCT_NAME;
 use paperpc_platform_windows::image::{Fit, StaticImage};
-use paperpc_platform_windows::window::{
-    collect_visibility, monitors, rect_dimensions, set_per_monitor_dpi_awareness,
-    take_geometry_change, FrameStats, Rect, Window,
-};
+use paperpc_platform_windows::window::{collect_visibility, FrameStats, Window};
 use paperpc_platform_windows::{run_isolated, ProcessLimits};
 use paperpc_renderer::decode_bmp;
 use paperpc_renderer::frame_loop::RenderLoop;
-use paperpc_renderer::image::ImageFit as RenderImageFit;
 use paperpc_renderer::surface::Surface;
 use paperpc_renderer::uv;
 use paperpc_renderer_gpu::GpuRenderer;
@@ -26,6 +21,7 @@ use paperpc_renderer_gpu::GpuRenderer;
 mod extension_catalog;
 mod plugin;
 mod ui;
+mod wallpaper;
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -558,246 +554,7 @@ fn wallpaper_uv(
 
 /// Wallpaper GPU persistente em cada monitor, com a política de visibilidade partilhada.
 fn render_wallpaper(path: &Path, contain: bool, duration: Option<Duration>) -> ExitCode {
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            eprintln!("Não foi possível ler a imagem: {error}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let image = match decode_bmp(&bytes) {
-        Ok(image) => image,
-        Err(error) => {
-            eprintln!("Não foi possível decodificar o BMP: {error}");
-            return ExitCode::FAILURE;
-        }
-    };
-    if let Err(error) = set_per_monitor_dpi_awareness() {
-        eprintln!("Não foi possível ativar coordenadas DPI por monitor: {error}");
-        return ExitCode::FAILURE;
-    }
-    let monitor_list = match monitors() {
-        Ok(list) => list,
-        Err(error) => {
-            eprintln!("Não foi possível enumerar os monitores: {error}");
-            return ExitCode::FAILURE;
-        }
-    };
-    if monitor_list.is_empty() {
-        eprintln!("Não foi possível encontrar um monitor");
-        return ExitCode::FAILURE;
-    }
-
-    let image = Arc::new(image);
-    let (finished_sender, finished_receiver) = mpsc::channel();
-    let mut workers = Vec::with_capacity(monitor_list.len());
-    for (index, monitor) in monitor_list.into_iter().enumerate() {
-        let rect = monitor.rect;
-        let Some((width, height)) = rect_dimensions(rect) else {
-            eprintln!("Dimensões inválidas para o monitor {}.", index + 1);
-            return ExitCode::FAILURE;
-        };
-        let (ready_sender, ready_receiver) = mpsc::sync_channel(0);
-        let worker_image = Arc::clone(&image);
-        let worker_finished_sender = finished_sender.clone();
-        let worker = match thread::Builder::new()
-            .name(format!("paperpc-wallpaper-{}", index + 1))
-            .spawn(move || {
-                run_wallpaper_monitor(
-                    index,
-                    rect,
-                    width,
-                    height,
-                    worker_image,
-                    contain,
-                    duration,
-                    ready_sender,
-                    worker_finished_sender,
-                )
-            }) {
-            Ok(worker) => worker,
-            Err(error) => {
-                eprintln!("Não foi possível iniciar o monitor {}: {error}", index + 1);
-                return ExitCode::FAILURE;
-            }
-        };
-        workers.push(Some(worker));
-        match ready_receiver.recv() {
-            Ok(Ok((texture_width, texture_height))) => println!(
-                "Monitor {} pronto: {}x{} em ({}, {}); textura ajustada para {}x{}.",
-                index + 1,
-                width,
-                height,
-                rect.left,
-                rect.top,
-                texture_width,
-                texture_height
-            ),
-            Ok(Err(error)) => {
-                eprintln!("Não foi possível iniciar o monitor {}: {error}", index + 1);
-                return ExitCode::FAILURE;
-            }
-            Err(error) => {
-                eprintln!(
-                    "O processo do monitor {} terminou durante a inicialização: {error}",
-                    index + 1
-                );
-                return ExitCode::FAILURE;
-            }
-        }
-    }
-
-    drop(finished_sender);
-    match duration {
-        Some(duration) => println!(
-            "Wallpaper ativo em {} monitor(es) durante {} s.",
-            workers.len(),
-            duration.as_secs()
-        ),
-        None => println!(
-            "Wallpaper ativo em {} monitor(es). Prima Ctrl+C para terminar.",
-            workers.len()
-        ),
-    }
-
-    let mut remaining_workers = workers.len();
-    let mut exit_code = ExitCode::SUCCESS;
-    loop {
-        match finished_receiver.recv_timeout(Duration::from_millis(100)) {
-            Ok((index, result)) => {
-                let label = format!("Wallpaper GPU terminado no monitor {}", index + 1);
-                let worker_exit_code = match result {
-                    Ok(stats) => report_render_stats(&label, stats),
-                    Err(error) => {
-                        eprintln!("Falha no wallpaper GPU do monitor {}: {error}", index + 1);
-                        ExitCode::FAILURE
-                    }
-                };
-                if worker_exit_code == ExitCode::FAILURE {
-                    exit_code = ExitCode::FAILURE;
-                }
-                remaining_workers -= 1;
-                if duration.is_none() || remaining_workers == 0 {
-                    return exit_code;
-                }
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                eprintln!("Todos os processos de wallpaper terminaram sem relatório.");
-                return ExitCode::FAILURE;
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                for (index, worker) in workers.iter_mut().enumerate() {
-                    if worker.as_ref().is_some_and(thread::JoinHandle::is_finished) {
-                        if let Some(worker) = worker.take() {
-                            if worker.join().is_err() {
-                                eprintln!(
-                                    "O processo de wallpaper do monitor {} terminou inesperadamente.",
-                                    index + 1
-                                );
-                                return ExitCode::FAILURE;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn run_wallpaper_monitor(
-    index: usize,
-    rect: Rect,
-    width: u32,
-    height: u32,
-    image: Arc<paperpc_renderer::image::RgbaImage>,
-    contain: bool,
-    duration: Option<Duration>,
-    ready_sender: mpsc::SyncSender<Result<(u32, u32), String>>,
-    finished_sender: mpsc::Sender<(usize, Result<FrameStats, String>)>,
-) {
-    let setup = (|| {
-        set_per_monitor_dpi_awareness()?;
-        let window = Window::new_wallpaper(rect)?;
-        let mut renderer = unsafe { GpuRenderer::new(window.handle(), width, height) }?;
-        let fit = if contain {
-            RenderImageFit::Contain
-        } else {
-            RenderImageFit::Cover
-        };
-        let monitor_image = image.fit_to_resolution(width, height, fit, [0, 0, 0, 255])?;
-        let texture_size = (monitor_image.width, monitor_image.height);
-        renderer.upload(&monitor_image)?;
-        Ok((window, renderer, texture_size))
-    })();
-    let (window, mut renderer, texture_size) = match setup {
-        Ok(resources) => resources,
-        Err(error) => {
-            if ready_sender.send(Err(error)).is_err() {
-                eprintln!(
-                    "Não foi possível comunicar a falha de inicialização do monitor {}.",
-                    index + 1
-                );
-            }
-            return;
-        }
-    };
-    if ready_sender.send(Ok(texture_size)).is_err() {
-        eprintln!(
-            "Não foi possível comunicar a inicialização do monitor {}.",
-            index + 1
-        );
-        return;
-    }
-
-    let fit = if contain {
-        RenderImageFit::Contain
-    } else {
-        RenderImageFit::Cover
-    };
-    let mut texture_size = texture_size;
-    let mut draw = || {
-        if take_geometry_change() {
-            if let Some(rect) = window.current_monitor_rect() {
-                window.fit_to_monitor(rect)?;
-                if let Some((width, height)) = rect_dimensions(rect) {
-                    // Só regenera a textura quando a resolução do monitor
-                    // realmente muda; WM_SIZE sem mudança de monitor é ignorado.
-                    if (width, height) != texture_size {
-                        // (re)gera a textura exactamente à resolução activa
-                        // com o mesmo Cover/Contain usado no arranque.
-                        let monitor_image =
-                            image.fit_to_resolution(width, height, fit, [0, 0, 0, 255])?;
-                        renderer.upload(&monitor_image)?;
-                        texture_size = (monitor_image.width, monitor_image.height);
-                        println!(
-                            "Monitor {}: geometria alterada; janela e textura ajustadas para {}x{}.",
-                            index + 1,
-                            texture_size.0,
-                            texture_size.1
-                        );
-                    }
-                }
-            }
-        }
-        let (current_width, current_height) = window.client_size();
-        if current_width == 0 || current_height == 0 {
-            return Ok(());
-        }
-        renderer.resize(current_width, current_height);
-        let transform = wallpaper_uv(texture_size, (current_width, current_height), contain)?;
-        renderer.render(transform)
-    };
-    let result = match duration {
-        Some(duration) => window.run_with_renderer(duration, collect_visibility, &mut draw),
-        None => window.run_with_renderer_forever(collect_visibility, &mut draw),
-    };
-    if finished_sender.send((index, result)).is_err() {
-        eprintln!(
-            "Não foi possível comunicar o fim do wallpaper no monitor {}.",
-            index + 1
-        );
-    }
+    wallpaper::run_cli(path, contain, duration)
 }
 
 fn report_render_stats(label: &str, stats: FrameStats) -> ExitCode {

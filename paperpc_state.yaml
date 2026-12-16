@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 36
+current_turn: 37
 branch: liquid-glass-ui
 
 status:
@@ -10,12 +10,15 @@ status:
     - "Opções explícitas Lua para os sete widgets: validação tipada, persistência no estado ativo e apresentação na UI/CLI, sem defaults nem ativação implícita."
     - "Plugin Notchtiva gerido como processo Tauri/React/JavaScript separado; iniciar/parar pela UI e terminar o Job Object ao sair do PaperPC."
     - "Ciclo de rendering com política Active/Reduced/Paused, métricas e protótipo GDI."
-    - "Backend wgpu/WGSL para BMP, preview GPU e overlay persistente por monitor; o overlay reage a mudanças de resolução (WM_DISPLAYCHANGE/WM_SIZE)."
+    - "Backend wgpu/WGSL para BMP, preview GPU e overlay persistente por monitor; cada janela tem sinal de geometria próprio e cada worker valida/actualiza o seu próprio ecrã, incluindo remoção de monitor."
+    - "Controlos explícitos Iniciar/Pausar-Retomar/Parar e estado do wallpaper BMP na página Configuração e na bandeja; fechar para a bandeja mantém o wallpaper e Sair termina e junta todos os workers."
+    - "Recuperação de superfície GPU em Lost/Outdated com nova tentativa no mesmo frame; falhas de apresentação e ausência de textura devolvem erro e nunca contam como sucesso."
   missing:
     - "Runtime visual/funcional dos restantes widgets/plugins e ligação das opções Lua ao rendering."
     - "Sandbox efetiva e permissões individuais do Notchtiva; o processo usa as permissões normais do utilizador."
-    - "Controlo do overlay pela UI/bandeja, arranque automático opcional e hot-plug completo (monitores adicionados/removidos durante execução)."
+    - "Auto-arranque opcional, adição de novos monitores durante execução (hot-plug de adição) e validação física multi-monitor/2K/4K."
     - "Editor Lua, efeitos do sistema e personalização de taskbar por APIs suportadas."
+    - "Vídeo/GIF no wallpaper exigem proposta separada com decisão de licença, decoder, isolamento, cache e formatos."
 
 branches:
   main: "settings-ui, wallpapers-gpu-system, liquid-glass-ui e Notchtiva gerido integrados, validados e publicados em main."
@@ -36,23 +39,34 @@ decisions:
   - "wgpu 26.0.1 usa DX12/Vulkan sem alterar o MSRV 1.85 do workspace."
   - "O overlay é persistente enquanto o comando corre, mas não altera o wallpaper persistente do Windows."
   - "O overlay persistente usa uma janela DPI-aware por monitor e a política Active/Reduced/Paused; pode cobrir ícones."
-  - "Não há compatibilidade com projetos Wallpaper Engine; ver ADR 0014."
+  - "Cada janela de wallpaper tem o seu próprio sinal de geometria; cada worker valida o HMONITOR do seu ecrã e termina se o monitor for removido, sem afectar os restantes."
+  - "A pausa manual na UI/bandeja é uma preferência separada das pausas automáticas por fullscreen/energia; o wallpaper não arranca por omissão."
+  - "Lost/Outdated reconfigura e tenta novamente no mesmo frame; sem textura o fallback é um indicador de erro e render devolve erro, nunca sucesso."
+  - "Não há compatibilidade com projetos Wallpaper Engine; ver ADR 0014. Vídeo/GIF não é suportado nesta fatia e não se adicionam decoders/dependências."
 
 known_issues:
   - "O overlay pode cobrir ícones; não usa WorkerW/Progman e não altera o wallpaper persistente do Windows."
-  - "O overlay fica ativo apenas enquanto o comando CLI permanece em execução; a UI/bandeja ainda não o gere."
-  - "Mudança de resolução com o overlay ativo já reposiciona a janela e regenera a textura; hot-plug completo (adicionar/remover monitores) continua sem implementação."
-  - "Risco a confirmar: WM_DISPLAYCHANGE/WM_SIZE sinaliza uma AtomicBool global partilhada pelos workers; um monitor pode consumir o evento de outro."
-  - "O backend GPU suporta BMP sem compressão e o teste de pipeline GPU está ignorado por depender de adaptador/janela."
+  - "A UI/bandeja controla o overlay em processo; fechar a janela esconde para a bandeja mantendo o wallpaper e Sair junta os workers. Não há auto-arranque nem suporte a monitores adicionados depois do início."
+  - "Mudança de resolução do próprio monitor reposiciona e regenera a textura; remoção de monitor termina apenas o worker desse ecrã. Não há validação física multi-monitor nem 1440p/4K; o smoke GPU real foi só em 1920x1080."
+  - "O backend GPU suporta BMP sem compressão e o teste de pipeline GPU está ignorado por depender de adaptador/janela; os testes unitários cobrem a classificação de erros de superfície e o fallback com erro."
+  - "A UI/bandeja foi compilada e ligada ao host, mas não foi validada manualmente com interacção real de bandeja/menus nesta sessão."
   - "Os restantes widgets/plugins não têm runtime; as opções dos widgets são apenas configuradas, validadas, persistidas e apresentadas."
   - "Notchtiva requer um executável instalado em `%APPDATA%\\PaperPC\\plugins\\notchtiva\\notchtiva.exe` ou `PAPERPC_NOTCHTIVA_EXE`; não é distribuído pelo PaperPC."
   - "Uma instância Notchtiva iniciada fora do PaperPC pode ser despertada pela protecção single-instance e não fica sob gestão do host."
   - "O Job Object dos workers Lua limita processos/tempo/memória; não nega acesso a ficheiros ou rede. O Job do plugin Notchtiva só gere o ciclo de vida."
 
 last_change:
-  summary: "Analisa WallpaperLive como referência para o sistema de wallpapers e prepara um prompt de implementação; não reutiliza código, assets ou binários externos."
+  summary: "Isola o sinal de geometria por janela, torna o lifecycle multi-monitor próprio de cada ecrã (resolução actual e remoção sem workers órfãos), revê a recuperação GPU/fallback e integra controlos explícitos de wallpaper BMP na UI/bandeja."
   files:
+    - "apps/paperpc/src/wallpaper.rs"
+    - "apps/paperpc/src/main.rs"
+    - "apps/paperpc/src/ui.rs"
+    - "crates/paperpc-platform-windows/src/window.rs"
+    - "crates/paperpc-renderer-gpu/src/gpu.rs"
+    - "docs/decisions/0013-wallpaper-host-and-fallback-shader.md"
+    - "docs/decisions/0018-persistent-multimonitor-wallpaper-overlay.md"
+    - "PaperPC.md"
     - "paperpc_state.yaml"
-  tests: "Inspeção estática da arquitetura WallpaperLive e dos pontos relacionados no PaperPC; sem alterações de código, não foram executados testes."
-  limitations: "WallpaperLive é GPL-3.0-or-later e usa libmpv GPL-2.0-or-later; PaperPC não declara licença no workspace. O renderer PaperPC suporta apenas BMP e não executa cenas Wallpaper Engine. A gestão pela UI, hot-plug e validação física 2K/4K continuam pendentes."
-  next_prompt: "Corrigir e testar eventos geométricos específicos por monitor, lifecycle multi-monitor e recuperação do renderer; manter APIs suportadas, sem WorkerW/Progman, e só propor vídeo standard como fatia separada com decisão de licença/dependências."
+  tests: "cargo fmt --all -- --check e cargo test --workspace passaram (23+38+13+28+22+3 testes; 1 teste GPU ignorado por omissão). Teste GPU real local em 1920x1080: `render wallpaper --duration 2` e `--contain --duration 2` terminaram com 112 frames e 0 falhas cada; não valida 1440p/4K físicos, multi-monitor real nem interacção manual da UI/bandeja."
+  limitations: "WallpaperLive (GPL-3.0-or-later) e libmpv não foram reutilizados nem adicionados; só BMP é suportado, sem vídeo/GIF nem cenas Wallpaper Engine (.scene.pkg/.dxs). O overlay pode cobrir ícones e não usa WorkerW/Progman. Adicionar monitores durante a execução e validação física multi-monitor/2K/4K continuam pendentes."
+  next_prompt: "Validar em hardware com dois monitores de tamanhos/origens diferentes, incluindo resize e remoção de um ecrã; só depois considerar vídeo/GIF numa fatia separada com decisão de licença, decoder, isolamento, cache e formatos."

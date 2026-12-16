@@ -2,11 +2,13 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc,
+    Arc, Mutex,
 };
+use std::time::Duration;
 
 use crate::extension_catalog::{CatalogEntry, PLUGINS, WIDGETS};
 use crate::plugin::{NotchtivaPlugin, NotchtivaRuntimeState, NOTCHTIVA_PLUGIN_ID};
+use crate::wallpaper::{WallpaperHost, WallpaperStatus};
 use eframe::egui::{self, Align, Color32, CornerRadius, Layout, RichText, Stroke, Vec2, Visuals};
 use paperpc_config::{
     store::{ConfigStore, ExtensionKind},
@@ -19,6 +21,21 @@ use tray_icon::{
 
 const OPEN_MENU_ID: &str = "paperpc-open";
 const QUIT_MENU_ID: &str = "paperpc-quit";
+const STATUS_MENU_ID: &str = "paperpc-wallpaper-status";
+const PAUSE_MENU_ID: &str = "paperpc-wallpaper-pause";
+const STOP_MENU_ID: &str = "paperpc-wallpaper-stop";
+
+#[derive(Clone, Copy)]
+enum TrayCommand {
+    TogglePause,
+    Stop,
+}
+
+struct TrayMenu {
+    status: MenuItem,
+    pause: MenuItem,
+    stop: MenuItem,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -143,14 +160,22 @@ struct SettingsApp {
     image_fit: ImageFit,
     material: LiquidMaterial,
     notchtiva: NotchtivaPlugin,
+    wallpaper: WallpaperHost,
+    wallpaper_status: WallpaperStatus,
+    wallpaper_path: String,
+    wallpaper_contain: bool,
     notice: Option<String>,
     tray: TrayIcon,
+    tray_menu: TrayMenu,
+    tray_command: Arc<Mutex<Option<TrayCommand>>>,
     quit_requested: Arc<AtomicBool>,
     menu_handler_installed: bool,
 }
 
 impl SettingsApp {
-    fn new(store_path: PathBuf, tray: TrayIcon) -> Self {
+    fn new(store_path: PathBuf, tray: TrayIcon, tray_menu: TrayMenu) -> Self {
+        let mut wallpaper = WallpaperHost::new();
+        let wallpaper_status = wallpaper.poll();
         let mut app = Self {
             store: ConfigStore::new(store_path),
             state: ConfigState::Missing,
@@ -159,8 +184,14 @@ impl SettingsApp {
             image_fit: ImageFit::Cover,
             material: LiquidMaterial::default(),
             notchtiva: NotchtivaPlugin::new(),
+            wallpaper,
+            wallpaper_status,
+            wallpaper_path: String::new(),
+            wallpaper_contain: false,
             notice: None,
             tray,
+            tray_menu,
+            tray_command: Arc::new(Mutex::new(None)),
             quit_requested: Arc::new(AtomicBool::new(false)),
             menu_handler_installed: false,
         };
@@ -195,16 +226,66 @@ impl SettingsApp {
 
         let context = ctx.clone();
         let quit_requested = Arc::clone(&self.quit_requested);
+        let tray_command = Arc::clone(&self.tray_command);
         MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
-            if event.id().as_ref() == OPEN_MENU_ID {
+            let id = event.id();
+            if id.as_ref() == OPEN_MENU_ID {
                 context.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                 context.send_viewport_cmd(egui::ViewportCommand::Focus);
-            } else if event.id().as_ref() == QUIT_MENU_ID {
+            } else if id.as_ref() == QUIT_MENU_ID {
                 quit_requested.store(true, Ordering::Release);
                 context.send_viewport_cmd(egui::ViewportCommand::Close);
+            } else if id.as_ref() == PAUSE_MENU_ID || id.as_ref() == STOP_MENU_ID {
+                let command = if id.as_ref() == PAUSE_MENU_ID {
+                    TrayCommand::TogglePause
+                } else {
+                    TrayCommand::Stop
+                };
+                *tray_command
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner()) = Some(command);
+                context.request_repaint();
             }
         }));
         self.menu_handler_installed = true;
+    }
+
+    fn drain_tray_commands(&mut self) {
+        let command = self
+            .tray_command
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take();
+        match command {
+            Some(TrayCommand::TogglePause) => {
+                if self.wallpaper_status.active() {
+                    self.wallpaper.toggle_pause();
+                }
+            }
+            Some(TrayCommand::Stop) => match self.wallpaper.stop() {
+                Ok(()) => self.notice = Some("Wallpaper parado.".to_owned()),
+                Err(error) => {
+                    self.notice = Some(format!("Não foi possível parar o wallpaper: {error}"))
+                }
+            },
+            None => {}
+        }
+    }
+
+    fn sync_tray(&self, status: &WallpaperStatus) {
+        let active = status.active();
+        let label = wallpaper_status_label(status);
+        self.tray_menu
+            .status
+            .set_text(format!("Wallpaper: {label}"));
+        self.tray_menu.pause.set_text(if status.paused {
+            "Retomar wallpaper"
+        } else {
+            "Pausar wallpaper"
+        });
+        self.tray_menu.pause.set_enabled(active);
+        self.tray_menu.stop.set_enabled(active);
+        let _ = self.tray.set_tooltip(Some(format!("PaperPC — {label}")));
     }
 
     fn create_minimal_config(&mut self) {
@@ -397,6 +478,84 @@ impl SettingsApp {
         );
     }
 
+    fn show_wallpaper_controls(&mut self, ui: &mut egui::Ui) {
+        ui.label(
+            RichText::new("WALLPAPER")
+                .size(10.0)
+                .strong()
+                .color(Color32::from_rgb(139, 165, 195)),
+        );
+        ui.add_space(8.0);
+        let status = self.wallpaper_status.clone();
+        let active = status.active();
+        card_frame(self.material.tint).show(ui, |ui| {
+            ui.label(RichText::new("Overlay BMP por monitor").size(15.0).strong());
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(format!("Estado: {}", wallpaper_status_label(&status)))
+                    .color(Color32::from_rgb(163, 181, 203)),
+            );
+            ui.add_space(8.0);
+            ui.add_enabled_ui(!active, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Ficheiro BMP:");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.wallpaper_path)
+                            .hint_text("C:\\caminho\\imagem.bmp")
+                            .desired_width(f32::INFINITY),
+                    );
+                });
+                ui.checkbox(
+                    &mut self.wallpaper_contain,
+                    "Conter (contain) em vez de preencher (cover)",
+                );
+            });
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let can_start = !active && !self.wallpaper_path.trim().is_empty();
+                if ui
+                    .add_enabled(
+                        can_start,
+                        egui::Button::new("Iniciar").fill(Color32::from_rgb(54, 117, 201)),
+                    )
+                    .clicked()
+                {
+                    let path = PathBuf::from(self.wallpaper_path.trim());
+                    self.notice = match self.wallpaper.start(&path, self.wallpaper_contain) {
+                        Ok(()) => Some("Wallpaper iniciado.".to_owned()),
+                        Err(error) => {
+                            Some(format!("Não foi possível iniciar o wallpaper: {error}"))
+                        }
+                    };
+                    self.wallpaper_status = self.wallpaper.poll();
+                }
+                if ui
+                    .add_enabled(
+                        active,
+                        egui::Button::new(if status.paused { "Retomar" } else { "Pausar" }),
+                    )
+                    .clicked()
+                {
+                    self.wallpaper.toggle_pause();
+                    self.wallpaper_status = self.wallpaper.poll();
+                }
+                if ui.add_enabled(active, egui::Button::new("Parar")).clicked() {
+                    self.notice = match self.wallpaper.stop() {
+                        Ok(()) => Some("Wallpaper parado.".to_owned()),
+                        Err(error) => Some(format!("Não foi possível parar o wallpaper: {error}")),
+                    };
+                    self.wallpaper_status = self.wallpaper.poll();
+                }
+            });
+            ui.add_space(6.0);
+            ui.small(
+                "Só BMP; o overlay pode cobrir os ícones e não altera o wallpaper do Windows. \
+                 Pausar é uma preferência manual separada de fullscreen/energia.",
+            );
+        });
+        ui.add_space(14.0);
+    }
+
     fn show_settings(&mut self, ui: &mut egui::Ui) {
         page_heading(
             ui,
@@ -410,6 +569,7 @@ impl SettingsApp {
             },
         );
         ui.add_space(20.0);
+        self.show_wallpaper_controls(ui);
 
         match &self.state {
             ConfigState::Missing => {
@@ -1417,6 +1577,13 @@ impl eframe::App for SettingsApp {
         let _keep_tray_alive = &self.tray;
         self.install_menu_handler(ctx);
         apply_liquid_style(ctx, self.material.tint);
+        self.wallpaper_status = self.wallpaper.poll();
+        self.drain_tray_commands();
+        self.wallpaper_status = self.wallpaper.poll();
+        self.sync_tray(&self.wallpaper_status);
+        if self.wallpaper_status.active() {
+            ctx.request_repaint_after(Duration::from_millis(500));
+        }
 
         if ctx.input(|input| input.viewport().close_requested())
             && !self.quit_requested.load(Ordering::Acquire)
@@ -1497,26 +1664,60 @@ pub fn run(store_path: PathBuf) -> Result<(), String> {
         "PaperPC",
         options,
         Box::new(move |_| {
-            let tray = build_tray()
+            let (tray, tray_menu) = build_tray()
                 .map_err(|error| std::io::Error::new(std::io::ErrorKind::Other, error))?;
-            Ok(Box::new(SettingsApp::new(store_path, tray)))
+            Ok(Box::new(SettingsApp::new(store_path, tray, tray_menu)))
         }),
     )
     .map_err(|error| error.to_string())
 }
 
-fn build_tray() -> Result<TrayIcon, String> {
+impl Drop for SettingsApp {
+    fn drop(&mut self) {
+        if let Err(error) = self.wallpaper.stop() {
+            eprintln!("Não foi possível terminar o wallpaper ao sair: {error}");
+        }
+    }
+}
+
+fn wallpaper_status_label(status: &WallpaperStatus) -> String {
+    if status.active() {
+        if status.paused {
+            format!("pausado manualmente ({} monitor(es))", status.running)
+        } else {
+            format!("ativo em {} monitor(es)", status.running)
+        }
+    } else if let Some(error) = &status.error {
+        format!("terminado com erro: {error}")
+    } else {
+        "parado".to_owned()
+    }
+}
+
+fn build_tray() -> Result<(TrayIcon, TrayMenu), String> {
     let open = MenuItem::with_id(OPEN_MENU_ID, "Abrir PaperPC", true, None);
+    let status = MenuItem::with_id(STATUS_MENU_ID, "Wallpaper: parado", false, None);
+    let pause = MenuItem::with_id(PAUSE_MENU_ID, "Pausar wallpaper", false, None);
+    let stop = MenuItem::with_id(STOP_MENU_ID, "Parar wallpaper", false, None);
     let quit = MenuItem::with_id(QUIT_MENU_ID, "Sair", true, None);
-    let menu = Menu::with_items(&[&open, &quit]).map_err(|error| error.to_string())?;
+    let menu = Menu::with_items(&[&open, &status, &pause, &stop, &quit])
+        .map_err(|error| error.to_string())?;
     let icon = Icon::from_rgba(tray_icon_pixels(), 16, 16).map_err(|error| error.to_string())?;
 
-    Ok(TrayIconBuilder::new()
+    let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_icon(icon)
         .with_tooltip("PaperPC")
         .build()
-        .map_err(|error| error.to_string())?)
+        .map_err(|error| error.to_string())?;
+    Ok((
+        tray,
+        TrayMenu {
+            status,
+            pause,
+            stop,
+        },
+    ))
 }
 
 fn tray_icon_pixels() -> Vec<u8> {

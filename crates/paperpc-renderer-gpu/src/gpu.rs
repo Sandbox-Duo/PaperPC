@@ -342,6 +342,12 @@ impl<'window> GpuRenderer<'window> {
     }
 
     /// Desenha um frame com a transformação UV escolhida.
+    ///
+    /// `Lost`/`Outdated` reconfigura a superfície e tenta apresentar de novo
+    /// no mesmo frame; se a segunda tentativa falhar, o erro é devolvido e
+    /// registado pelo ciclo. Sem textura carregada o fallback é apresentado
+    /// apenas como indicador visível, mas a chamada devolve erro para que uma
+    /// falha de carregamento nunca conte como sucesso.
     pub fn render(&mut self, transform: UvTransform) -> Result<(), String> {
         let params = [
             transform.scale[0],
@@ -356,14 +362,27 @@ impl<'window> GpuRenderer<'window> {
         self.queue
             .write_buffer(&self.uniform, 0, bytemuck::cast_slice(&params));
 
-        let frame = match self.surface.get_current_texture() {
-            Ok(frame) => frame,
-            Err(SurfaceError::Lost | SurfaceError::Outdated) => {
-                self.surface.configure(&self.device, &self.config);
-                return Ok(());
+        let mut reconfigurations = 0;
+        let frame = loop {
+            match self.surface.get_current_texture() {
+                Ok(frame) => break frame,
+                Err(error) => match surface_recovery(&error) {
+                    SurfaceRecovery::ReconfigureAndRetry if reconfigurations == 0 => {
+                        reconfigurations += 1;
+                        self.surface.configure(&self.device, &self.config);
+                    }
+                    SurfaceRecovery::ReconfigureAndRetry => {
+                        return Err(format!(
+                            "get_current_texture falhou após reconfigurar a superfície: {error}"
+                        ));
+                    }
+                    SurfaceRecovery::Fail(reason) => {
+                        return Err(format!("get_current_texture falhou ({reason}): {error}"));
+                    }
+                },
             }
-            Err(error) => return Err(format!("get_current_texture falhou: {error}")),
         };
+        let loaded = self.bind_group.is_some();
         let view = frame.texture.create_view(&TextureViewDescriptor::default());
         let mut encoder = self
             .device
@@ -386,7 +405,8 @@ impl<'window> GpuRenderer<'window> {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            // Sem textura, o shader de gradiente mantém a superfície visível.
+            // Sem textura, o shader de gradiente mantém a superfície visível
+            // como indicador de erro; o resultado abaixo continua a ser erro.
             let (pipeline, bind_group) = match &self.bind_group {
                 Some(bind_group) => (&self.pipeline, bind_group),
                 None => (&self.fallback_pipeline, &self.fallback_bind_group),
@@ -397,7 +417,26 @@ impl<'window> GpuRenderer<'window> {
         }
         self.queue.submit(Some(encoder.finish()));
         frame.present();
-        Ok(())
+        if loaded {
+            Ok(())
+        } else {
+            Err("wallpaper não carregado: textura ausente; fallback apresentado".to_owned())
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum SurfaceRecovery {
+    ReconfigureAndRetry,
+    Fail(&'static str),
+}
+
+fn surface_recovery(error: &SurfaceError) -> SurfaceRecovery {
+    match error {
+        SurfaceError::Lost | SurfaceError::Outdated => SurfaceRecovery::ReconfigureAndRetry,
+        SurfaceError::Timeout => SurfaceRecovery::Fail("tempo esgotado"),
+        SurfaceError::OutOfMemory => SurfaceRecovery::Fail("memória insuficiente"),
+        SurfaceError::Other => SurfaceRecovery::Fail("erro genérico"),
     }
 }
 
@@ -417,14 +456,39 @@ mod tests {
             Window::new(64, 48, "PaperPC GPU teste", false).expect("janela oculta deve existir");
         let mut renderer = unsafe { GpuRenderer::new(window.handle(), 64, 48) }
             .expect("adaptador GPU deve estar disponível");
-        // Sem textura, o shader WGSL de fallback desenha o gradiente.
-        renderer
+        // Sem textura, o fallback é apresentado mas a chamada falha.
+        let error = renderer
             .render(cover(64, 48, 64, 48).unwrap())
-            .expect("fallback deve apresentar sem erro");
+            .expect_err("sem textura o frame não pode contar como sucesso");
+        assert!(error.contains("não carregado"));
         let image = RgbaImage::new(64, 48, vec![200; 64 * 48 * 4]).expect("imagem de teste válida");
         renderer.upload(&image).expect("textura deve carregar");
         renderer
             .render(cover(64, 48, 64, 48).unwrap())
             .expect("frame deve apresentar sem erro");
+    }
+
+    #[test]
+    fn surface_recovery_reconfigures_lost_and_outdated_and_reports_failures() {
+        assert_eq!(
+            surface_recovery(&SurfaceError::Lost),
+            SurfaceRecovery::ReconfigureAndRetry
+        );
+        assert_eq!(
+            surface_recovery(&SurfaceError::Outdated),
+            SurfaceRecovery::ReconfigureAndRetry
+        );
+        assert!(matches!(
+            surface_recovery(&SurfaceError::Timeout),
+            SurfaceRecovery::Fail(_)
+        ));
+        assert!(matches!(
+            surface_recovery(&SurfaceError::OutOfMemory),
+            SurfaceRecovery::Fail(_)
+        ));
+        assert!(matches!(
+            surface_recovery(&SurfaceError::Other),
+            SurfaceRecovery::Fail(_)
+        ));
     }
 }

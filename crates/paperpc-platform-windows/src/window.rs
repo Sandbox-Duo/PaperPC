@@ -1,5 +1,6 @@
 //! Janela GDI mínima e recolha de factos de visibilidade do Windows.
 
+use std::ffi::c_void;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -22,12 +23,13 @@ use windows_sys::Win32::UI::HiDpi::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
-    GetForegroundWindow, GetWindowLongW, GetWindowRect, IsIconic, PeekMessageW, PostQuitMessage,
-    RegisterClassExW, SetWindowPos, ShowWindow, TranslateMessage, CS_HREDRAW, CS_VREDRAW,
-    CW_USEDEFAULT, GWL_STYLE, HWND_BOTTOM, PM_REMOVE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SW_SHOWNOACTIVATE, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_QUIT, WM_SIZE,
-    WNDCLASSEXW, WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW, WS_POPUP,
-    WS_THICKFRAME, WS_VISIBLE,
+    GetForegroundWindow, GetWindowLongPtrW, GetWindowLongW, GetWindowRect, IsIconic, PeekMessageW,
+    PostMessageW, PostQuitMessage, RegisterClassExW, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    TranslateMessage, CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, GWLP_USERDATA,
+    GWL_STYLE, HWND_BOTTOM, PM_REMOVE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SW_SHOWNOACTIVATE, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_NCCREATE, WM_NCDESTROY, WM_QUIT,
+    WM_SIZE, WNDCLASSEXW, WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW,
+    WS_POPUP, WS_THICKFRAME, WS_VISIBLE,
 };
 
 use crate::image::{Fit, StaticImage};
@@ -154,6 +156,18 @@ pub fn monitors() -> Result<Vec<Monitor>, String> {
     Ok(found)
 }
 
+/// Retângulo atual do monitor identificado por `handle` (convertido de
+/// `HMONITOR` para `usize` ao atravessar threads). Devolve `None` quando o
+/// monitor já não existe, por exemplo após ser removido.
+pub fn monitor_rect_from_handle(handle: usize) -> Option<Rect> {
+    let handle = handle as HMONITOR;
+    if handle.is_null() {
+        None
+    } else {
+        monitor_info(handle).map(|monitor| monitor.rect)
+    }
+}
+
 /// Monitor onde a janela está, ou o mais próximo.
 pub fn monitor_for_window(hwnd: HWND) -> Option<Monitor> {
     let handle = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
@@ -191,15 +205,19 @@ pub fn collect_power() -> PowerState {
     )
 }
 
-/// Sinaliza que uma janela recebeu `WM_DISPLAYCHANGE` ou `WM_SIZE` desde a
-/// última consulta. Não contém nenhuma lógica de rendering.
-static GEOMETRY_CHANGED: AtomicBool = AtomicBool::new(false);
+fn geometry_flag(hwnd: HWND) -> Option<&'static AtomicBool> {
+    let pointer = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const AtomicBool;
+    if pointer.is_null() {
+        None
+    } else {
+        // O valor foi criado com `Box::into_raw` neste módulo e só é libertado
+        // em `WM_NCDESTROY`, enquanto a janela existir.
+        Some(unsafe { &*pointer })
+    }
+}
 
-/// Consome o sinal de mudança de geometria (resolução, disposição de monitores
-/// ou tamanho da janela). Devolve `true` se tiver havido mudança desde a
-/// chamada anterior.
-pub fn take_geometry_change() -> bool {
-    GEOMETRY_CHANGED.swap(false, Ordering::AcqRel)
+fn alloc_geometry_flag() -> *mut c_void {
+    Box::into_raw(Box::new(AtomicBool::new(false))) as *mut c_void
 }
 
 fn wide(value: &str) -> Vec<u16> {
@@ -221,6 +239,22 @@ unsafe extern "system" fn window_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     match message {
+        WM_NCCREATE => {
+            let create = lparam as *const CREATESTRUCTW;
+            if !create.is_null() {
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, unsafe { (*create).lpCreateParams }
+                    as isize);
+            }
+            DefWindowProcW(hwnd, message, wparam, lparam)
+        }
+        WM_NCDESTROY => {
+            let pointer = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AtomicBool;
+            if !pointer.is_null() {
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                drop(Box::from_raw(pointer));
+            }
+            DefWindowProcW(hwnd, message, wparam, lparam)
+        }
         WM_CLOSE => {
             DestroyWindow(hwnd);
             0
@@ -230,15 +264,47 @@ unsafe extern "system" fn window_proc(
             0
         }
         WM_DISPLAYCHANGE | WM_SIZE => {
-            GEOMETRY_CHANGED.store(true, Ordering::Release);
+            if let Some(flag) = geometry_flag(hwnd) {
+                flag.store(true, Ordering::Release);
+            }
             DefWindowProcW(hwnd, message, wparam, lparam)
         }
         _ => DefWindowProcW(hwnd, message, wparam, lparam),
     }
 }
 
+/// Pede à janela para fechar no seu próprio thread de mensagens.
+pub fn request_close_window(hwnd: HWND) -> Result<(), String> {
+    if hwnd.is_null() {
+        return Ok(());
+    }
+    let posted = unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+    if posted == 0 {
+        return Err(format!(
+            "PostMessageW(WM_CLOSE) falhou: {}",
+            io::Error::last_os_error()
+        ));
+    }
+    Ok(())
+}
+
+/// Variante que aceita o handle como `usize`, para coordenadores que guardam
+/// janelas noutras threads.
+pub fn request_close_window_handle(handle: usize) -> Result<(), String> {
+    if handle == 0 {
+        return Ok(());
+    }
+    request_close_window(handle as HWND)
+}
+
 /// Recolhe os factos que a política de visibilidade precisa.
 pub fn collect_visibility(hwnd: HWND) -> VisibilityInput {
+    collect_visibility_with_pause(hwnd, false)
+}
+
+/// Recolhe os factos de visibilidade, preservando a preferência manual de
+/// pausa separada das condições automáticas (fullscreen, energia).
+pub fn collect_visibility_with_pause(hwnd: HWND, user_paused: bool) -> VisibilityInput {
     let presence = if unsafe { IsIconic(hwnd) } != 0 {
         Presence::Hidden
     } else {
@@ -272,7 +338,7 @@ pub fn collect_visibility(hwnd: HWND) -> VisibilityInput {
     VisibilityInput {
         presence,
         power: collect_power(),
-        user_paused: false,
+        user_paused,
     }
 }
 
@@ -307,6 +373,7 @@ impl Window {
 
         let window_title = wide(title);
         let style = WS_OVERLAPPEDWINDOW | if visible { WS_VISIBLE } else { 0 };
+        let geometry_flag = alloc_geometry_flag();
         let hwnd = unsafe {
             CreateWindowExW(
                 0,
@@ -320,7 +387,7 @@ impl Window {
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
                 instance,
-                std::ptr::null(),
+                geometry_flag,
             )
         };
         if hwnd.is_null() {
@@ -335,6 +402,18 @@ impl Window {
 
     pub fn handle(&self) -> HWND {
         self.hwnd
+    }
+
+    /// Consome apenas o sinal de geometria desta janela (`WM_DISPLAYCHANGE`
+    /// ou `WM_SIZE`). Cada janela tem o seu próprio sinal, pelo que um worker
+    /// não pode consumir a alteração de outro monitor.
+    pub fn take_geometry_change(&self) -> bool {
+        geometry_flag(self.hwnd).is_some_and(|flag| flag.swap(false, Ordering::AcqRel))
+    }
+
+    /// Pede o fecho desta janela no seu thread de mensagens.
+    pub fn request_close(&self) -> Result<(), String> {
+        request_close_window(self.hwnd)
     }
 
     /// Retângulo actual do monitor associado a esta janela, em coordenadas
@@ -406,6 +485,7 @@ impl Window {
         }
 
         let title = wide("PaperPC — wallpaper");
+        let geometry_flag = alloc_geometry_flag();
         let hwnd = unsafe {
             CreateWindowExW(
                 WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
@@ -419,7 +499,7 @@ impl Window {
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
                 instance,
-                std::ptr::null(),
+                geometry_flag,
             )
         };
         if hwnd.is_null() {
@@ -529,7 +609,7 @@ impl Window {
         F: Fn(HWND) -> VisibilityInput,
         P: FnMut() -> Result<(), String>,
     {
-        self.run_loop(Some(duration), facts, paint)
+        self.run_loop(Some(duration), facts, || Ok(true), paint)
     }
 
     /// Corre o ciclo até receber `WM_QUIT`; usado pelo wallpaper persistente.
@@ -538,18 +618,38 @@ impl Window {
         F: Fn(HWND) -> VisibilityInput,
         P: FnMut() -> Result<(), String>,
     {
-        self.run_loop(None, facts, paint)
+        self.run_loop(None, facts, || Ok(true), paint)
     }
 
-    fn run_loop<F, P>(
+    /// Variante controlada: `prepare` corre fora do tempo de desenho antes de
+    /// cada tick e pode terminar o ciclo devolvendo `Ok(false)` (por exemplo,
+    /// quando o monitor do worker deixou de existir).
+    pub fn run_with_renderer_controlled<F, P, Q>(
         &self,
         duration: Option<Duration>,
         facts: F,
+        prepare: Q,
+        paint: P,
+    ) -> Result<FrameStats, String>
+    where
+        F: Fn(HWND) -> VisibilityInput,
+        P: FnMut() -> Result<(), String>,
+        Q: FnMut() -> Result<bool, String>,
+    {
+        self.run_loop(duration, facts, prepare, paint)
+    }
+
+    fn run_loop<F, P, Q>(
+        &self,
+        duration: Option<Duration>,
+        facts: F,
+        mut prepare: Q,
         mut paint: P,
     ) -> Result<FrameStats, String>
     where
         F: Fn(HWND) -> VisibilityInput,
         P: FnMut() -> Result<(), String>,
+        Q: FnMut() -> Result<bool, String>,
     {
         let mut client = RECT::default();
         if unsafe { GetClientRect(self.hwnd, &mut client) } == 0 {
@@ -579,6 +679,10 @@ impl Window {
                     TranslateMessage(&message);
                     DispatchMessageW(&message);
                 }
+            }
+
+            if !prepare()? {
+                return Ok(cycle.into_stats(started.elapsed()));
             }
 
             let now = Instant::now();
@@ -765,14 +869,82 @@ mod tests {
     }
 
     #[test]
-    fn geometry_change_signal_is_consumed_once() {
-        // O sinal é global e pode ter sido deixado por outro teste; consome-o
-        // antes de verificar o comportamento.
-        let _ = take_geometry_change();
-        assert!(!take_geometry_change());
-        GEOMETRY_CHANGED.store(true, Ordering::Release);
-        assert!(take_geometry_change());
-        assert!(!take_geometry_change());
+    fn geometry_change_signal_is_isolated_per_window_and_consumed_once() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::SendMessageW;
+
+        let first = Window::new_wallpaper(Rect {
+            left: 0,
+            top: 0,
+            right: 320,
+            bottom: 240,
+        })
+        .expect("primeira janela deve existir");
+        let second = Window::new_wallpaper(Rect {
+            left: 320,
+            top: 0,
+            right: 640,
+            bottom: 240,
+        })
+        .expect("segunda janela deve existir");
+
+        let _ = first.take_geometry_change();
+        let _ = second.take_geometry_change();
+        assert!(!first.take_geometry_change());
+        assert!(!second.take_geometry_change());
+
+        unsafe {
+            SendMessageW(first.handle(), WM_DISPLAYCHANGE, 0, 0);
+        }
+        assert!(first.take_geometry_change());
+        assert!(!first.take_geometry_change());
+        assert!(
+            !second.take_geometry_change(),
+            "a segunda janela não pode consumir o evento da primeira"
+        );
+
+        unsafe {
+            SendMessageW(second.handle(), WM_SIZE, 0, 0);
+        }
+        assert!(!first.take_geometry_change());
+        assert!(second.take_geometry_change());
+        assert!(!second.take_geometry_change());
+    }
+
+    #[test]
+    fn close_request_ends_the_renderer_loop() {
+        let window = Window::new_wallpaper(Rect {
+            left: 0,
+            top: 0,
+            right: 200,
+            bottom: 150,
+        })
+        .expect("janela de wallpaper deve existir");
+        window.request_close().expect("deve pedir fecho");
+        let stats = window
+            .run_with_renderer_forever(
+                |_| VisibilityInput {
+                    presence: Presence::Visible,
+                    power: PowerState::Normal,
+                    user_paused: false,
+                },
+                || Ok(()),
+            )
+            .expect("o ciclo deve terminar com WM_QUIT");
+        assert_eq!(stats.frames_drawn, 0);
+    }
+
+    #[test]
+    fn manual_pause_is_kept_separate_from_automatic_visibility() {
+        let window =
+            Window::new(64, 48, "PaperPC pausa manual", false).expect("janela oculta deve existir");
+        let input = collect_visibility_with_pause(window.handle(), true);
+        assert!(input.user_paused);
+        assert_eq!(
+            decide(input),
+            paperpc_core::visibility::RenderingState::Paused
+        );
+        let automatic = collect_visibility_with_pause(window.handle(), false);
+        assert!(!automatic.user_paused);
     }
 
     #[test]
@@ -837,6 +1009,25 @@ mod tests {
         assert!(stats.throttled_skips > 0);
         assert_eq!(stats.paused_skips, 0);
         assert!(stats.fps() > 0.0);
+    }
+
+    #[test]
+    fn controlled_loop_stops_when_prepare_reports_removed_monitor() {
+        let window = Window::new(64, 48, "PaperPC monitor removido", false)
+            .expect("janela oculta deve existir");
+        let stats = window
+            .run_with_renderer_controlled(
+                None,
+                |_| VisibilityInput {
+                    presence: Presence::Visible,
+                    power: PowerState::Normal,
+                    user_paused: false,
+                },
+                || Ok(false),
+                || Ok(()),
+            )
+            .expect("o preparador deve terminar o ciclo");
+        assert_eq!(stats.frames_drawn, 0);
     }
 
     #[test]

@@ -17,13 +17,13 @@ Aplicação open source em Rust para personalização do Windows: wallpapers, wi
 ## O que existe
 
 - `apps/paperpc`: CLI de configuração/diagnóstico, UI egui com páginas de configuração, widgets, plugins e Material Lab, e pré-visualização de imagens.
-- `paperpc ui`: catálogo de widgets e plugins; Notchtiva pode ser activado, iniciado e parado pela página Plugins. As opções Lua tipadas dos widgets são validadas, persistidas e inspeccionadas, mas ainda não são aplicadas por um runtime de widgets.
+- `paperpc ui`: catálogo de widgets e plugins; Notchtiva pode ser activado, iniciado e parado pela página Plugins. As opções Lua tipadas dos widgets são validadas, persistidas e inspeccionadas, mas ainda não são aplicadas por um runtime de widgets. A página Configuração inclui controlos explícitos de wallpaper BMP (iniciar, pausar/retomar, parar e estado), replicados na bandeja para pausa/paragem; nada arranca por omissão e fechar para a bandeja mantém o wallpaper.
 - `crates/paperpc-config`: validação Lua isolada, estado activo, hot reload e diagnóstico.
 - `crates/paperpc-core`: política de visibilidade e modelos declarativos; Clock sem rendering.
 - `crates/paperpc-renderer`: ciclo de frames, leitor BMP, UV e métricas sem dependência de backend.
 - `crates/paperpc-renderer-gpu`: protótipo `wgpu` 26.0.1 com shader WGSL e janela Win32.
 - `crates/paperpc-platform-windows`: Job Objects para workers limitados e processos de plugins geridos, lock atómico, GDI, janelas e factos de visibilidade.
-- `paperpc render wallpaper`: overlay GPU persistente com uma janela por monitor, dimensões DPI-aware e política de visibilidade partilhada; não altera o wallpaper persistente do Windows e pode cobrir os ícones.
+- `paperpc render wallpaper`: overlay GPU persistente com uma janela por monitor, dimensões DPI-aware, geometria validada por monitor e política de visibilidade partilhada; também pode ser iniciado, pausado e parado pela UI/bandeja. Não altera o wallpaper persistente do Windows e pode cobrir os ícones.
 
 ## Próximo passo e documentação
 
@@ -45,7 +45,7 @@ O ciclo Lua valida scripts numa VM limitada (ADR 0002), usa um Job Object (ADR 0
 - `wgpu` 26.0.1 é o backend GPU adotado (MIT/Apache-2.0, DX12/Vulkan no Windows, MSRV 1.84), sem alterar o MSRV 1.85 do workspace; ver ADR 0012.
 - A UI utiliza egui; não usa LiquidRust nem oferece blur/transparência nativos. O Material Lab apresenta uma simulação visual local desenhada em egui, não refração/blur real de framebuffer nem efeitos aplicados ao desktop. A personalização da taskbar depende de APIs públicas suportadas.
 - `render bench` mede o ciclo com desenho vazio, não o custo do backend ou FPS do monitor.
-- O overlay de wallpaper aceita BMP; projetos Wallpaper Engine (`scene.pkg`/`.dxs`) continuam sem suporte. O comando permanece ativo até Ctrl+C, salvo `--duration`.
+- O overlay de wallpaper aceita apenas BMP; vídeo/GIF e projetos Wallpaper Engine (`scene.pkg`/`.dxs`) continuam sem suporte. O comando CLI permanece ativo até Ctrl+C ou remoção de todos os monitores, salvo `--duration`; na UI/bandeja `Parar` termina os workers e `Sair` fecha tudo sem deixar janelas órfãs.
 
 ## Contexto por tarefa
 
