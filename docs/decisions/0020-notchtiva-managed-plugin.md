@@ -1,6 +1,6 @@
 # ADR 0020: Notchtiva como plugin de processo gerido
 
-- Estado: aceite.
+- Estado: substituído pelo ADR 0022 (Notchtiva embutido no processo PaperPC).
 - Data: 2026-12-16.
 
 ## Contexto

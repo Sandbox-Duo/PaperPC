@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "apps/paperpc",
+    "crates/notchtiva-embedded",
     "crates/paperpc-config",
     "crates/paperpc-core",
     "crates/paperpc-platform-windows",

@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 41
+current_turn: 42
 branch: liquid-glass-ui
 
 status:
@@ -8,7 +8,7 @@ status:
     - "CLI de configuração: validação Lua isolada, estado ativo, hot reload, diagnóstico, gestão declarativa de widgets/plugins."
     - "UI egui com bandeja, catálogo de sete widgets e cinco plugins, e Material Lab liquid-inspired com quatro presets e 18 controlos de preview local."
     - "Opções explícitas Lua para os sete widgets: validação tipada, persistência no estado ativo e apresentação na UI/CLI, sem defaults nem ativação implícita."
-    - "Plugin Notchtiva gerido como processo Tauri/React/JavaScript separado; iniciar/parar pela UI, detecção prévia de instância externa single-instance, estado de saída persistente, instruções e script de instalação local (`scripts/install-notchtiva-local.ps1`), e Job Object terminado ao sair do PaperPC."
+    - "Plugin Notchtiva embutido no processo PaperPC (crate `crates/notchtiva-embedded`, Tauri/React/WebView2, `any_thread` + `run_return` numa thread própria); activar/iniciar/parar pela UI, detecção single-instance, estado persistente e paragem limpa sem `notchtiva.exe` separado."
     - "Ciclo de rendering com política Active/Reduced/Paused, métricas e protótipo GDI."
     - "Backend wgpu/WGSL para BMP, preview GPU e overlay persistente por monitor; cada janela tem sinal de geometria próprio e cada worker valida/actualiza o seu próprio ecrã, incluindo remoção de monitor."
     - "Controlos explícitos Iniciar/Pausar-Retomar/Parar e estado do wallpaper BMP na página Configuração e na bandeja; fechar para a bandeja mantém o wallpaper e Sair termina e junta todos os workers."
@@ -17,7 +17,7 @@ status:
     - "Conversão/análise em lote de pastas com milhares de projectos: descoberta recursiva, leitura de `project.json` (tipo/título/preview/flags/áudio-vídeo/propriedades/tags/workshop), classificação de suporte, relatórios `paperpc-analysis.json` e `paperpc-library.json` em `%LOCALAPPDATA%\\PaperPC\\library`, cache incremental, `--force` e execução da pasta em segundo plano na UI."
   missing:
     - "Runtime visual/funcional dos restantes widgets/plugins e ligação das opções Lua ao rendering."
-    - "Sandbox efetiva e permissões individuais do Notchtiva; o processo usa as permissões normais do utilizador."
+    - "Isolamento/sandbox do Notchtiva embutido: corre no processo PaperPC com as permissões normais do utilizador e o WebView2 mantém processos de browser próprios."
     - "Auto-arranque opcional, adição de novos monitores durante execução (hot-plug de adição) e validação física multi-monitor/2K/4K."
     - "Editor Lua, efeitos do sistema e personalização de taskbar por APIs suportadas."
     - "Execução de shaders `.dxs`, runtime de cenas/efeitos/partículas/áudio do Wallpaper Engine e reprodução de vídeo/GIF extraídos por RePKG continuam fora do suporte; vídeo/GIF exigem proposta separada com decisão de licença, decoder, isolamento, cache e formatos."
@@ -32,9 +32,9 @@ branches:
 
 decisions:
   - "Sem DLL injection, hooks em processos alheios ou elevação silenciosa."
-  - "Plugins começam desativados; Notchtiva corre como processo externo Tauri/React e só inicia após ativação explícita."
-  - "O Job Object do Notchtiva gere o ciclo de vida e termina descendentes, mas não bloqueia ficheiros ou rede nem constitui sandbox."
-  - "Não se adiciona motor JavaScript ao PaperPC: o JavaScript/React do Notchtiva é executado pelo WebView2 da aplicação Tauri."
+  - "Plugins começam desativados; Notchtiva corre embutido no processo PaperPC numa thread Tauri/WebView2 (`any_thread` + `run_return`) e só inicia após ativação explícita (ADR 0022, substitui ADR 0020)."
+  - "O Notchtiva embutido adquire/liberta o evento single-instance `Local\\NotchtivaWakeIslandEvent`; parar/desactivar/sair usa `EmbeddedNotchtiva::stop()` com flag de paragem, `AppHandle::exit(0)` se a thread estiver viva e junção da thread."
+  - "Não se adiciona motor JavaScript ao PaperPC: o JavaScript/React do Notchtiva continua a ser executado pelo WebView2 da aplicação Tauri; o WebView2 cria processos filhos de browser apesar de não existir `notchtiva.exe`."
   - "Opções individuais só são persistidas quando explicitamente declaradas; widgets permanecem desativados por omissão."
   - "A UI usa egui; não há LiquidRust, blur ou transparência nativa."
   - "O Material Lab é uma simulação visual local; não aplica refração/blur de framebuffer nem efeitos ao desktop."
@@ -50,7 +50,7 @@ decisions:
   - "`linux-wallpaperengine` foi analisado como referência mas não integrado: é GPL-3.0, orientado a Linux/OpenGL e lê fontes GLSL `.vert`/`.frag` (não traduz `.dxs` DXBC). A análise de biblioteca conta `.dxs` e fontes GLSL extraídas apenas para diagnóstico; não os executa."
   - "RePKG corre por acção explícita num Job Object com 300 s/1 GiB, sem sandbox de ficheiros/rede; a saída vai para `%LOCALAPPDATA%\\PaperPC\\converted\\<pasta>\\<nome>`. O build local usa .NET e herda avisos de vulnerabilidade do ImageSharp 2.1.9 da source fornecida."
   - "Imagens estáticas PNG (`png` 0.18.1, MIT OR Apache-2.0) e JPEG (`zune-jpeg` 0.5.17, MIT OR Apache-2.0 OR Zlib) passam a ser descodificadas no renderer para mostrar resultados estáticos de RePKG; BMP mantém-se."
-  - "Notchtiva é instalado localmente a partir da source fornecida por `scripts/install-notchtiva-local.ps1` (apenas executável release e licença); o PaperPC não descarrega, instala nem redistribui binários e a licença Source-Available permanece fora do repositório."
+  - "O código do Notchtiva 0.5.2 foi copiado para `crates/notchtiva-embedded` (backend Tauri/Rust, config, ícones, capabilities e `dist`) por pedido explícito; `SOURCE-NOTICE.md` regista origem, adaptações e que a licença Source-Available/autorização do ADR 0020 continuam aplicáveis. O script de instalação do `.exe` foi removido."
 
 known_issues:
   - "O overlay pode cobrir ícones; não usa WorkerW/Progman e não altera o wallpaper persistente do Windows."
@@ -64,17 +64,34 @@ known_issues:
   - "A análise reporta `source_dxs_blobs` e `extracted_glsl_sources`, mas o PaperPC não traduz DXBC nem renderiza shaders/cenas GLSL; um runtime compatível exigiria decisão própria de licença/dependências (linux-wallpaperengine é GPL-3.0 e Linux-only)."
   - "A UI/bandeja foi compilada e ligada ao host, mas não foi validada manualmente com interacção real de bandeja/menus nesta sessão."
   - "Os restantes widgets/plugins não têm runtime; as opções dos widgets são apenas configuradas, validadas, persistidas e apresentadas."
-  - "Notchtiva requer um executável instalado em `%APPDATA%\\PaperPC\\plugins\\notchtiva\\notchtiva.exe` ou `PAPERPC_NOTCHTIVA_EXE`; não é distribuído pelo PaperPC e não há descoberta automática do instalador oficial em `%LOCALAPPDATA%\\Notchtiva`."
-  - "Uma instância Notchtiva iniciada fora do PaperPC não fica sob gestão do host nem é terminada por ele; a detecção prévia depende do nome do evento single-instance e o fallback pós-arranque de 250 ms cobre uma eventual mudança ou corrida."
-  - "O Job Object dos workers Lua limita processos/tempo/memória; não nega acesso a ficheiros ou rede. O Job do plugin Notchtiva só gere o ciclo de vida."
+  - "Notchtiva embutido não tem isolamento de processo em relação ao PaperPC: uma falha no plugin pode afectar o host; o WebView2 mantém processos de browser próprios. Uma instância standalone continua a impedir o arranque embutido através do evento single-instance e não é terminada pelo host."
+  - "O `notchtiva.exe` instalado anteriormente em `%APPDATA%\\PaperPC\\plugins\\notchtiva` deixou de ser usado pelo plugin; o evento single-instance e o WebView2 continuam a exigir que instâncias standalone sejam fechadas antes de activar."
+  - "O antigo Job Object do Notchtiva já não é usado por este plugin; o `managed_process` continua disponível para outros processos geridos. O Job dos workers Lua limita processos/tempo/memória mas não nega ficheiros/rede."
 
 last_change:
-  summary: "Inspecciona `linux-wallpaperengine` e documenta que é GPL-3.0/Linux e não traduz `.dxs`; acrescenta à análise de biblioteca a contagem de blobs `.dxs` e fontes GLSL `.vert`/`.frag` extraídas, sem os executar."
+  summary: "Embutiu o Notchtiva no processo PaperPC (`crates/notchtiva-embedded`): backend Tauri/Rust + frontend dist compilados no binário, thread própria com `any_thread` + `run_return`, paragem/restart via `EmbeddedNotchtiva`, single-instance libertado ao parar; plugin deixa de usar `notchtiva.exe`, script de instalação removido e UI/ADR 0022 actualizados."
   files:
-    - "apps/paperpc/src/library.rs"
-    - "docs/decisions/0014-wallpaper-engine-compatibility.md"
-    - "docs/decisions/0021-repkg-external-conversion.md"
+    - "Cargo.toml"
+    - "Cargo.lock"
+    - "apps/paperpc/Cargo.toml"
+    - "apps/paperpc/src/extension_catalog.rs"
+    - "apps/paperpc/src/plugin.rs"
+    - "apps/paperpc/src/ui.rs"
+    - "crates/notchtiva-embedded/Cargo.toml"
+    - "crates/notchtiva-embedded/SOURCE-NOTICE.md"
+    - "crates/notchtiva-embedded/build.rs"
+    - "crates/notchtiva-embedded/tauri.conf.json"
+    - "crates/notchtiva-embedded/notchtiva.exe.manifest"
+    - "crates/notchtiva-embedded/src/"
+    - "crates/notchtiva-embedded/icons/"
+    - "crates/notchtiva-embedded/capabilities/"
+    - "crates/notchtiva-embedded/gen/schemas/"
+    - "crates/notchtiva-embedded/dist/"
+    - "docs/decisions/0020-notchtiva-managed-plugin.md"
+    - "docs/decisions/0022-notchtiva-embedded-in-process.md"
+    - "scripts/install-notchtiva-local.ps1 (removido)"
+    - "PaperPC.md"
     - "paperpc_state.yaml"
-  tests: "cargo fmt --all -- --check e cargo test --workspace passaram (41+38+13+29+26+3, com 2 testes Notchtiva e 1 GPU ignorados por omissão); novo teste unitário conta `.dxs` e `.vert`/`.frag`. Sem validação manual da UI nem de shaders."
-  limitations: "`linux-wallpaperengine` não foi integrado nem reutilizado (GPL-3.0, dependências Linux/OpenGL/MPV/PulseAudio, submódulos glslang/SPIRV-Cross vazios na cópia local) e não traduz `.dxs`: usa fontes GLSL `.vert`/`.frag`. O PaperPC continua sem traduzir/executar `.dxs`, GLSL, cenas animadas, áudio ou vídeo/GIF."
-  next_prompt: "Se o objectivo for animação/shader de cenas, decidir primeiro licença/abordagem: runtime separado GPL ou conversor DXBC/GLSL próprio com decisão de dependências; entretanto usar a análise em lote para identificar wallpapers com `source_dxs_blobs`/`extracted_glsl_sources`."
+  tests: "cargo fmt --all -- --check e cargo test --workspace passaram (2+37+38+13+29+26+3 testes; 1 teste embutido ignorado e 1 GPU ignorado por omissão). Teste real ignorado `starts_and_stops_embedded_runtime` passou em dois ciclos consecutivos de arranque/paragem (WebView2 embutido), confirmando libertação do single-instance e paragem limpa. Instalação antiga em `%APPDATA%\\PaperPC\\plugins\\notchtiva` removida; sem validação manual da UI/bandeja do PaperPC."
+  limitations: "Notchtiva embutido corre no processo PaperPC sem isolamento de processo/sandbox; o WebView2 mantém processos de browser filhos. A cópia do código/assets do Notchtiva para o crate é feita ao abrigo do pedido explícito e da autorização registada no ADR 0020; o ficheiro LICENSE não estava presente na cópia local, ficando `SOURCE-NOTICE.md`. O build passa a compilar Tauri/WebView2 no workspace e demora mais na primeira compilação. Restantes limitações de wallpapers/RePKG/Notchtiva mantêm-se."
+  next_prompt: "Validar manualmente na UI PaperPC: activar Notchtiva embutido, escolher/ver o overlay, Parar, reactivar, fechar para bandeja e Sair; confirmar que não existe processo `notchtiva.exe` nem `msedgewebview2` órfão após parar. Se o responsável quiser, mover a licença/autorização escrita do Notchtiva para `crates/notchtiva-embedded/LICENSE`."

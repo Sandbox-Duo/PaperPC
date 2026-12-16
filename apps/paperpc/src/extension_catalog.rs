@@ -88,8 +88,8 @@ pub const PLUGINS: &[CatalogEntry] = &[
     CatalogEntry {
         id: "notchtiva",
         name: "Notchtiva",
-        summary: "Overlay de produtividade gerido pelo PaperPC, com frontend React/JavaScript executado pelo WebView2.",
-        requirements: "Processo Tauri separado, instalado localmente pelo utilizador; não é distribuído nem descarregado pelo PaperPC e não tem sandbox de ficheiros/rede.",
+        summary: "Overlay de produtividade embutido no PaperPC, com frontend React/JavaScript executado pelo WebView2.",
+        requirements: "Corre no processo PaperPC numa thread Tauri/WebView2 própria, sem notchtiva.exe separado; requer WebView2 e mantém permissões normais do utilizador, sem sandbox de ficheiros/rede.",
         defaults: &[("runtime", "Tauri + React/JavaScript")],
     },
     CatalogEntry {

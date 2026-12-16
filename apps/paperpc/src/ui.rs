@@ -9,9 +9,7 @@ use std::time::Duration;
 
 use crate::extension_catalog::{CatalogEntry, PLUGINS, WIDGETS};
 use crate::library::{self, LibraryReport};
-use crate::plugin::{
-    NotchtivaPlugin, NotchtivaRuntimeState, NOTCHTIVA_EXE_ENV, NOTCHTIVA_PLUGIN_ID,
-};
+use crate::plugin::{NotchtivaPlugin, NotchtivaRuntimeState, NOTCHTIVA_PLUGIN_ID};
 use crate::repkg::{self, ConversionReport};
 use crate::wallpaper::{WallpaperHost, WallpaperStatus};
 use eframe::egui::{self, Align, Color32, CornerRadius, Layout, RichText, Stroke, Vec2, Visuals};
@@ -1049,9 +1047,6 @@ impl SettingsApp {
     ) {
         let runtime = self.notchtiva.runtime_state();
         let (runtime_label, location) = match &runtime {
-            Ok(NotchtivaRuntimeState::Missing(path)) => {
-                ("NÃO INSTALADO", path.display().to_string())
-            }
             Ok(NotchtivaRuntimeState::Stopped) => ("PARADO", String::new()),
             Ok(NotchtivaRuntimeState::Running) => ("A EXECUTAR", String::new()),
             Ok(NotchtivaRuntimeState::Exited(code)) => (
@@ -1167,60 +1162,22 @@ impl SettingsApp {
             );
             ui.add_space(10.0);
             ui.label(
-                RichText::new("INSTALAÇÃO LOCAL")
+                RichText::new("MODO EMBUTIDO")
                     .size(9.0)
                     .strong()
                     .color(Color32::from_rgb(139, 165, 195)),
             );
             ui.add_space(3.0);
-            match NotchtivaPlugin::default_install_path() {
-                Ok(path) => {
-                    ui.label(
-                        RichText::new(format!("Executável esperado: {}", path.display()))
-                            .monospace()
-                            .size(10.0),
-                    );
-                }
-                Err(error) => {
-                    ui.label(
-                        RichText::new(error)
-                            .size(10.0)
-                            .color(Color32::from_rgb(255, 151, 156)),
-                    );
-                }
-            }
-            ui.label(
-                RichText::new(format!(
-                    "Alternativa: define {NOTCHTIVA_EXE_ENV} com o caminho completo de um notchtiva.exe já instalado."
-                ))
-                .size(10.0)
-                .color(Color32::from_rgb(159, 178, 200)),
-            );
             ui.label(
                 RichText::new(
-                    "A partir da source local fornecida (fora deste repositório), na raiz do PaperPC:",
+                    "Notchtiva corre dentro do processo PaperPC numa thread Tauri/WebView2 própria; não é lançado nem procurado nenhum notchtiva.exe separado. O runtime WebView2 do Windows continua a criar os seus processos de browser.",
                 )
                 .size(10.0)
                 .color(Color32::from_rgb(159, 178, 200)),
             );
             ui.label(
                 RichText::new(
-                    r#"powershell -ExecutionPolicy Bypass -File scripts\install-notchtiva-local.ps1 -Source "C:\caminho\Notchtiva-main\Notchtiva-main""#,
-                )
-                .monospace()
-                .size(10.0)
-                .color(Color32::from_rgb(196, 216, 240)),
-            );
-            ui.label(
-                RichText::new(
-                    "O PaperPC não descarrega nem instala Notchtiva e não redistribui binários. O script copia apenas o executável e a licença para este perfil; a licença Source-Available permanece junto da source. Requer o runtime WebView2 do Windows.",
-                )
-                .size(10.0)
-                .color(Color32::from_rgb(159, 178, 200)),
-            );
-            ui.label(
-                RichText::new(
-                    "Antes de activar, fecha instâncias standalone: a protecção single-instance do Notchtiva pode acordar uma instância fora do controlo do PaperPC.",
+                    "Antes de activar, fecha instâncias standalone: a protecção single-instance do Notchtiva impede o arranque embutido enquanto o evento de instância única estiver ocupado.",
                 )
                 .size(10.0)
                 .color(Color32::from_rgb(159, 178, 200)),

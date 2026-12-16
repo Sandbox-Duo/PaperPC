@@ -1,6 +1,6 @@
 # PaperPC
 
-Aplicação open source em Rust para personalização do Windows: wallpapers, widgets e plugins. A UI e a CLI estão implementadas; existe um overlay GPU persistente para imagens estáticas BMP/PNG/JPEG, conversão opcional de `.pkg`/`.tex` com RePKG externo local e um plugin Notchtiva gerido como processo Tauri/React separado. Os restantes widgets/plugins ainda não têm runtime nem há suporte a shaders `.dxs`/runtime de cenas do Wallpaper Engine.
+Aplicação open source em Rust para personalização do Windows: wallpapers, widgets e plugins. A UI e a CLI estão implementadas; existe um overlay GPU persistente para imagens estáticas BMP/PNG/JPEG, conversão opcional de `.pkg`/`.tex` com RePKG externo local e um plugin Notchtiva embutido no processo PaperPC (Tauri/React/WebView2, sem `notchtiva.exe` separado). Os restantes widgets/plugins ainda não têm runtime nem há suporte a shaders `.dxs`/runtime de cenas do Wallpaper Engine.
 
 ## Regras
 
@@ -17,7 +17,7 @@ Aplicação open source em Rust para personalização do Windows: wallpapers, wi
 ## O que existe
 
 - `apps/paperpc`: CLI de configuração/diagnóstico, UI egui com páginas de configuração, widgets, plugins e Material Lab, e pré-visualização de imagens.
-- `paperpc ui`: catálogo de widgets e plugins; Notchtiva pode ser instalado localmente com `scripts/install-notchtiva-local.ps1 -Source <pasta>`, activado, iniciado e parado pela página Plugins. As opções Lua tipadas dos widgets são validadas, persistidas e inspeccionadas, mas ainda não são aplicadas por um runtime de widgets. A página Configuração inclui controlos explícitos de wallpaper BMP (iniciar, pausar/retomar, parar e estado), replicados na bandeja para pausa/paragem; nada arranca por omissão e fechar para a bandeja mantém o wallpaper.
+- `paperpc ui`: catálogo de widgets e plugins; Notchtiva é embutido no processo PaperPC (`crates/notchtiva-embedded`) e activado/iniciado/parado pela página Plugins, sem executável externo. As opções Lua tipadas dos widgets são validadas, persistidas e inspeccionadas, mas ainda não são aplicadas por um runtime de widgets. A página Configuração inclui controlos explícitos de wallpaper BMP (iniciar, pausar/retomar, parar e estado), replicados na bandeja para pausa/paragem; nada arranca por omissão e fechar para a bandeja mantém o wallpaper.
 - `crates/paperpc-config`: validação Lua isolada, estado activo, hot reload e diagnóstico.
 - `crates/paperpc-core`: política de visibilidade e modelos declarativos; Clock sem rendering.
 - `crates/paperpc-renderer`: ciclo de frames, leitores estáticos BMP/PNG/JPEG, UV e métricas sem dependência de backend.
@@ -41,7 +41,7 @@ Detalhes históricos estão nos commits e ADRs; não devem ser copiados para pro
 
 Verificação habitual: `cargo fmt --all -- --check` e `cargo test --workspace`.
 
-O ciclo Lua valida scripts numa VM limitada (ADR 0002), usa um Job Object (ADR 0003) e conserva a última configuração válida (ADR 0004). O hot reload e a serialização das aplicações estão implementados (ADRs 0009 e 0010). Notchtiva é executado fora do processo do PaperPC; o WebView2 executa o frontend React/JavaScript e o Job Object termina o processo e descendentes quando o host sai. A instalação local é feita pelo utilizador a partir da source fornecida (o repositório não guarda source, assets nem binários; licença Source-Available) e não há descoberta automática do instalador oficial. Este Job não limita acesso a ficheiros ou rede e não é uma sandbox; ver ADR 0020.
+O ciclo Lua valida scripts numa VM limitada (ADR 0002), usa um Job Object (ADR 0003) e conserva a última configuração válida (ADR 0004). O hot reload e a serialização das aplicações estão implementados (ADRs 0009 e 0010). Notchtiva corre embutido no processo PaperPC numa thread Tauri/WebView2 própria (ADR 0022): não há `notchtiva.exe` separado, mas o WebView2 continua a criar processos de browser; o plugin começa desactivado, usa o evento single-instance do Notchtiva e pára com `AppHandle::exit` + flag de paragem. Sem isolamento de processo nem sandbox de ficheiros/rede; a licença Source-Available e a autorização registada no ADR 0020 continuam aplicáveis (ver `crates/notchtiva-embedded/SOURCE-NOTICE.md`).
 
 - `wgpu` 26.0.1 é o backend GPU adotado (MIT/Apache-2.0, DX12/Vulkan no Windows, MSRV 1.84), sem alterar o MSRV 1.85 do workspace; ver ADR 0012.
 - A UI utiliza egui; não usa LiquidRust nem oferece blur/transparência nativos. O Material Lab apresenta uma simulação visual local desenhada em egui, não refração/blur real de framebuffer nem efeitos aplicados ao desktop. A personalização da taskbar depende de APIs públicas suportadas.
