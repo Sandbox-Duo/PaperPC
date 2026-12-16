@@ -2,11 +2,13 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc, Mutex,
+    mpsc, Arc, Mutex,
 };
+use std::thread;
 use std::time::Duration;
 
 use crate::extension_catalog::{CatalogEntry, PLUGINS, WIDGETS};
+use crate::library::{self, LibraryReport};
 use crate::plugin::{
     NotchtivaPlugin, NotchtivaRuntimeState, NOTCHTIVA_EXE_ENV, NOTCHTIVA_PLUGIN_ID,
 };
@@ -169,6 +171,8 @@ struct SettingsApp {
     wallpaper_contain: bool,
     repkg_input: String,
     repkg_report: Option<ConversionReport>,
+    library_report: Option<LibraryReport>,
+    library_job: Option<mpsc::Receiver<Result<LibraryReport, String>>>,
     notice: Option<String>,
     tray: TrayIcon,
     tray_menu: TrayMenu,
@@ -195,6 +199,8 @@ impl SettingsApp {
             wallpaper_contain: false,
             repkg_input: String::new(),
             repkg_report: None,
+            library_report: None,
+            library_job: None,
             notice: None,
             tray,
             tray_menu,
@@ -558,35 +564,145 @@ impl SettingsApp {
             ui.separator();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("Traduzir pacote (.pkg/.tex) com RePKG externo")
+                RichText::new("Traduzir pacote (.pkg/.tex) ou pasta de wallpapers com RePKG externo")
                     .strong()
                     .color(Color32::from_rgb(190, 210, 235)),
             );
             ui.horizontal(|ui| {
-                ui.label("Pacote:");
+                ui.label("Pacote ou pasta:");
                 ui.add(
                     egui::TextEdit::singleline(&mut self.repkg_input)
-                        .hint_text("C:\\caminho\\scene.pkg")
+                        .hint_text("C:\\caminho\\scene.pkg ou C:\\caminho\\wallpapers")
                         .desired_width(f32::INFINITY),
                 );
             });
-            let can_convert = !self.repkg_input.trim().is_empty();
+            let can_convert =
+                !self.repkg_input.trim().is_empty() && self.library_job.is_none();
             if ui
-                .add_enabled(can_convert, egui::Button::new("Converter com RePKG"))
+                .add_enabled(
+                    can_convert,
+                    egui::Button::new("Converter/analisar com RePKG"),
+                )
                 .clicked()
             {
                 let input = PathBuf::from(self.repkg_input.trim());
-                let result = repkg::default_output_dir(&input)
-                    .and_then(|output| repkg::convert(&input, &output));
-                match result {
-                    Ok(report) => {
-                        self.notice = Some(format!("RePKG: {}", report.summary()));
-                        self.repkg_report = Some(report);
+                if input.is_dir() {
+                    match repkg::default_library_output_root() {
+                        Ok(output) => {
+                            let (sender, receiver) = mpsc::channel();
+                            thread::spawn(move || {
+                                let _ =
+                                    sender.send(library::convert_library(&input, &output, false));
+                            });
+                            self.library_job = Some(receiver);
+                            self.notice = Some(
+                                "Conversão/análise em lote iniciada em segundo plano…".to_owned(),
+                            );
+                        }
+                        Err(error) => {
+                            self.notice = Some(format!("Biblioteca: {error}"));
+                            self.library_report = None;
+                        }
                     }
-                    Err(error) => {
-                        self.notice = Some(format!("RePKG: {error}"));
-                        self.repkg_report = None;
+                } else {
+                    let result = repkg::default_output_dir(&input).and_then(|output| {
+                        let is_scene_pkg = input
+                            .file_name()
+                            .and_then(|name| name.to_str())
+                            .is_some_and(|name| name.eq_ignore_ascii_case("scene.pkg"));
+                        if let Some(parent) = input
+                            .parent()
+                            .filter(|dir| is_scene_pkg && dir.join("project.json").is_file())
+                        {
+                            library::convert_project(parent, &output, false).and_then(|analysis| {
+                                if let Some(error) = analysis.conversion.error {
+                                    return Err(error);
+                                }
+                                let conversion = analysis.conversion;
+                                Ok((
+                                    analysis.render_support,
+                                    analysis.notes,
+                                    ConversionReport {
+                                        output_dir: conversion.output_dir,
+                                        images: conversion.images,
+                                        gifs: conversion.gifs,
+                                        videos: conversion.videos,
+                                        other_files: conversion.other_files,
+                                        log_tail: String::new(),
+                                    },
+                                ))
+                            })
+                        } else {
+                            repkg::convert(&input, &output).map(|report| {
+                                (String::new(), Vec::new(), report)
+                            })
+                        }
+                    });
+                    match result {
+                        Ok((support, notes, report)) => {
+                            let mut message = format!("RePKG: {}", report.summary());
+                            if !support.is_empty() {
+                                message.push_str(&format!(" | {support}"));
+                            }
+                            if let Some(note) = notes.first() {
+                                message.push_str(&format!(" | {note}"));
+                            }
+                            self.notice = Some(message);
+                            self.repkg_report = Some(report);
+                            self.library_report = None;
+                        }
+                        Err(error) => {
+                            self.notice = Some(format!("RePKG: {error}"));
+                            self.repkg_report = None;
+                        }
                     }
+                }
+            }
+            if self.library_job.is_some() {
+                ui.small("Conversão/análise em lote em curso; podes continuar a usar a UI.");
+            }
+            let library_view = self.library_report.as_ref().map(|report| {
+                let entries = report
+                    .wallpapers
+                    .iter()
+                    .take(16)
+                    .map(|wallpaper| {
+                        (
+                            wallpaper
+                                .title
+                                .clone()
+                                .unwrap_or_else(|| wallpaper.folder_name.clone()),
+                            wallpaper.project_type.clone(),
+                            wallpaper.render_support.clone(),
+                            wallpaper.conversion.recommended_image.clone(),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                (report.summary(), report.output_root.clone(), entries)
+            });
+            if let Some((summary, output_root, entries)) = library_view {
+                ui.label(format!("Saída da biblioteca: {}", output_root.display()));
+                ui.label(summary);
+                ui.label(format!(
+                    "Relatório: {}",
+                    output_root.join("paperpc-library.json").display()
+                ));
+                for (title, kind, support, recommended) in entries {
+                    ui.horizontal(|ui| {
+                        ui.label(format!("{title} [{kind} | {support}]"));
+                        if let Some(image) = recommended {
+                            if ui.small_button("Usar imagem").clicked() {
+                                self.wallpaper_path = image.display().to_string();
+                                self.notice = Some(format!(
+                                    "Wallpaper definido para {}",
+                                    image.display()
+                                ));
+                            }
+                        }
+                    });
+                }
+                if self.library_report.as_ref().is_some_and(|report| report.total > 16) {
+                    ui.small("Lista limitada a 16 entradas; consulta paperpc-library.json para todas.");
                 }
             }
             if let Some(report) = self.repkg_report.clone() {
@@ -945,6 +1061,10 @@ impl SettingsApp {
                     code.map_or_else(|| "desconhecido".to_owned(), |value| value.to_string())
                 ),
             ),
+            Ok(NotchtivaRuntimeState::ExternalInstance) => (
+                "INSTÂNCIA EXTERNA",
+                "Notchtiva já está aberto fora do PaperPC; fecha essa instância antes de activar a instância gerida.".to_owned(),
+            ),
             Err(error) => ("ERRO", error.clone()),
         };
         let unavailable_status = match &self.state {
@@ -953,6 +1073,7 @@ impl SettingsApp {
             ConfigState::Ready(_) => "DISPONÍVEL",
         };
         let is_running = matches!(&runtime, Ok(NotchtivaRuntimeState::Running));
+        let is_external = matches!(&runtime, Ok(NotchtivaRuntimeState::ExternalInstance));
 
         card_frame(self.material.tint).show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -972,9 +1093,24 @@ impl SettingsApp {
                             if ui.button("Desactivar e parar").clicked() {
                                 self.change_extension(ExtensionKind::Plugin, entry.id, false);
                             }
+                            if ui.button("Parar").clicked() {
+                                self.notice = match self.notchtiva.stop() {
+                                    Ok(()) => Some(
+                                        "Notchtiva parado; o plugin continua activo.".to_owned(),
+                                    ),
+                                    Err(error) => Some(format!(
+                                        "Não foi possível parar Notchtiva: {error}"
+                                    )),
+                                };
+                            }
                         } else {
                             ui.horizontal(|ui| {
-                                if ui.button("Iniciar").clicked() {
+                                let start = ui
+                                    .add_enabled(!is_external, egui::Button::new("Iniciar"))
+                                    .on_disabled_hover_text(
+                                        "Fecha a instância Notchtiva standalone antes de iniciar a instância gerida.",
+                                    );
+                                if start.clicked() {
                                     match self.notchtiva.start() {
                                         Ok(()) => {
                                             self.notice = Some("Notchtiva iniciado.".to_owned())
@@ -998,7 +1134,12 @@ impl SettingsApp {
                         status_badge(ui, runtime_label);
                     }
                     Some(false) => {
-                        if ui.button("Activar e iniciar").clicked() {
+                        let activate = ui
+                            .add_enabled(!is_external, egui::Button::new("Activar e iniciar"))
+                            .on_disabled_hover_text(
+                                "Fecha a instância Notchtiva standalone antes de activar a instância gerida.",
+                            );
+                        if activate.clicked() {
                             self.change_extension(ExtensionKind::Plugin, entry.id, true);
                         }
                         status_badge(ui, "DESACTIVADO");
@@ -1717,6 +1858,31 @@ impl eframe::App for SettingsApp {
         self.sync_tray(&self.wallpaper_status);
         if self.wallpaper_status.active() {
             ctx.request_repaint_after(Duration::from_millis(500));
+        }
+        let library_job_result = self.library_job.as_ref().map(mpsc::Receiver::try_recv);
+        match library_job_result {
+            Some(Ok(result)) => {
+                self.library_job = None;
+                match result {
+                    Ok(report) => {
+                        self.notice = Some(format!("Biblioteca: {}", report.summary()));
+                        self.library_report = Some(report);
+                        self.repkg_report = None;
+                    }
+                    Err(error) => {
+                        self.notice = Some(format!("Biblioteca: {error}"));
+                        self.library_report = None;
+                    }
+                }
+            }
+            Some(Err(mpsc::TryRecvError::Empty)) => {
+                ctx.request_repaint_after(Duration::from_millis(200));
+            }
+            Some(Err(mpsc::TryRecvError::Disconnected)) => {
+                self.library_job = None;
+                self.notice = Some("A análise da biblioteca terminou sem resultado.".to_owned());
+            }
+            None => {}
         }
 
         if ctx.input(|input| input.viewport().close_requested())

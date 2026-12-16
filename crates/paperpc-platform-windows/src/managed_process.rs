@@ -10,7 +10,27 @@ use windows_sys::Win32::System::JobObjects::{
     SetInformationJobObject, TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
-use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+use windows_sys::Win32::System::Threading::{
+    OpenEventW, CREATE_NO_WINDOW, SYNCHRONIZATION_SYNCHRONIZE,
+};
+
+/// Best-effort check for another process that currently owns a named Win32 event.
+/// Opening the event does not signal it.
+pub fn named_event_exists(name: &str) -> bool {
+    if name.is_empty() {
+        return false;
+    }
+    let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    let handle = unsafe { OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, 0, wide.as_ptr()) };
+    if handle.is_null() {
+        false
+    } else {
+        unsafe {
+            CloseHandle(handle);
+        }
+        true
+    }
+}
 
 struct JobHandle(HANDLE);
 
@@ -126,10 +146,13 @@ impl Drop for ManagedProcess {
 
 #[cfg(test)]
 mod tests {
-    use super::ManagedProcess;
+    use super::{named_event_exists, ManagedProcess};
     use std::path::Path;
     use std::thread;
-    use std::time::{Duration, Instant};
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::CreateEventW;
 
     fn command_processor() -> std::path::PathBuf {
         std::env::var_os("ComSpec")
@@ -160,5 +183,29 @@ mod tests {
             assert!(Instant::now() < deadline, "o processo não terminou");
             thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[test]
+    fn detects_a_named_event_without_signalling_it() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or_default();
+        let name = format!(
+            "Local\\PaperPCNamedEventTest-{}-{nonce}",
+            std::process::id()
+        );
+        assert!(!named_event_exists(&name));
+
+        let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+        let handle = unsafe { CreateEventW(std::ptr::null(), 0, 0, wide.as_ptr()) };
+        assert!(!handle.is_null(), "CreateEventW falhou");
+        assert!(named_event_exists(&name));
+
+        unsafe {
+            CloseHandle(handle);
+        }
+        assert!(!named_event_exists(&name));
+        assert!(!named_event_exists(""));
     }
 }

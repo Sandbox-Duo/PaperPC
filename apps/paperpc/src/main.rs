@@ -19,6 +19,7 @@ use paperpc_renderer::uv;
 use paperpc_renderer_gpu::GpuRenderer;
 
 mod extension_catalog;
+mod library;
 mod plugin;
 mod repkg;
 mod ui;
@@ -49,6 +50,7 @@ enum Command {
     ConvertWallpaper {
         input: PathBuf,
         output: Option<PathBuf>,
+        force: bool,
     },
     /// Comandos internos usados apenas pelo processo isolado; não aparecem em `--help`.
     ValidateWorker(PathBuf),
@@ -98,9 +100,11 @@ fn main() -> ExitCode {
             contain,
             duration,
         }) => render_wallpaper(&path, contain, duration),
-        Ok(Command::ConvertWallpaper { input, output }) => {
-            convert_wallpaper(&input, output.as_deref())
-        }
+        Ok(Command::ConvertWallpaper {
+            input,
+            output,
+            force,
+        }) => convert_wallpaper(&input, output.as_deref(), force),
         Ok(Command::ValidateWorker(path)) => validate_and_report(&path),
         Ok(Command::ApplyWorker { file, store }) => apply_and_report(&file, &store),
         Err(argument) => {
@@ -565,7 +569,74 @@ fn render_wallpaper(path: &Path, contain: bool, duration: Option<Duration>) -> E
     wallpaper::run_cli(path, contain, duration)
 }
 
-fn convert_wallpaper(input: &Path, output: Option<&Path>) -> ExitCode {
+fn convert_wallpaper(input: &Path, output: Option<&Path>, force: bool) -> ExitCode {
+    if input.is_dir() {
+        let output_root = match output {
+            Some(path) => path.to_path_buf(),
+            None => match repkg::default_library_output_root() {
+                Ok(path) => path,
+                Err(error) => {
+                    eprintln!("Não foi possível escolher a pasta de saída: {error}");
+                    return ExitCode::FAILURE;
+                }
+            },
+        };
+        return match library::convert_library(input, &output_root, force) {
+            Ok(report) => {
+                println!("Biblioteca analisada: {}", report.root.display());
+                println!("Saída: {}", report.output_root.display());
+                println!("{}", report.summary());
+                println!(
+                    "Relatório completo: {}",
+                    report.output_root.join("paperpc-library.json").display()
+                );
+                if report.total <= 50 {
+                    for wallpaper in &report.wallpapers {
+                        let title = wallpaper.title.as_deref().unwrap_or(&wallpaper.folder_name);
+                        println!(
+                            "- {} [{} | {}] {}{}",
+                            title,
+                            wallpaper.project_type,
+                            wallpaper.render_support,
+                            wallpaper
+                                .conversion
+                                .recommended_image
+                                .as_ref()
+                                .map(|path| format!(" -> {}", path.display()))
+                                .unwrap_or_default(),
+                            wallpaper
+                                .conversion
+                                .error
+                                .as_ref()
+                                .map(|error| format!(" (erro: {error})"))
+                                .unwrap_or_default()
+                        );
+                    }
+                } else {
+                    for wallpaper in report
+                        .wallpapers
+                        .iter()
+                        .filter(|item| item.conversion.status == "failed")
+                    {
+                        println!(
+                            "- FALHA {}: {}",
+                            wallpaper.folder_name,
+                            wallpaper
+                                .conversion
+                                .error
+                                .as_deref()
+                                .unwrap_or("erro desconhecido")
+                        );
+                    }
+                }
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("Não foi possível analisar a pasta com RePKG: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let output = match output {
         Some(path) => path.to_path_buf(),
         None => match repkg::default_output_dir(input) {
@@ -576,6 +647,63 @@ fn convert_wallpaper(input: &Path, output: Option<&Path>) -> ExitCode {
             }
         },
     };
+    let is_scene_pkg = input
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case("scene.pkg"));
+    if let Some(parent) = input
+        .parent()
+        .filter(|dir| is_scene_pkg && dir.join("project.json").is_file())
+    {
+        return match library::convert_project(parent, &output, force) {
+            Ok(analysis) => {
+                println!("Conversão concluída em: {}", output.display());
+                println!("Wallpaper: {}", analysis.folder_name);
+                if let Some(title) = &analysis.title {
+                    println!("Título: {title}");
+                }
+                println!(
+                    "project.json: tipo={}, ficheiro={}, preview={}",
+                    analysis.project_type,
+                    analysis.entry_file.as_deref().unwrap_or("-"),
+                    analysis.preview.as_deref().unwrap_or("-")
+                );
+                println!(
+                    "Análise: suporte={}, propriedades={}, áudio={}, vídeo={}",
+                    analysis.render_support,
+                    analysis.property_count,
+                    analysis.supports_audio_processing,
+                    analysis.supports_video
+                );
+                println!(
+                    "Conversão: {} estática(s), {} GIF(s), {} vídeo(s)",
+                    analysis.conversion.images.len(),
+                    analysis.conversion.gifs.len(),
+                    analysis.conversion.videos.len()
+                );
+                if let Some(image) = &analysis.conversion.recommended_image {
+                    println!("Imagem recomendada: {}", image.display());
+                }
+                for note in &analysis.notes {
+                    println!("Nota: {note}");
+                }
+                if let Some(error) = &analysis.conversion.error {
+                    eprintln!("Conversão falhou: {error}");
+                    ExitCode::FAILURE
+                } else {
+                    println!(
+                        "Relatório: {}",
+                        output.join("paperpc-analysis.json").display()
+                    );
+                    ExitCode::SUCCESS
+                }
+            }
+            Err(error) => {
+                eprintln!("Não foi possível converter com RePKG: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     match repkg::convert(input, &output) {
         Ok(report) => {
             println!("Conversão concluída em: {}", report.output_dir.display());
@@ -742,9 +870,11 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> Result<Command, Stri
         }
         Some("convert") => {
             let input = args.next().ok_or_else(|| {
-                "uso: paperpc convert <ficheiro.pkg|.tex> [--output <pasta>]".to_owned()
+                "uso: paperpc convert <ficheiro.pkg|.tex|pasta> [--output <pasta>] [--force]"
+                    .to_owned()
             })?;
             let mut output = None;
+            let mut force = false;
             while let Some(option) = args.next() {
                 match option.as_str() {
                     "--output" if output.is_none() => {
@@ -754,12 +884,15 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> Result<Command, Stri
                         output = Some(PathBuf::from(path));
                     }
                     "--output" => return Err("opção --output repetida".to_owned()),
+                    "--force" if !force => force = true,
+                    "--force" => return Err("opção --force repetida".to_owned()),
                     other => return Err(format!("opção desconhecida: {other}")),
                 }
             }
             Ok(Command::ConvertWallpaper {
                 input: PathBuf::from(input),
                 output,
+                force,
             })
         }
         Some("render") => {
@@ -857,7 +990,7 @@ fn print_help() {
     println!("{PRODUCT_NAME} — personalização segura do Windows");
     println!();
     println!(
-        "Uso: paperpc [OPÇÃO | ui | config <COMANDO> | image preview <ficheiro.bmp> | convert <ficheiro.pkg|.tex> | render <bench|gpu|wallpaper>]"
+        "Uso: paperpc [OPÇÃO | ui | config <COMANDO> | image preview <ficheiro.bmp> | convert <ficheiro.pkg|.tex|pasta> | render <bench|gpu|wallpaper>]"
     );
     println!("Sem argumentos, abre a interface gráfica.");
     println!();
@@ -888,7 +1021,9 @@ fn print_help() {
     println!(
         "  wallpaper <ficheiro.bmp|.png|.jpg> Overlay GPU persistente em todos os monitores (--contain, --duration <s>)"
     );
-    println!("  convert <ficheiro.pkg|.tex> [--output <pasta>]  Extrai/converte com RePKG local");
+    println!(
+        "  convert <ficheiro.pkg|.tex|pasta> [--output <pasta>] [--force]  Extrai/converte com RePKG local e analisa project.json em lote"
+    );
     println!();
     println!("PAPERPC_CONFIG_PATH permite escolher o ficheiro de estado ativo.");
     println!("PAPERPC_WATCH_SECONDS define a duração de `config watch` (por omissão: 30).");
@@ -1092,18 +1227,21 @@ mod tests {
             Ok(Command::ConvertWallpaper {
                 input: PathBuf::from("scene.pkg"),
                 output: None,
+                force: false,
             })
         );
         assert_eq!(
-            parse(&["convert", "scene.pkg", "--output", "out"]),
+            parse(&["convert", "wallpapers", "--output", "out", "--force"]),
             Ok(Command::ConvertWallpaper {
-                input: PathBuf::from("scene.pkg"),
+                input: PathBuf::from("wallpapers"),
                 output: Some(PathBuf::from("out")),
+                force: true,
             })
         );
         assert!(parse(&["convert"]).is_err());
         assert!(parse(&["convert", "scene.pkg", "--output"]).is_err());
         assert!(parse(&["convert", "scene.pkg", "--output", "a", "--output", "b"]).is_err());
+        assert!(parse(&["convert", "scene.pkg", "--force", "--force"]).is_err());
         assert!(parse(&["convert", "scene.pkg", "--unknown"]).is_err());
     }
 

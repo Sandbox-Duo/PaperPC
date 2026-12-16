@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 39
+current_turn: 40
 branch: liquid-glass-ui
 
 status:
@@ -8,12 +8,13 @@ status:
     - "CLI de configuração: validação Lua isolada, estado ativo, hot reload, diagnóstico, gestão declarativa de widgets/plugins."
     - "UI egui com bandeja, catálogo de sete widgets e cinco plugins, e Material Lab liquid-inspired com quatro presets e 18 controlos de preview local."
     - "Opções explícitas Lua para os sete widgets: validação tipada, persistência no estado ativo e apresentação na UI/CLI, sem defaults nem ativação implícita."
-    - "Plugin Notchtiva gerido como processo Tauri/React/JavaScript separado; iniciar/parar pela UI, estado de saída persistente, instruções e script de instalação local (`scripts/install-notchtiva-local.ps1`), e Job Object terminado ao sair do PaperPC."
+    - "Plugin Notchtiva gerido como processo Tauri/React/JavaScript separado; iniciar/parar pela UI, detecção prévia de instância externa single-instance, estado de saída persistente, instruções e script de instalação local (`scripts/install-notchtiva-local.ps1`), e Job Object terminado ao sair do PaperPC."
     - "Ciclo de rendering com política Active/Reduced/Paused, métricas e protótipo GDI."
     - "Backend wgpu/WGSL para BMP, preview GPU e overlay persistente por monitor; cada janela tem sinal de geometria próprio e cada worker valida/actualiza o seu próprio ecrã, incluindo remoção de monitor."
     - "Controlos explícitos Iniciar/Pausar-Retomar/Parar e estado do wallpaper BMP na página Configuração e na bandeja; fechar para a bandeja mantém o wallpaper e Sair termina e junta todos os workers."
     - "Recuperação de superfície GPU em Lost/Outdated com nova tentativa no mesmo frame; falhas de apresentação e ausência de textura devolvem erro e nunca contam como sucesso."
     - "Tradução opcional de `.pkg`/`.tex` com RePKG externo local (`paperpc convert <pkg|tex> [--output <pasta>]` e botão na UI), instalação local por `scripts/install-repkg-local.ps1` e leitura de imagens estáticas BMP/PNG/JPEG extraídas para escolha como wallpaper."
+    - "Conversão/análise em lote de pastas com milhares de projectos: descoberta recursiva, leitura de `project.json` (tipo/título/preview/flags/áudio-vídeo/propriedades/tags/workshop), classificação de suporte, relatórios `paperpc-analysis.json` e `paperpc-library.json` em `%LOCALAPPDATA%\\PaperPC\\library`, cache incremental, `--force` e execução da pasta em segundo plano na UI."
   missing:
     - "Runtime visual/funcional dos restantes widgets/plugins e ligação das opções Lua ao rendering."
     - "Sandbox efetiva e permissões individuais do Notchtiva; o processo usa as permissões normais do utilizador."
@@ -44,6 +45,8 @@ decisions:
   - "A pausa manual na UI/bandeja é uma preferência separada das pausas automáticas por fullscreen/energia; o wallpaper não arranca por omissão."
   - "Lost/Outdated reconfigura e tenta novamente no mesmo frame; sem textura o fallback é um indicador de erro e render devolve erro, nunca sucesso."
   - "Pelo ADR 0021, `.pkg`/`.tex` podem ser traduzidos apenas por RePKG externo local opt-in (MIT, formatos por engenharia reversa independente, não redistribuído); não constitui autorização do detentor do Wallpaper Engine nem promete compatibilidade. `.dxs`, cenas animadas, áudio e vídeo/GIF continuam fora (ADR 0014)."
+  - "A conversão em lote analisa `project.json` apenas como dados (nunca executa o manifesto), usa cache incremental por data de modificação do manifesto/pacote e classifica cada wallpaper consoante o tipo declarado e os ficheiros extraídos; a imagem recomendada é uma heurística por nome/tamanho e todas as imagens ficam listadas no relatório."
+  - "O Notchtiva verifica de forma best-effort o evento single-instance `Local\\NotchtivaWakeIslandEvent` antes de arrancar; uma instância externa aparece como `INSTÂNCIA EXTERNA` e não é terminada nem acordada pelo host."
   - "RePKG corre por acção explícita num Job Object com 300 s/1 GiB, sem sandbox de ficheiros/rede; a saída vai para `%LOCALAPPDATA%\\PaperPC\\converted\\<pasta>\\<nome>`. O build local usa .NET e herda avisos de vulnerabilidade do ImageSharp 2.1.9 da source fornecida."
   - "Imagens estáticas PNG (`png` 0.18.1, MIT OR Apache-2.0) e JPEG (`zune-jpeg` 0.5.17, MIT OR Apache-2.0 OR Zlib) passam a ser descodificadas no renderer para mostrar resultados estáticos de RePKG; BMP mantém-se."
   - "Notchtiva é instalado localmente a partir da source fornecida por `scripts/install-notchtiva-local.ps1` (apenas executável release e licença); o PaperPC não descarrega, instala nem redistribui binários e a licença Source-Available permanece fora do repositório."
@@ -55,29 +58,29 @@ known_issues:
   - "O backend GPU suporta BMP, PNG e JPEG estáticos e o teste de pipeline GPU está ignorado por depender de adaptador/janela; os testes unitários cobrem a classificação de erros de superfície, descodificação PNG/JPEG e o fallback com erro."
   - "RePKG extrai `.mp4`/`.gif`/shaders mas o PaperPC só apresenta imagens estáticas; a conversão é síncrona na UI e pode bloquear brevemente durante pacotes grandes; a UI/bandeja continua sem validação manual de interacção."
   - "A conversão não tem sandbox de ficheiros/rede; o RePKG local e as suas dependências (incluindo ImageSharp 2.1.9 com avisos) não são distribuídos pelo repositório e devem ser actualizados a partir da source local."
+  - "A análise em lote lê `project.json` como JSON UTF-8 com substituição de bytes inválidos; manifestos inválidos ficam sem metadados mas não abortam a pasta. A conversão em lote é sequencial (um RePKG por projecto, até 300 s cada) e a heurística de imagem recomendada pode escolher um asset auxiliar em cenas complexas."
+  - "A UI em lote mostra apenas 16 entradas e o relatório completo fica nos JSON; não foi validada manualmente com milhares de wallpapers nem com a janela/bandeja."
   - "A UI/bandeja foi compilada e ligada ao host, mas não foi validada manualmente com interacção real de bandeja/menus nesta sessão."
   - "Os restantes widgets/plugins não têm runtime; as opções dos widgets são apenas configuradas, validadas, persistidas e apresentadas."
   - "Notchtiva requer um executável instalado em `%APPDATA%\\PaperPC\\plugins\\notchtiva\\notchtiva.exe` ou `PAPERPC_NOTCHTIVA_EXE`; não é distribuído pelo PaperPC e não há descoberta automática do instalador oficial em `%LOCALAPPDATA%\\Notchtiva`."
-  - "Uma instância Notchtiva iniciada fora do PaperPC pode ser despertada pela protecção single-instance e não fica sob gestão do host."
+  - "Uma instância Notchtiva iniciada fora do PaperPC não fica sob gestão do host nem é terminada por ele; a detecção prévia depende do nome do evento single-instance e o fallback pós-arranque de 250 ms cobre uma eventual mudança ou corrida."
   - "O Job Object dos workers Lua limita processos/tempo/memória; não nega acesso a ficheiros ou rede. O Job do plugin Notchtiva só gere o ciclo de vida."
 
 last_change:
-  summary: "Integra RePKG como CLI externo opcional local para traduzir `.pkg`/`.tex`, adiciona `paperpc convert` e botão/lista de resultados na UI, instala localmente a ferramenta e suporta PNG/JPEG estáticos no renderer; actualiza ADRs 0014/0021 e documentação."
+  summary: "Adiciona análise de project.json e conversão em lote de pastas de wallpapers (`paperpc convert <pasta>`, relatórios JSON, cache, UI em segundo plano) e retoma a integração Notchtiva com detecção de instância externa single-instance, estado na UI e botão Parar sem desactivar."
   files:
+    - "apps/paperpc/src/library.rs"
     - "apps/paperpc/src/repkg.rs"
     - "apps/paperpc/src/main.rs"
     - "apps/paperpc/src/ui.rs"
-    - "apps/paperpc/src/wallpaper.rs"
-    - "crates/paperpc-renderer/src/png.rs"
-    - "crates/paperpc-renderer/src/jpeg.rs"
-    - "crates/paperpc-renderer/src/lib.rs"
-    - "crates/paperpc-renderer/Cargo.toml"
+    - "apps/paperpc/src/plugin.rs"
+    - "crates/paperpc-platform-windows/src/managed_process.rs"
+    - "apps/paperpc/Cargo.toml"
     - "Cargo.lock"
-    - "scripts/install-repkg-local.ps1"
-    - "docs/decisions/0014-wallpaper-engine-compatibility.md"
+    - "docs/decisions/0020-notchtiva-managed-plugin.md"
     - "docs/decisions/0021-repkg-external-conversion.md"
     - "PaperPC.md"
     - "paperpc_state.yaml"
-  tests: "cargo fmt --all -- --check e cargo test --workspace passaram (34+38+13+28+26+3 testes; 1 teste GPU ignorado por omissão). RePKG local compilado com dotnet 10 e instalado em %APPDATA%\\PaperPC\\tools\\repkg via script; `paperpc convert` testado nos três `scene.pkg` da diretória do utilizador, com saída separada por pasta e classificação de imagens/vídeos. Render GPU real em 1920x1080 de PNG e JPEG extraídos passou com 112/108 frames e 0 falhas; sem validação manual da UI/bandeja, de vídeo/GIF ou de `.dxs`."
-  limitations: "RePKG (MIT) declara formatos `.pkg`/`.tex` obtidos por engenharia reversa; não é distribuído no repo e não há autorização/verificação jurídica do Wallpaper Engine. `.dxs` DXBC/HLSL, cenas animadas/áudio e vídeo/GIF continuam fora do suporte; o overlay cobre ícones e não usa WorkerW/Progman. RePKG local usa ImageSharp 2.1.9 com avisos de vulnerabilidade e corre sem sandbox de ficheiros/rede. Notchtiva continua com limitações do ADR 0020 e instância standalone PID 12780 não terminada."
-  next_prompt: "Validar manualmente na UI: converter um `.pkg` com RePKG, escolher uma imagem PNG/JPEG extraída, iniciar/pausar/parar; fechar a instância standalone do Notchtiva e validar o plugin; só depois considerar vídeo/GIF ou execução de shaders numa proposta separada. Actualizar a source local do RePKG/ImageSharp quando possível."
+  tests: "cargo fmt --all -- --check e cargo test --workspace passaram (40+38+13+29+26+3, com 2 testes de integração Notchtiva e 1 GPU ignorados por omissão); os 2 testes Notchtiva ignorados passaram com `--ignored --test-threads=1` e deixaram 0 processos notchtiva/WebView2. `paperpc convert C:\\Users\\zeman\\Downloads\\wallpapers` converteu os 3 projectos (0 falhas, tipos scene=3, static_image=2, static_image_partial=1) e a segunda execução usou cache (3 em cache); `paperpc convert scene.pkg --output ... --force` gerou `paperpc-analysis.json` com metadados do project.json. Sem validação manual da UI/bandeja nem teste com milhares reais."
+  limitations: "Wallpaper Engine `.dxs`/cenas animadas/áudio e vídeo/GIF continuam fora do suporte; o PaperPC só apresenta imagens estáticas extraídas BMP/PNG/JPEG. RePKG (MIT, formatos por engenharia reversa) não é distribuído, usa ImageSharp 2.1.9 com avisos e corre sem sandbox; a análise recomenda imagem por heurística e lê project.json como UTF-8 com substituição. Notchtiva continua sem sandbox e depende do nome do evento single-instance para detecção prévia; a instância standalone antiga já não aparece em execução."
+  next_prompt: "Validar manualmente a UI: pasta com wallpapers em segundo plano, escolher recomendações, ver relatório; testar Notchtiva activar/Parar/fechar-bandeja/Sair. Testar uma pasta maior (centenas/milhares) para medir tempo e confirmar cache/relatórios; só depois propor vídeo/GIF ou execução de shaders numa fatia separada."

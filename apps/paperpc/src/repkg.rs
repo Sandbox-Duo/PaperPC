@@ -115,6 +115,14 @@ pub fn default_output_dir(input: &Path) -> Result<PathBuf, String> {
     default_output_dir_with(input, std::env::var_os("LOCALAPPDATA"))
 }
 
+/// Raiz de saída para conversão em lote de uma pasta de wallpapers.
+pub fn default_library_output_root() -> Result<PathBuf, String> {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .ok_or_else(|| "LOCALAPPDATA não está definido; indica --output".to_owned())?;
+    Ok(base.join("PaperPC").join("library"))
+}
+
 fn tail(text: &str, max_chars: usize) -> String {
     let chars: Vec<char> = text.chars().collect();
     if chars.len() <= max_chars {
