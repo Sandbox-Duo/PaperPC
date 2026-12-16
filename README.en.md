@@ -65,4 +65,4 @@ cargo test --workspace
 
 Lua configuration is validated in a constrained VM without APIs such as `io`, `os`, `package`, `debug` and `require`; this is not a process or filesystem sandbox. The app does not use DLL injection, hooks into other processes or silent elevation. Wallpaper Engine DXBC shaders and proprietary scenes are not executed.
 
-See the [four-language documentation](https://sandbox-duo.github.io/PaperPC/en/) for the full schema, supported options, templates, CLI, installation, builds and troubleshooting. If Pages is not enabled yet, select **Settings → Pages → GitHub Actions** in the repository.
+See the [four-language documentation](https://sandbox-duo.github.io/PaperPC/en/) for the full schema, supported options, templates, CLI, installation, builds and troubleshooting. The GitHub Pages workflow deploys the site when changes reach the `main` branch.

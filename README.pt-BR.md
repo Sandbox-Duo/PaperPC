@@ -65,4 +65,4 @@ cargo test --workspace
 
 A configuração Lua é validada em uma VM limitada e sem APIs como `io`, `os`, `package`, `debug` e `require`; isso não é um sandbox de processo ou sistema de arquivos. Não há DLL injection, hooks em processos alheios ou elevação silenciosa. Shaders DXBC e cenas proprietárias do Wallpaper Engine não são executados.
 
-Consulte a [documentação em quatro idiomas](https://sandbox-duo.github.io/PaperPC/pt-BR/) para o schema completo, opções permitidas, templates, CLI, instalação, compilação e solução de problemas. Se o Pages ainda não estiver ativo, configure **Settings → Pages → GitHub Actions** no repositório.
+Consulte a [documentação em quatro idiomas](https://sandbox-duo.github.io/PaperPC/pt-BR/) para o schema completo, opções permitidas, templates, CLI, instalação, compilação e solução de problemas. O site é publicado pelo workflow do GitHub Pages quando as alterações chegam à branch `main`.

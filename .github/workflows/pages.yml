@@ -1,12 +1,12 @@
-name: Publish documentation
+name: Deploy static content to Pages
 
 on:
   push:
-    branches: [main]
+    branches: ["main"]
     paths:
       - "docs/**"
-      - ".github/workflows/pages.yml"
       - "examples/lua-templates/**"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -15,8 +15,8 @@ permissions:
   id-token: write
 
 concurrency:
-  group: github-pages
-  cancel-in-progress: true
+  group: pages
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -25,10 +25,19 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+      - name: Prepare site
+        run: |
+          mkdir -p site/examples/lua-templates
+          cp -R docs/. site/
+          cp examples/lua-templates/*.lua site/examples/lua-templates/
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
         with:
-          path: docs
-      - id: deployment
-        uses: actions/deploy-pages@v4
+          path: site
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
