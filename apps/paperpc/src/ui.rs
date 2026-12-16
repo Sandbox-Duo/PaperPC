@@ -10,6 +10,7 @@ use crate::extension_catalog::{CatalogEntry, PLUGINS, WIDGETS};
 use crate::plugin::{
     NotchtivaPlugin, NotchtivaRuntimeState, NOTCHTIVA_EXE_ENV, NOTCHTIVA_PLUGIN_ID,
 };
+use crate::repkg::{self, ConversionReport};
 use crate::wallpaper::{WallpaperHost, WallpaperStatus};
 use eframe::egui::{self, Align, Color32, CornerRadius, Layout, RichText, Stroke, Vec2, Visuals};
 use paperpc_config::{
@@ -166,6 +167,8 @@ struct SettingsApp {
     wallpaper_status: WallpaperStatus,
     wallpaper_path: String,
     wallpaper_contain: bool,
+    repkg_input: String,
+    repkg_report: Option<ConversionReport>,
     notice: Option<String>,
     tray: TrayIcon,
     tray_menu: TrayMenu,
@@ -190,6 +193,8 @@ impl SettingsApp {
             wallpaper_status,
             wallpaper_path: String::new(),
             wallpaper_contain: false,
+            repkg_input: String::new(),
+            repkg_report: None,
             notice: None,
             tray,
             tray_menu,
@@ -503,7 +508,7 @@ impl SettingsApp {
                     ui.label("Ficheiro BMP:");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.wallpaper_path)
-                            .hint_text("C:\\caminho\\imagem.bmp")
+                            .hint_text("C:\\caminho\\imagem.bmp, .png ou .jpg")
                             .desired_width(f32::INFINITY),
                     );
                 });
@@ -549,10 +554,77 @@ impl SettingsApp {
                     self.wallpaper_status = self.wallpaper.poll();
                 }
             });
-            ui.add_space(6.0);
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new("Traduzir pacote (.pkg/.tex) com RePKG externo")
+                    .strong()
+                    .color(Color32::from_rgb(190, 210, 235)),
+            );
+            ui.horizontal(|ui| {
+                ui.label("Pacote:");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.repkg_input)
+                        .hint_text("C:\\caminho\\scene.pkg")
+                        .desired_width(f32::INFINITY),
+                );
+            });
+            let can_convert = !self.repkg_input.trim().is_empty();
+            if ui
+                .add_enabled(can_convert, egui::Button::new("Converter com RePKG"))
+                .clicked()
+            {
+                let input = PathBuf::from(self.repkg_input.trim());
+                let result = repkg::default_output_dir(&input)
+                    .and_then(|output| repkg::convert(&input, &output));
+                match result {
+                    Ok(report) => {
+                        self.notice = Some(format!("RePKG: {}", report.summary()));
+                        self.repkg_report = Some(report);
+                    }
+                    Err(error) => {
+                        self.notice = Some(format!("RePKG: {error}"));
+                        self.repkg_report = None;
+                    }
+                }
+            }
+            if let Some(report) = self.repkg_report.clone() {
+                ui.label(format!("Saída: {}", report.output_dir.display()));
+                ui.label(report.summary());
+                if report.images.is_empty() {
+                    ui.small("Nenhuma imagem estática PNG/BMP/JPG extraída.");
+                }
+                for image in report.images.iter().take(8) {
+                    let label = image
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .unwrap_or("imagem");
+                    if ui
+                        .small_button(format!("Usar {label} como wallpaper"))
+                        .clicked()
+                    {
+                        self.wallpaper_path = image.display().to_string();
+                        self.notice = Some(format!(
+                            "Wallpaper definido para {}",
+                            image.display()
+                        ));
+                    }
+                }
+                if !report.gifs.is_empty() || !report.videos.is_empty() {
+                    ui.small(
+                        "GIF e vídeos foram extraídos para a pasta de saída, mas o PaperPC ainda não os reproduz.",
+                    );
+                }
+            }
+            ui.add_space(4.0);
             ui.small(
-                "Só BMP; o overlay pode cobrir os ícones e não altera o wallpaper do Windows. \
+                "Aceita BMP, PNG e JPEG estáticos; o overlay pode cobrir os ícones e não altera o wallpaper do Windows. \
                  Pausar é uma preferência manual separada de fullscreen/energia.",
+            );
+            ui.small(
+                "RePKG é uma CLI externa local (MIT) que interpreta .pkg/.tex por engenharia reversa independente; \
+                 não é distribuída pelo PaperPC e não executa shaders .dxs nem cenas animadas.",
             );
         });
         ui.add_space(14.0);

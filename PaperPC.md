@@ -1,6 +1,6 @@
 # PaperPC
 
-Aplicação open source em Rust para personalização do Windows: wallpapers, widgets e plugins. A UI e a CLI estão implementadas; existe um overlay GPU persistente para imagens BMP e um plugin Notchtiva gerido como processo Tauri/React separado. Os restantes widgets/plugins ainda não têm runtime nem há suporte a projetos Wallpaper Engine.
+Aplicação open source em Rust para personalização do Windows: wallpapers, widgets e plugins. A UI e a CLI estão implementadas; existe um overlay GPU persistente para imagens estáticas BMP/PNG/JPEG, conversão opcional de `.pkg`/`.tex` com RePKG externo local e um plugin Notchtiva gerido como processo Tauri/React separado. Os restantes widgets/plugins ainda não têm runtime nem há suporte a shaders `.dxs`/runtime de cenas do Wallpaper Engine.
 
 ## Regras
 
@@ -11,7 +11,7 @@ Aplicação open source em Rust para personalização do Windows: wallpapers, wi
 - Não executar código de terceiros sem fronteira de segurança definida. Permissões são explícitas e negadas por omissão.
 - Pausar trabalho gráfico quando não está visível, em fullscreen/jogo ou em condições de poupança de energia.
 - Acessibilidade, teclado, redução de movimento e português/inglês fazem parte dos requisitos.
-- Não distribuir conteúdo de terceiros nem prometer suporte para formatos proprietários sem autorização e suporte legal verificado. Os projetos do Wallpaper Engine (`.dxs` DXBC/HLSL e `scene.pkg`) não são suportados; ver ADR 0014.
+- Não distribuir conteúdo de terceiros nem prometer suporte para formatos proprietários sem autorização e suporte legal verificado. Shaders `.dxs` (DXBC/HLSL) e o runtime de cenas do Wallpaper Engine continuam fora do suporte; `.pkg`/`.tex` só podem ser traduzidos por CLI externa opcional RePKG (ADR 0021). Ver ADR 0014.
 - Fazer alterações pequenas, testadas e reversíveis; metas de desempenho são provisórias.
 
 ## O que existe
@@ -20,10 +20,11 @@ Aplicação open source em Rust para personalização do Windows: wallpapers, wi
 - `paperpc ui`: catálogo de widgets e plugins; Notchtiva pode ser instalado localmente com `scripts/install-notchtiva-local.ps1 -Source <pasta>`, activado, iniciado e parado pela página Plugins. As opções Lua tipadas dos widgets são validadas, persistidas e inspeccionadas, mas ainda não são aplicadas por um runtime de widgets. A página Configuração inclui controlos explícitos de wallpaper BMP (iniciar, pausar/retomar, parar e estado), replicados na bandeja para pausa/paragem; nada arranca por omissão e fechar para a bandeja mantém o wallpaper.
 - `crates/paperpc-config`: validação Lua isolada, estado activo, hot reload e diagnóstico.
 - `crates/paperpc-core`: política de visibilidade e modelos declarativos; Clock sem rendering.
-- `crates/paperpc-renderer`: ciclo de frames, leitor BMP, UV e métricas sem dependência de backend.
+- `crates/paperpc-renderer`: ciclo de frames, leitores estáticos BMP/PNG/JPEG, UV e métricas sem dependência de backend.
 - `crates/paperpc-renderer-gpu`: protótipo `wgpu` 26.0.1 com shader WGSL e janela Win32.
 - `crates/paperpc-platform-windows`: Job Objects para workers limitados e processos de plugins geridos, lock atómico, GDI, janelas e factos de visibilidade.
 - `paperpc render wallpaper`: overlay GPU persistente com uma janela por monitor, dimensões DPI-aware, geometria validada por monitor e política de visibilidade partilhada; também pode ser iniciado, pausado e parado pela UI/bandeja. Não altera o wallpaper persistente do Windows e pode cobrir os ícones.
+- `paperpc convert <ficheiro.pkg|.tex> [--output <pasta>]` e o botão correspondente na página Configuração usam o RePKG externo local (não distribuído; `scripts/install-repkg-local.ps1`) para extrair imagens estáticas para `%LOCALAPPDATA%\PaperPC\converted\...`; a UI permite escolher uma imagem PNG/JPEG/BMP extraída como wallpaper. Vídeos/GIF extraídos são listados mas não reproduzidos e shaders `.dxs`/animações não são executados.
 
 ## Próximo passo e documentação
 
@@ -45,7 +46,8 @@ O ciclo Lua valida scripts numa VM limitada (ADR 0002), usa um Job Object (ADR 0
 - `wgpu` 26.0.1 é o backend GPU adotado (MIT/Apache-2.0, DX12/Vulkan no Windows, MSRV 1.84), sem alterar o MSRV 1.85 do workspace; ver ADR 0012.
 - A UI utiliza egui; não usa LiquidRust nem oferece blur/transparência nativos. O Material Lab apresenta uma simulação visual local desenhada em egui, não refração/blur real de framebuffer nem efeitos aplicados ao desktop. A personalização da taskbar depende de APIs públicas suportadas.
 - `render bench` mede o ciclo com desenho vazio, não o custo do backend ou FPS do monitor.
-- O overlay de wallpaper aceita apenas BMP; vídeo/GIF e projetos Wallpaper Engine (`scene.pkg`/`.dxs`) continuam sem suporte. O comando CLI permanece ativo até Ctrl+C ou remoção de todos os monitores, salvo `--duration`; na UI/bandeja `Parar` termina os workers e `Sair` fecha tudo sem deixar janelas órfãs.
+- `convert` requer RePKG instalado localmente em `%APPDATA%\PaperPC\tools\repkg\RePKG.exe` ou `PAPERPC_REPKG_EXE`; o build local do RePKG depende de .NET e emite avisos de vulnerabilidades conhecidas em `SixLabors.ImageSharp` 2.1.9 da source fornecida. O processo corre num Job Object com tempo/memória limitados, sem sandbox de ficheiros/rede.
+- O overlay de wallpaper aceita BMP, PNG e JPEG estáticos; vídeo/GIF e shaders `.dxs`/runtime de cenas do Wallpaper Engine continuam sem suporte. `paperpc convert` traduz `.pkg`/`.tex` com RePKG externo opcional (ADR 0021), sem prometer compatibilidade com o Wallpaper Engine. O comando CLI permanece ativo até Ctrl+C ou remoção de todos os monitores, salvo `--duration`; na UI/bandeja `Parar` termina os workers e `Sair` fecha tudo sem deixar janelas órfãs.
 
 ## Contexto por tarefa
 

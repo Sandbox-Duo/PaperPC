@@ -12,8 +12,8 @@ use paperpc_platform_windows::window::{
     collect_visibility_with_pause, monitor_rect_from_handle, monitors, rect_dimensions,
     request_close_window_handle, set_per_monitor_dpi_awareness, FrameStats, Monitor, Rect, Window,
 };
-use paperpc_renderer::decode_bmp;
 use paperpc_renderer::image::{ImageFit as RenderImageFit, RgbaImage};
+use paperpc_renderer::{decode_bmp, decode_jpeg, decode_png};
 use paperpc_renderer_gpu::GpuRenderer;
 
 use crate::{report_render_stats, wallpaper_uv};
@@ -76,11 +76,27 @@ fn fit_image(
     image.fit_to_resolution(width, height, fit, [0, 0, 0, 255])
 }
 
+fn decode_image_file(path: &Path, bytes: &[u8]) -> Result<RgbaImage, String> {
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    match extension.as_str() {
+        "bmp" => decode_bmp(bytes)
+            .map_err(|error| format!("Não foi possível decodificar o BMP: {error}")),
+        "png" => decode_png(bytes)
+            .map_err(|error| format!("Não foi possível decodificar o PNG: {error}")),
+        "jpg" | "jpeg" => decode_jpeg(bytes)
+            .map_err(|error| format!("Não foi possível decodificar o JPEG: {error}")),
+        _ => Err("formato de imagem não suportado: usa BMP, PNG ou JPEG".to_owned()),
+    }
+}
+
 fn load_inputs(path: &Path) -> Result<(RgbaImage, Vec<Monitor>), String> {
     let bytes =
         std::fs::read(path).map_err(|error| format!("Não foi possível ler a imagem: {error}"))?;
-    let image = decode_bmp(&bytes)
-        .map_err(|error| format!("Não foi possível decodificar o BMP: {error}"))?;
+    let image = decode_image_file(path, &bytes)?;
     set_per_monitor_dpi_awareness()
         .map_err(|error| format!("Não foi possível ativar coordenadas DPI por monitor: {error}"))?;
     let monitor_list =

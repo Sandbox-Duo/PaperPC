@@ -2170,6 +2170,8 @@ name = "paperpc-renderer"
 version = "0.1.0"
 dependencies = [
  "paperpc-core",
+ "png 0.18.1",
+ "zune-jpeg",
 ]
 
 [[package]]

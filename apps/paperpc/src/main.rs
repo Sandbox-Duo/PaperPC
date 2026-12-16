@@ -20,6 +20,7 @@ use paperpc_renderer_gpu::GpuRenderer;
 
 mod extension_catalog;
 mod plugin;
+mod repkg;
 mod ui;
 mod wallpaper;
 
@@ -44,6 +45,10 @@ enum Command {
         path: PathBuf,
         contain: bool,
         duration: Option<Duration>,
+    },
+    ConvertWallpaper {
+        input: PathBuf,
+        output: Option<PathBuf>,
     },
     /// Comandos internos usados apenas pelo processo isolado; não aparecem em `--help`.
     ValidateWorker(PathBuf),
@@ -93,6 +98,9 @@ fn main() -> ExitCode {
             contain,
             duration,
         }) => render_wallpaper(&path, contain, duration),
+        Ok(Command::ConvertWallpaper { input, output }) => {
+            convert_wallpaper(&input, output.as_deref())
+        }
         Ok(Command::ValidateWorker(path)) => validate_and_report(&path),
         Ok(Command::ApplyWorker { file, store }) => apply_and_report(&file, &store),
         Err(argument) => {
@@ -557,6 +565,39 @@ fn render_wallpaper(path: &Path, contain: bool, duration: Option<Duration>) -> E
     wallpaper::run_cli(path, contain, duration)
 }
 
+fn convert_wallpaper(input: &Path, output: Option<&Path>) -> ExitCode {
+    let output = match output {
+        Some(path) => path.to_path_buf(),
+        None => match repkg::default_output_dir(input) {
+            Ok(path) => path,
+            Err(error) => {
+                eprintln!("Não foi possível escolher a pasta de saída: {error}");
+                return ExitCode::FAILURE;
+            }
+        },
+    };
+    match repkg::convert(input, &output) {
+        Ok(report) => {
+            println!("Conversão concluída em: {}", report.output_dir.display());
+            println!("{}", report.summary());
+            for image in &report.images {
+                println!("Imagem estática: {}", image.display());
+            }
+            for gif in &report.gifs {
+                println!("GIF (não reproduzido pelo PaperPC): {}", gif.display());
+            }
+            for video in &report.videos {
+                println!("Vídeo (não reproduzido pelo PaperPC): {}", video.display());
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("Não foi possível converter com RePKG: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn report_render_stats(label: &str, stats: FrameStats) -> ExitCode {
     if stats.failed_draws > 0 {
         match stats.last_error.as_deref() {
@@ -699,6 +740,28 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> Result<Command, Stri
             reject_extra(args)?;
             Ok(Command::Preview(PathBuf::from(path)))
         }
+        Some("convert") => {
+            let input = args.next().ok_or_else(|| {
+                "uso: paperpc convert <ficheiro.pkg|.tex> [--output <pasta>]".to_owned()
+            })?;
+            let mut output = None;
+            while let Some(option) = args.next() {
+                match option.as_str() {
+                    "--output" if output.is_none() => {
+                        let path = args
+                            .next()
+                            .ok_or_else(|| "uso: --output <pasta>".to_owned())?;
+                        output = Some(PathBuf::from(path));
+                    }
+                    "--output" => return Err("opção --output repetida".to_owned()),
+                    other => return Err(format!("opção desconhecida: {other}")),
+                }
+            }
+            Ok(Command::ConvertWallpaper {
+                input: PathBuf::from(input),
+                output,
+            })
+        }
         Some("render") => {
             let action = args
                 .next()
@@ -794,7 +857,7 @@ fn print_help() {
     println!("{PRODUCT_NAME} — personalização segura do Windows");
     println!();
     println!(
-        "Uso: paperpc [OPÇÃO | ui | config <COMANDO> | image preview <ficheiro.bmp> | render <bench|gpu|wallpaper>]"
+        "Uso: paperpc [OPÇÃO | ui | config <COMANDO> | image preview <ficheiro.bmp> | convert <ficheiro.pkg|.tex> | render <bench|gpu|wallpaper>]"
     );
     println!("Sem argumentos, abre a interface gráfica.");
     println!();
@@ -823,11 +886,13 @@ fn print_help() {
     );
     println!("  gpu <ficheiro.bmp>      Pré-visualização GPU com shader WGSL por 3 s");
     println!(
-        "  wallpaper <ficheiro.bmp> Overlay GPU persistente em todos os monitores (--contain, --duration <s>)"
+        "  wallpaper <ficheiro.bmp|.png|.jpg> Overlay GPU persistente em todos os monitores (--contain, --duration <s>)"
     );
+    println!("  convert <ficheiro.pkg|.tex> [--output <pasta>]  Extrai/converte com RePKG local");
     println!();
     println!("PAPERPC_CONFIG_PATH permite escolher o ficheiro de estado ativo.");
     println!("PAPERPC_WATCH_SECONDS define a duração de `config watch` (por omissão: 30).");
+    println!("PAPERPC_REPKG_EXE substitui o caminho local de RePKG.exe.");
 }
 
 #[cfg(test)]
@@ -1018,6 +1083,28 @@ mod tests {
         assert!(parse(&["render", "wallpaper", "a.bmp", "--duration", "0"]).is_err());
         assert!(parse(&["render", "wallpaper", "a.bmp", "--duration", "86401"]).is_err());
         assert!(parse(&["render", "wallpaper", "a.bmp", "--contain", "--contain"]).is_err());
+    }
+
+    #[test]
+    fn parses_convert_command() {
+        assert_eq!(
+            parse(&["convert", "scene.pkg"]),
+            Ok(Command::ConvertWallpaper {
+                input: PathBuf::from("scene.pkg"),
+                output: None,
+            })
+        );
+        assert_eq!(
+            parse(&["convert", "scene.pkg", "--output", "out"]),
+            Ok(Command::ConvertWallpaper {
+                input: PathBuf::from("scene.pkg"),
+                output: Some(PathBuf::from("out")),
+            })
+        );
+        assert!(parse(&["convert"]).is_err());
+        assert!(parse(&["convert", "scene.pkg", "--output"]).is_err());
+        assert!(parse(&["convert", "scene.pkg", "--output", "a", "--output", "b"]).is_err());
+        assert!(parse(&["convert", "scene.pkg", "--unknown"]).is_err());
     }
 
     #[test]

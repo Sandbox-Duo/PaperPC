@@ -1,6 +1,6 @@
 # ADR 0014: compatibilidade com projetos do Wallpaper Engine
 
-- Estado: aceite — **não suportar nesta fase**; reavaliar apenas com autorização e requisito verificável.
+- Estado: aceite — **não suportar runtime/.dxs nesta fase**; parcialmente revisto pelo ADR 0021 para conversão opcional de `.pkg`/`.tex` com RePKG externo local.
 - Data: 2026-12-16.
 
 ## Contexto
@@ -62,4 +62,4 @@ O pedido para carregar `scene.pkg`, `scene.json` e shaders `.dxs` da diretória 
 - O adenda de Workshop da Steam apenas refere exportação/uso dos conteúdos em dispositivos móveis pelos subscritores; não concede autorização para um runtime alternativo nem documenta o contentor ou as convenções de recursos dos shaders.
 - Não foi fornecida autorização escrita específica nem documentação verificável para os formatos proprietários do Wallpaper Engine. A integração de C++/D3D11 para executar DXBC não elimina esta dependência legal/técnica: continuaria a exigir engenharia reversa do contentor e do runtime de cenas, animações e áudio.
 
-**Decisão mantida:** `.scene.pkg`, `scene.json`, `.dxs` e compatibilidade com projetos do Wallpaper Engine continuam fora do suporte do PaperPC. Reabrir esta decisão exige autorização/documentação verificável e um ADR próprio antes de qualquer spike de compatibilidade. A opção permitida continua a ser media local suportada (BMP agora; GIF/vídeo apenas em fatia separada com decisão de licença, decoder, isolamento, cache e formatos).
+**Decisão revista pelo ADR 0021 (2026-12-16):** o responsável do projecto pediu explicitamente a integração do RePKG local como CLI externo opcional para traduzir `.pkg`/`.tex` em imagens. Essa conversão fica definida no ADR 0021, sem bundling e sem promessa de compatibilidade. Execução de shaders `.dxs`, runtime de cenas/efeitos/áudio, animações e vídeo/GIF continuam fora do suporte; compatibilidade com projetos do Wallpaper Engine continua a não ser prometida.
