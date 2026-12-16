@@ -31,3 +31,15 @@ Alternativas consideradas:
 - `paperpc render wallpaper <ficheiro.bmp>` aceita apenas BMP com os shaders WGSL do PaperPC; não abre projetos do Wallpaper Engine.
 - O feedback de testes que o utilizador enviar sobre renderização e som será tratado como observação sobre o protótipo do PaperPC, não como prova de compatibilidade com o Wallpaper Engine.
 - Compatibilidade futura só faz sentido com shaders próprios com código-fonte e licença verificada (por exemplo HLSL compilado para SPIR-V e depois convertido para WGSL), um manifesto de recursos equivalente ao `project.json` e uma decisão legal sobre formatos de terceiros. Cada um destes pontos precisa de um requisito verificável e de uma fatia própria.
+
+## Smoke test das pré-visualizações fornecidas
+
+Em 2026-12-16, os três `preview.gif` indicados foram convertidos temporariamente para BMP usando apenas o primeiro frame e apresentados com `paperpc render gpu`:
+
+| Projeto | Dimensão / frames GIF | Resultado do preview BMP |
+|---|---:|---|
+| `TESTE2_WALLAPER_ENGINE_SOUND` | 160×160 / 50 | sucesso, 144 frames desenhados, 0 falhas |
+| `TESTE2_WALLAPER_ENGINE_NO_SOUND` | 256×256 / 77 | sucesso, 26 frames desenhados, 151 ticks pausados pela política de visibilidade, 0 falhas |
+| `TESTE1_WALLAPER_ENGINE_NO_SOUND` | 160×160 / 48 | sucesso, 149 frames desenhados, 0 falhas |
+
+Este teste só valida a apresentação GPU de imagens estáticas derivadas dos previews. Não carregou `scene.pkg`, não executou shaders `.dxs`, não reproduziu a animação dos GIFs e não testou áudio, vídeo ou compatibilidade com o Wallpaper Engine.

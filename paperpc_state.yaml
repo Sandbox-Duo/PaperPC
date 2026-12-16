@@ -36,17 +36,11 @@ known_issues:
   - "O Job Object limita processo/tempo/memória, mas não nega acesso a ficheiros ou rede."
 
 last_change:
-  summary: "Integração da UI e do renderer GPU, com documentação unificada e correções de erro/diagnóstico."
+  summary: "Smoke test GPU das imagens estáticas extraídas dos previews de três projetos Wallpaper Engine."
   files:
-    - "apps/paperpc/src/main.rs"
-    - "apps/paperpc/Cargo.toml"
-    - "crates/paperpc-platform-windows/src/window.rs"
-    - "crates/paperpc-renderer/src/bmp.rs"
-    - "docs/commands.md"
-    - "docs/architecture.md"
-    - "docs/project-map.md"
-    - "PaperPC.md"
-  tests: "cargo fmt --all -- --check, cargo test --workspace (101 passaram, 1 ignorado), cargo build -p paperpc, CLI --help e render bench passaram."
-  limitations: "Teste GPU real ignorado; depende de adaptador GPU e janela interativa. A branch windows-gpu-system foi apagada."
+    - "docs/decisions/0014-wallpaper-engine-compatibility.md"
+    - "paperpc_state.yaml"
+  tests: "Preview GPU das três imagens BMP derivadas do primeiro frame de preview.gif: todas terminaram com exit 0 e 0 falhas de desenho; houve 144, 26 e 149 frames desenhados. O segundo teste reportou 151 ticks pausados por visibilidade."
+  limitations: "Só testadas imagens estáticas derivadas dos GIFs; scene.pkg, shaders DXBC, animação, áudio e vídeo não foram carregados. O teste GPU automatizado continua ignorado por depender de adaptador/janela."
 
 next_prompt: "Definir a fatia seguinte entre wallpaper persistente com APIs suportadas e configurações persistentes por extensão, sem iniciar runtimes de terceiros."
