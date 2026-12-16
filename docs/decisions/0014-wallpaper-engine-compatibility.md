@@ -63,3 +63,10 @@ O pedido para carregar `scene.pkg`, `scene.json` e shaders `.dxs` da diretória 
 - Não foi fornecida autorização escrita específica nem documentação verificável para os formatos proprietários do Wallpaper Engine. A integração de C++/D3D11 para executar DXBC não elimina esta dependência legal/técnica: continuaria a exigir engenharia reversa do contentor e do runtime de cenas, animações e áudio.
 
 **Decisão revista pelo ADR 0021 (2026-12-16):** o responsável do projecto pediu explicitamente a integração do RePKG local como CLI externo opcional para traduzir `.pkg`/`.tex` em imagens. Essa conversão fica definida no ADR 0021, sem bundling e sem promessa de compatibilidade. Execução de shaders `.dxs`, runtime de cenas/efeitos/áudio, animações e vídeo/GIF continuam fora do suporte; compatibilidade com projetos do Wallpaper Engine continua a não ser prometida.
+
+**Análise de `linux-wallpaperengine` (2026-12-16):** o projecto local `linux-wallpaperengine-main` foi inspeccionado como possível referência para `.dxs`:
+
+- Licença GPL-3.0; o PaperPC não declara licença compatível e não foram copiados/ligados código, shaders ou assets GPL.
+- É um runtime Linux/OpenGL (X11/Wayland, SDL2, GLFW/GLEW, FFmpeg, MPV, PulseAudio, FFTW); não tem build Windows directo e os submódulos `glslang-WallpaperEngine`/`SPIRV-Cross-WallpaperEngine` nem sequer estão preenchidos nesta cópia local.
+- Não traduz `.dxs`/DXBC: `AssetLocator` lê fontes GLSL `.vert`/`.frag`/`.h` do contentor (`shaders/...`), e `GLSLContext::toGlsl` faz GLSL→SPIR-V→GLSL para OpenGL. O RePKG já extrai essas fontes GLSL, mas o PaperPC não as executa.
+- A análise de biblioteca passou a contar blobs `.dxs` presentes no projecto e fontes GLSL `.vert`/`.frag` extraídas, registando ambos como não suportados. `.dxs` continua fora do suporte; uma futura tradução DXBC→WGSL/SPIR-V ou um runtime de cenas exigiria decisão própria de licença/dependências.

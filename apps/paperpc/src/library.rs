@@ -50,6 +50,12 @@ pub struct WallpaperAnalysis {
     pub tags: Vec<String>,
     pub workshop_id: Option<String>,
     pub workshop_url: Option<String>,
+    /// Blobs `.dxs` DXBC presentes na pasta do projecto (não traduzidos nem executados).
+    #[serde(default)]
+    pub source_dxs_blobs: usize,
+    /// Fontes GLSL `.vert`/`.frag` extraídas do pacote (não renderizadas pelo PaperPC).
+    #[serde(default)]
+    pub extracted_glsl_sources: usize,
     /// `static_image`, `static_image_partial`, `video_gif_only`,
     /// `video_project_unsupported`, `web_unsupported`, `no_package` ou `conversion_failed`.
     pub render_support: String,
@@ -98,6 +104,40 @@ impl LibraryReport {
         }
         parts.join("; ")
     }
+}
+
+fn count_files_with_extensions(root: &Path, extensions: &[&str]) -> usize {
+    if !root.is_dir() {
+        return 0;
+    }
+    let mut total = 0;
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if file_type.is_dir() {
+                pending.push(path);
+            } else if file_type.is_file() {
+                let extension = path
+                    .extension()
+                    .and_then(|value| value.to_str())
+                    .map(str::to_ascii_lowercase);
+                if extension
+                    .as_deref()
+                    .is_some_and(|extension| extensions.contains(&extension))
+                {
+                    total += 1;
+                }
+            }
+        }
+    }
+    total
 }
 
 fn modified_time(path: &Path) -> Option<SystemTime> {
@@ -344,6 +384,18 @@ fn annotate_analysis(analysis: &mut WallpaperAnalysis) {
             .notes
             .push("project.json declara suporte de vídeo (não suportado)".to_owned());
     }
+    if analysis.source_dxs_blobs > 0 {
+        analysis.notes.push(format!(
+            "{} blob(s) .dxs DXBC presentes no projecto; não são traduzidos nem executados pelo PaperPC",
+            analysis.source_dxs_blobs
+        ));
+    }
+    if analysis.extracted_glsl_sources > 0 {
+        analysis.notes.push(format!(
+            "{} fonte(s) GLSL .vert/.frag extraídas; a renderização de cenas/GLSL não está implementada",
+            analysis.extracted_glsl_sources
+        ));
+    }
     if !analysis.conversion.gifs.is_empty() {
         analysis.notes.push(format!(
             "{} GIF(s) extraído(s) mas não reproduzido(s)",
@@ -399,6 +451,8 @@ fn build_analysis_from_manifest(
         tags: Vec::new(),
         workshop_id: None,
         workshop_url: None,
+        source_dxs_blobs: 0,
+        extracted_glsl_sources: 0,
         render_support: String::new(),
         notes: Vec::new(),
         conversion: ConversionSummary {
@@ -522,8 +576,11 @@ fn analyze_project_with_output(
             }
         }
         analysis.conversion.status = status.to_owned();
-        analysis.conversion.output_dir = output_for_conversion;
+        analysis.conversion.output_dir = output_for_conversion.clone();
     }
+    analysis.source_dxs_blobs = count_files_with_extensions(project_dir, &["dxs"]);
+    analysis.extracted_glsl_sources =
+        count_files_with_extensions(&analysis.conversion.output_dir, &["vert", "frag"]);
     annotate_analysis(&mut analysis);
     std::fs::create_dir_all(output_dir)
         .map_err(|error| format!("não foi possível criar '{}': {error}", output_dir.display()))?;
@@ -795,6 +852,26 @@ mod tests {
             .any(|item| item.render_support == "web_unsupported"));
         let summary = fs::read_to_string(root.join("out").join(SUMMARY_FILE)).unwrap();
         assert!(summary.contains("video_project_unsupported"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn counts_dxs_blobs_and_extracted_glsl_sources() {
+        let root = temp_dir("shaders");
+        let project = root.join("project");
+        let output = root.join("output");
+        let blobs = project.join("shaders").join("blobsSM40");
+        let shaders = output.join("shaders").join("workshop").join("1");
+        fs::create_dir_all(&blobs).unwrap();
+        fs::create_dir_all(&shaders).unwrap();
+        fs::write(blobs.join("a.dxs"), b"x").unwrap();
+        fs::write(blobs.join("b.DXS"), b"x").unwrap();
+        fs::write(blobs.join("ignored.txt"), b"x").unwrap();
+        fs::write(shaders.join("x.frag"), b"x").unwrap();
+        fs::write(shaders.join("x.vert"), b"x").unwrap();
+        fs::write(shaders.join("x.h"), b"x").unwrap();
+        assert_eq!(count_files_with_extensions(&project, &["dxs"]), 2);
+        assert_eq!(count_files_with_extensions(&output, &["vert", "frag"]), 2);
         let _ = fs::remove_dir_all(&root);
     }
 
