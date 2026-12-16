@@ -87,4 +87,4 @@ known_issues:
   - "`Capability`/`Permissions` são regras declarativas: não demonstram isolamento em runtime."
   - "A construção exige compilador C e Windows; ainda não existe wallpaper, overlay, plugins ou taskbar."
   - "Os ids de widget/plugin já são consistentes entre configuração e modelo core, mas não existe catálogo/runtime para validar existência."
-next_prompt: "Definir o primeiro widget real e o mínimo catálogo/manifest usado pela CLI e pelo rendering; rever/integrar os PRs dos branches de rendering quando existirem."
+next_prompt: "Implementar apenas o widget Clock declarativo mínimo: manifest/estado, teste e CLI de diagnóstico para ativos; não gerar catálogo completo nem config padrão com todos os widgets/plugins."

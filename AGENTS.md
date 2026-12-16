@@ -9,3 +9,4 @@
 - Cada alteração concluída deve ser commitada e enviada para o GitHub (`git commit` + `git push`) no fim da fatia, automaticamente e sem pedir confirmação por cada alteração; se não existir repositório ou remote, inicializar Git e configurar o remote automaticamente com o URL do repositório fornecido pelo utilizador.
 - Executar validações específicas e atualizar apenas documentação/estado diretamente afetados.
 - No fim, registar alterações, testes, limitações e um próximo passo curto em `paperpc_state.yaml`.
+- Não gerar uma configuração padrão com todos os widgets/plugins. Manter listas vazias por omissão e incluir apenas extensões explicitamente ativadas.
