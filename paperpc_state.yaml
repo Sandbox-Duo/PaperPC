@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 23
+current_turn: 24
 branch: settings-ui
 
 status:
@@ -9,7 +9,7 @@ status:
     - "Lua validada em worker isolado; estado activo com lock, escrita atómica e recuperação lógica."
     - "Política de visibilidade/energia, protótipo GDI BMP e modelos declarativos de widgets."
     - "Clock declarado sem rendering; widgets/plugins ficam vazios até activação explícita."
-    - "Primeira UI egui: altera tema/image.fit no estado activo, mostra extensões declaradas e desactiva ids."
+    - "UI egui liquid-inspired: navegação lateral, cartões em camadas, estados claros e edição segura da configuração activa."
     - "Fechar a janela esconde para a bandeja; menu reabre ou termina. Sem auto-arranque."
   missing:
     - "Editor do Lua, runtime de wallpaper/widgets/plugins, instalação e personalização da taskbar."
@@ -18,7 +18,7 @@ status:
 
 branches:
   main: "Configuração/CLI integrada e estável; ainda sem o renderer do colega."
-  settings-ui: "UI de configurações e bandeja, validada visualmente; pronta para revisão."
+  settings-ui: "UI liquid-inspired refinada; painel de configuração verificado visualmente."
   wallpapers-gpu-system: "Rendering/wallpapers GPU; integrar por PR."
   windows-gpu-system: "Branch remota da frente de rendering."
 
@@ -35,9 +35,9 @@ known_issues:
   - "Clock ainda não tem rendering; a UI não concede capacidades nem activa plugins sem catálogo."
 
 last_change:
-  summary: "Primeira UI de configurações validada visualmente em Windows; fechar esconde a janela."
-  files: ["apps/paperpc/src/ui.rs", "apps/paperpc/src/main.rs", "docs/decisions/0013-ui-shell-and-tray.md", "paperpc_state.yaml"]
-  tests: "cargo fmt --all -- --check, cargo test --workspace (75 testes) e cargo build --target-dir target\\settings-ui-final -p paperpc passaram; páginas Configuração/Widgets/Plugins e largura verificadas visualmente."
-  limitations: "Reabertura e saída pelo menu da bandeja ainda não foram verificadas visualmente; sem LiquidRust/blur, auto-arranque, runtime de extensões ou editor Lua."
+  summary: "Redesign visual da UI com navegação lateral, cartões glass-inspired e brilhos ambiente."
+  files: ["apps/paperpc/src/ui.rs", "PaperPC.md", "docs/decisions/0013-ui-shell-and-tray.md", "paperpc_state.yaml"]
+  tests: "cargo fmt --all -- --check, cargo test --workspace (75 testes), cargo check -p paperpc e build Windows passaram; ecrã inicial redesenhado observado visualmente."
+  limitations: "Após o redesign, falta observar Widgets/Plugins e o tamanho mínimo; reabertura/saída da bandeja também pendentes. Sem blur real, auto-arranque, runtime de extensões ou editor Lua."
 
-next_prompt: "Validar reabertura/saída pelo menu da bandeja; depois ligar o painel ao renderer via API, sem editar os comandos config nem activar plugins desconhecidos."
+next_prompt: "Validar visualmente Widgets/Plugins no tamanho mínimo e o menu da bandeja; depois avaliar a integração com o renderer GPU sem activar plugins desconhecidos."
