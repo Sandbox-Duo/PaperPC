@@ -1,95 +1,39 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 18
+current_turn: 20
 branch: personalizacao
-completed:
-  - "Inspecionadas as referências públicas e corrigida a atribuição de Lua ao Hyprland."
-  - "Organizado o inventário de requisitos em backlog por domínio."
-  - "Criado workspace Cargo mínimo com CLI help/version e testes."
-  - "Documentadas arquitetura proposta, limites, referências e fluxo de trabalho."
-  - "Implementada validação de configuração Lua em paperpc-config (mlua 0.12.3, Lua 5.4 vendored): io/os/package/debug e outras APIs removidos, hook de 1e6 instruções e limite de memória de 4 MiB."
-  - "Adicionado `paperpc config validate <ficheiro.lua>` com saída 0/1/2; --help e --version preservados."
-  - "Registadas decisão, limitações e alternativa segura no ADR 0002."
-  - "Implementado isolamento processual em paperpc-platform-windows (Job Object: 1 processo, 256 MiB, timeout de 5 s); a validação da CLI corre num worker filho. ADR 0003."
-  - "Implementado estado ativo com rollback em paperpc-config::store e comandos `config apply` e `config show`. ADR 0004."
-  - "Adicionada política pura de visibilidade em paperpc-core::visibility (oculto/fullscreen/poupança, preferência do utilizador preservada)."
-  - "Implementado protótipo GDI headless em paperpc-platform-windows::image: carrega BMP, lê dimensões e pixels em DC de memória. ADR 0005."
-  - "Implementada janela Win32 com BitBlt, loop com duração, comando `image preview` e ligação da política de visibilidade a IsIconic/janela de primeiro plano. ADR 0006."
-  - "Ligado GetSystemPowerStatus à política e adicionados testes de pausa com factos injectados."
-  - "Adicionados EnumDisplayMonitors, MonitorFromWindow e fullscreen por monitor, com testes para dois monitores e listagem real."
-  - "Adicionados Fit::{Cover, Contain}, funções puras fit_cover/fit_contain e StretchBlt com HALFTONE; janela de pré-visualização 640x360 sem distorção. ADR 0007."
-  - "Adicionado `image.fit` opcional ao schema Lua (cover por omissão), ao estado ativo e à pré-visualização. ADR 0008."
-  - "Criadas e enviadas as branches `personalizacao` (agente) e `wallpapers-gpu-system` (colega), ambas a partir de main; commit inicial a795f4e."
-  - "Implementado `paperpc config watch`: debounce puro, polling de 200 ms, aplicação via worker isolado e duração configurável por PAPERPC_WATCH_SECONDS. ADR 0009."
-  - "Criado `docs/branches/wallpapers-gpu-system-prompt.md` com prompt pronto a copiar para o colega do branch de renderização."
-  - "Implementado `file_lock` em paperpc-platform-windows (LockFileEx com espera de 2 s + MoveFileExW atómico) e usado em ConfigStore. ADR 0010."
-  - "Adicionado `paperpc config doctor [ficheiro.lua]` em paperpc_config::diagnose (estado ativo, fonte, divergência, validade)."
-  - "Criados exemplos validados por teste: examples/minimal.lua e examples/dark-contain.lua."
-  - "Organização do conhecimento: docs/project-map.md, docs/commands.md, docs/branches/integration.md."
-  - "Modelo declarativo de widgets em paperpc-core::widget: WidgetId, Capability, Permissions, WidgetManifest, activate, WidgetState, contain_failure e should_draw; 6 testes. ADR 0011."
-  - "Schema: listas opcionais `widgets`/`plugins` (sequência de ids, sem duplicados, máx. 256) e estado ativo com linhas `widget=`/`plugin=`; retrocompatível. ADR 0012."
-  - "Gestão: ConfigStore::enable/disable para widget/plugin (idempotente, via apply) e CLI `config enable|disable <widget|plugin> <id>` e `config tree`."
-  - "Testes: 10 na CLI, 33 em paperpc-config, 10 em paperpc-core e 16 em paperpc-platform-windows; `cargo test --workspace` e `cargo fmt --all -- --check` passam."
-  - "Melhorada a consistência dos ids ativos: Lua e o modelo core aceitam minúsculas, dígitos, '-' e '_'."
-  - "`ConfigStore::apply` passa a rejeitar ids inválidos, duplicados e listas acima de 256 antes de escrever o estado."
-  - "`config apply` e `config show` passam a apresentar widgets/plugins ativos na saída."
-  - "Atualizados README.md e PaperPC.md para separar o estado implementado de wallpaper/UI/plugins ainda por fazer."
-  - "Validação da fatia: 70 testes passam em `cargo test --workspace`; `cargo fmt --all -- --check` passa."
-  - "Validação manual: config apply/show/validate/doctor, help/version, `image preview` e `config watch` com alteração real do ficheiro."
-  - "Atualizados PaperPC.md, README.md, docs/architecture.md, docs/project-map.md, docs/commands.md, docs/branches/integration.md e ADRs 0002-0012."
-  - "Widget Clock declarativo mínimo em paperpc-core::widget: clock_manifest (id 'clock', capacidade 'clock') e clock_state (Inactive sem id ativo, Active com id ativo + capacidade concedida, Failed sem capacidade); 3 testes."
-  - "CLI `config widgets` lista apenas os widgets explicitamente ativos no estado (vazio por omissão); não ativa nem assume extensões inexistentes."
-  - "Validação da fatia Clock: 73 testes passam em `cargo test --workspace`; `cargo fmt --all -- --check` passa."
+
+status:
+  implemented:
+    - "CLI de configuração: validate/apply/show/watch/doctor/tree/enable/disable/widgets."
+    - "Lua validada em worker isolado; estado activo com lock, escrita atómica e recuperação lógica."
+    - "Política de visibilidade/energia, protótipo GDI BMP e modelos declarativos de widgets."
+    - "Clock declarado sem rendering; widgets/plugins ficam vazios até activação explícita."
+  missing:
+    - "UI gráfica, runtime de wallpaper/widgets/plugins, instalação e personalização da taskbar."
+    - "Catálogo/runtime de plugins e concessão de capacidades segura."
+    - "Integração da branch de rendering GPU por PR quando o protótipo estiver disponível."
+
 branches:
-  personalizacao:
-    owner: "agente"
-    base: main
-    scope: "configuração, hot reload, rollback, diagnóstico, visibilidade, CLI e integração de sistema; sem renderização GPU"
-  wallpapers-gpu-system:
-    owner: "colega"
-    base: main
-    scope: "sistema de renderização e wallpapers com GPU; sem alterar configuração/hot reload"
-  windows-gpu-system:
-    owner: "colega"
-    base: main
-    scope: "branch adicional criada no remoto pelo colega; mesma frente de rendering"
-pending:
-  - "Definir rollback de efeitos no sistema quando existirem efeitos reais."
-  - "Integrar por PR o branch `wallpapers-gpu-system` quando o colega tiver o protótipo de rendering."
-  - "Contrato de manifesto de plugins e permissões (após isolamento demonstrado)."
-  - "Mais tarde: overlay/widgets, plugins com capacidades e taskbar dentro de APIs suportadas."
+  personalizacao: "Configuração, CLI e integração; sem rendering GPU."
+  wallpapers-gpu-system: "Rendering/wallpapers GPU; integrar por PR."
+  windows-gpu-system: "Branch remota da frente de rendering."
+
 decisions:
-  - "Começar com apps/paperpc e crates/paperpc-core; extrair crates quando houver fronteira real."
-  - "Não adotar injection/hooks Windhawk como mecanismo de personalização."
-  - "Tratar metas de desempenho como provisórias até existir benchmark repetível."
-  - "Usar mlua 0.12.3 com Lua 5.4 vendored; a dependência é necessária para executar e validar scripts Lua."
-  - "Validação e aplicação correm num Job Object do Windows com limites duros de tempo, memória e processos."
-  - "Estado ativo em texto simples com PAPERPC_CONFIG_PATH; configuração inválida nunca substitui a última válida."
-  - "Política de visibilidade no core; factos Windows (oculto, fullscreen por monitor, energia) recolhidos na plataforma, sem hooks."
-  - "Protótipo gráfico usa GDI via windows-sys; janela normal com StretchBlt e ajuste Cover por omissão."
-  - "image.fit é opcional e retrocompatível; não houve bump de schema_version."
-  - "Regra acrescentada: cada alteração concluída deve ser commitada e enviada para o GitHub."
-  - "Divisão de trabalho: agente em `personalizacao`, colega em `wallpapers-gpu-system`; integrar por PR com revisão mútua."
-  - "Hot reload usa polling + debounce e reaplica pelo worker isolado; watcher não faz validação no processo observador."
-  - "Estado ativo usa lock interprocessos de 2 s e substituição atómica com MoveFileExW."
-  - "Diagnóstico (`config doctor`) não é isolado: só lê estado e valida a fonte via validate_file; não aplica nem escreve."
-  - "Conhecimento organizado em docs/project-map.md (índice), docs/commands.md (CLI/schema) e docs/branches/integration.md (fronteira entre branches)."
-  - "Widgets começam pelo domínio declarativo (ADR 0011); UI/rendering de widgets pertence à frente de rendering."
-  - "Widgets/plugins ativos são listas declarativas no schema e no estado (ADR 0012); enable/disable só altera o estado, não carrega código."
-  - "Visualização da configuração ativa em texto estruturado (`config tree`); não há UI gráfica."
-  - "Clock é o único widget declarado (sem catálogo nem configuração padrão com todos os widgets/plugins); `config widgets` só mostra ids ativos no estado."
-  - "Sem permissões concedidas na CLI, o Clock ativo em `config widgets` aparece como falhado; não há modo seguro para conceder capacidades ainda."
+  - "Sem DLL injection, hooks alheios ou elevação silenciosa."
+  - "Sem catálogo/configuração padrão completa; activar apenas extensões escolhidas."
+  - "Permissões declarativas não provam isolamento em runtime."
+  - "Histórico detalhado mantido em commits e ADRs, não duplicado neste ficheiro."
+
 known_issues:
-  - "Job Object não nega ficheiros/rede; a contenção de acesso depende da remoção de APIs Lua."
-  - "Um processo que retenha o lock mais de 2 s faz futuras aplicações falharem com erro explícito."
-  - "Sem migração de schema nem rollback de efeitos no sistema (ainda não existem efeitos aplicados)."
-  - "`config doctor` compara a fonte com o estado ativo por campos; se a fonte mudar após apply mas tiver os mesmos valores, só avisa de datas divergentes."
-  - "Protótipo GDI suporta apenas BMP; Cover pode cortar conteúdo e Contain não é escolhível por UI."
-  - "Testes de pausa usam factos injectados, não uma janela real minimizada; janela não é Send/Sync."
-  - "Trabalho paralelo em branches exige integração via PR; `personalizacao` não altera renderização GPU e `wallpapers-gpu-system` não altera configuração."
-  - "Existe modelo de widgets (id, capacidades, permissões, falha contida, gate de desenho) e listas ativas `widgets`/`plugins`, mas não há UI, carregador, rendering, verificação de existência nem permissões ligadas ao schema."
-  - "`config enable/disable` não valida se o widget/plugin existe; só valida o formato do id e exige estado ativo."
-  - "`Capability`/`Permissions` são regras declarativas: não demonstram isolamento em runtime."
-  - "A construção exige compilador C e Windows; ainda não existe wallpaper, overlay, plugins ou taskbar."
-  - "Os ids de widget/plugin já são consistentes entre configuração e modelo core, mas não existe catálogo/runtime para validar existência."
-next_prompt: "Definir um mecanismo seguro de concessão de capacidades (ex.: secção de permissões no schema/estado) sem gerar catálogo completo nem configuração padrão com todos os widgets/plugins."
+  - "Sem UI, rendering de wallpapers/widgets, plugin host ou taskbar."
+  - "Job Object não bloqueia acesso a ficheiros/rede; Lua tem APIs removidas."
+  - "Clock ainda não tem rendering; a CLI não concede capacidades."
+
+last_change:
+  summary: "Reduzido contexto repetido nas instruções, visão geral e estado para poupar tokens."
+  files: ["AGENTS.md", "PaperPC.md", "paperpc_state.yaml"]
+  tests: "Documentação/estado apenas; sem testes de código."
+  limitations: "O histórico fica disponível no Git e nos ADRs."
+
+next_prompt: "Definir o mecanismo mínimo e seguro para conceder capacidades; não criar catálogo ou configuração completa por omissão."
