@@ -35,6 +35,7 @@ completed:
   - "Adicionada janela de wallpaper (`Window::new_wallpaper`: WS_POPUP, WS_EX_TOOLWINDOW, HWND_BOTTOM), comando `paperpc render wallpaper <bmp> [--contain]` e teste de área de cliente. ADR 0013."
   - "Adicionado segundo shader WGSL de gradiente como fallback quando não há textura; o teste ignorado exerce agora ambos os pipelines com sucesso."
   - "`cargo test --workspace` passa com 67 testes (1 ignorado por exigir GPU); `render wallpaper --contain` termina sem erro neste ambiente."
+  - "Analisados os três ZIPs do Wallpaper Engine fornecidos: `project.json` com supportsaudio/supportsvideo e propriedades, `shaders/blobsSM40/*.dxs` com assinatura DXBC (HLSL compilado SM4.0) e `scene.pkg` proprietário. ADR 0014 regista que não há compatibilidade de shaders com o Wallpaper Engine nesta fase."
 pending:
   - "Definir hot reload com watcher, concorrência entre applies e rollback de efeitos no sistema (trabalho da branch `personalizacao`)."
   - "Futuro: seleção de monitor, DPI por monitor e persistência do wallpaper com APIs documentadas; animação/parallax com política de movimento reduzido."
@@ -59,6 +60,7 @@ decisions:
   - "wgpu 26.0.1 foi adotado no ADR 0012 assim que surgiu o requisito verificável (shader WGSL), sem alterar o MSRV do workspace."
   - "Shader WGSL faz a apresentação: UV scale/offset calculados no core; fundo fora de [0,1] desenha as barras do Contain."
   - "Wallpaper é uma janela WS_POPUP de fundo, não a preferência persistente do Windows; SPI_SETDESKWALLPAPER e WorkerW foram rejeitados (ADR 0013)."
+  - "Não prometer compatibilidade com o Wallpaper Engine: `.dxs` é DXBC/HLSL, `naga` não converte para WGSL e `scene.pkg` é proprietário (ADR 0014)."
 known_issues:
   - "Job Object não nega ficheiros/rede; a contenção de acesso depende da remoção de APIs Lua."
   - "Substituição do ficheiro de estado não é atómica (remove + rename); usar MoveFileExW com MOVEFILE_REPLACE_EXISTING no futuro."
@@ -66,9 +68,10 @@ known_issues:
   - "Protótipo GDI suporta apenas BMP; Cover pode cortar conteúdo e Contain não é escolhível por UI."
   - "Testes de pausa usam factos injectados, não uma janela real minimizada; janela não é Send/Sync."
   - "Existe janela de wallpaper GPU, mas não é o wallpaper persistente do Windows: cobre os ícones e termina após 3 s."
+  - "Sem compatibilidade com projetos do Wallpaper Engine: nem shaders `.dxs`, nem `scene.pkg`, nem áudio/vídeo, nem propriedades do `project.json`."
   - "`render bench` usa uma ação de desenho vazia; mede o ciclo, não o custo do backend nem FPS de ecrã."
   - "`render gpu` respeita a visibilidade real e pode reportar apenas `Paused` num ambiente sem ecrã interativo; o teste ignorado verifica o desenho direto."
   - "Validação local usou toolchain GNU do rustup e `dlltool` do WinLibs porque o MSVC instalado não tem `link.exe`; nenhuma configuração de toolchain foi acrescentada ao repositório."
   - "Esta branch partiu do commit inicial e não contém config watch/doctor/file_lock; a integração é feita por PR."
   - "A construção exige Windows; ainda não existe wallpaper, overlay, widgets, plugins ou taskbar."
-next_prompt: "Integrar esta branch por PR com `personalizacao` e, depois, evoluir o wallpaper com seleção de monitor, DPI e efeitos animados respeitando movimento reduzido."
+next_prompt: "Receber e triar o feedback de renderização/áudio do utilizador sobre o protótipo PaperPC, integrar esta branch por PR com `personalizacao` e só depois avaliar compatibilidade futura com fontes HLSL licenciadas (ADR 0014)."

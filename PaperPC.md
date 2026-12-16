@@ -12,7 +12,7 @@ Criar uma aplicação open source para personalização segura e modular do Wind
 - Plugins com permissões explícitas, isolamento e falha contida. Não executar código de terceiros sem uma fronteira de segurança definida.
 - Pausar trabalho gráfico quando não está visível, em fullscreen/jogo ou em condições de poupança de energia.
 - Acessibilidade, teclado, redução de movimento e português/inglês fazem parte dos requisitos.
-- Não distribuir conteúdo de terceiros nem prometer compatibilidade com formatos proprietários sem autorização e suporte legal verificado.
+- Não distribuir conteúdo de terceiros nem prometer compatibilidade com formatos proprietários sem autorização e suporte legal verificado. Em particular, os projetos do Wallpaper Engine (`.dxs` DXBC/HLSL e `scene.pkg`) não são suportados pelo PaperPC; ver ADR 0014.
 - Cada alteração deve compilar, ter testes proporcionais, documentação diretamente relacionada e critérios de aceitação observáveis.
 
 ## Âmbito atual

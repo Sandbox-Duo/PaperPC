@@ -1,0 +1,33 @@
+# ADR 0014: compatibilidade com projetos do Wallpaper Engine
+
+- Estado: aceite — **não suportar nesta fase**; reavaliar apenas com autorização e requisito verificável.
+- Data: 2026-12-16.
+
+## Contexto
+
+Foram fornecidos três projetos do Wallpaper Engine para avaliação: `TESTE2_WALLAPER_ENGINE_SOUND.zip`, `TESTE1_WALLAPER_ENGINE_NO_SOUND.zip` e `TESTE2_WALLAPER_ENGINE_NO_SOUND.zip`. Inspeção direta dos ficheiros em 2026-12-16:
+
+- `project.json`: `type` = `scene`; `supportsaudioprocessing` = `true` nos três; `supportsvideo` = `true` em dois; propriedades com `slider`, `color`, `combo`, `bool`, `group`, condições (`condition`) e `scenetexture`. Um deles declara integração com Spotify.
+- `shaders/blobsSM40/*.dxs`: cada blob começa com o wrapper `SHDV0069` e contém a assinatura `DXBC` (DXBC shader bytecode, Shader Model 4.0). São HLSL já compilado para DirectX, não código-fonte.
+- `scene.pkg`: contentor proprietário do Wallpaper Engine com a cena e os seus recursos.
+
+O PaperPC usa `wgpu` 26.0.1 e dois shaders WGSL próprios (`WALLPAPER_SHADER` e `FALLBACK_SHADER`, ADR 0012/0013), com um leitor BMP puro e um host de janela para wallpaper.
+
+## Decisão
+
+- **Não há compatibilidade de shaders com o Wallpaper Engine.** Os blobs `.dxs` são DXBC/HLSL; o `naga` usado pelo `wgpu` não tem front-end HLSL/DXBC e não converte estes blobs para WGSL.
+- Não implementar carregamento de `scene.pkg`, `project.json` ou `scenetexture`: são formatos e propriedades proprietários, sem documentação pública verificada nesta análise.
+- Não implementar processamento de áudio do sistema (visualizador) nem vídeo nesta branch. `supportsaudioprocessing` e `supportsvideo` dos projetos fornecidos não têm equivalente no PaperPC.
+- Não copiar, extrair ou redistribuir os assets dos ficheiros fornecidos para o repositório.
+
+Alternativas consideradas:
+
+- Traduzir DXBC em WGSL: rejeitado. Além de não existir conversor no `wgpu`/`naga`, os blobs não contêm o código-fonte e dependem das convenções de recursos do runtime do Wallpaper Engine.
+- Executar os `.dxs` com D3D11 em paralelo com o backend D3D12 do `wgpu`: rejeitado; seriam dois pipelines gráficos independentes, sem partilha de superfície e com risco de conflito.
+- Engenharia reversa de `scene.pkg`: rejeitada; contrária ao princípio de usar apenas APIs suportadas e de não prometer compatibilidade com formatos proprietários sem autorização e suporte legal verificado (`PaperPC.md`).
+
+## Consequências
+
+- `paperpc render wallpaper <ficheiro.bmp>` aceita apenas BMP com os shaders WGSL do PaperPC; não abre projetos do Wallpaper Engine.
+- O feedback de testes que o utilizador enviar sobre renderização e som será tratado como observação sobre o protótipo do PaperPC, não como prova de compatibilidade com o Wallpaper Engine.
+- Compatibilidade futura só faz sentido com shaders próprios com código-fonte e licença verificada (por exemplo HLSL compilado para SPIR-V e depois convertido para WGSL), um manifesto de recursos equivalente ao `project.json` e uma decisão legal sobre formatos de terceiros. Cada um destes pontos precisa de um requisito verificável e de uma fatia própria.
