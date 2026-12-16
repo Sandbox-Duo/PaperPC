@@ -380,113 +380,66 @@ impl SettingsApp {
     }
 
     fn show_navigation(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
+        ui.horizontal_centered(|ui| {
             egui::Frame::new()
-                .fill(Color32::from_rgb(10, 132, 255))
-                .corner_radius(CornerRadius::same(13))
-                .inner_margin(9.0)
-                .show(ui, |ui| ui.label(RichText::new("P").size(20.0).strong()));
-            ui.vertical(|ui| {
-                ui.label(RichText::new("PaperPC").size(19.0).strong());
-                ui.label(
-                    RichText::new("LIQUID DESKTOP")
-                        .size(9.0)
-                        .strong()
-                        .color(Color32::from_rgb(177, 175, 168)),
-                );
-            });
-        });
-        ui.add_space(27.0);
-        ui.label(
-            RichText::new("WORKSPACE")
-                .size(10.0)
-                .strong()
-                .color(Color32::from_rgb(188, 184, 176)),
-        );
-        ui.add_space(10.0);
-        for (page, label) in [
-            (Page::Settings, ("◉", "Configuração")),
-            (Page::Widgets, ("▦", "Widgets")),
-            (Page::Plugins, ("⬡", "Plugins")),
-            (Page::MaterialLab, ("◈", "Material Lab")),
-        ] {
-            if ui
-                .add_sized(
-                    [ui.available_width(), 38.0],
-                    egui::Button::new(format!("{}    {}", label.0, label.1))
-                        .selected(self.page == page),
-                )
-                .clicked()
-            {
-                self.page = page;
-            }
-        }
-        ui.add_space(15.0);
-        let state_label = match &self.state {
-            ConfigState::Ready(_) => "Estado activo",
-            ConfigState::Missing => "Sem configuração",
-            ConfigState::Invalid(_) => "Estado inválido",
-        };
-        liquid_card(self.material.tint).show(ui, |ui| {
+                .fill(Color32::from_rgb(42, 42, 42))
+                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(70, 70, 70)))
+                .corner_radius(CornerRadius::same(9))
+                .inner_margin(egui::Margin::symmetric(10, 7))
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new("P")
+                            .size(21.0)
+                            .strong()
+                            .color(Color32::from_rgb(244, 244, 244)),
+                    );
+                });
+            ui.add_space(4.0);
             ui.label(
-                RichText::new("CONFIGURAÇÃO")
-                    .size(9.0)
+                RichText::new("PaperPC")
+                    .size(23.0)
                     .strong()
-                    .color(Color32::from_rgb(190, 186, 178)),
+                    .color(Color32::from_rgb(242, 242, 242)),
             );
-            ui.add_space(5.0);
-            ui.label(RichText::new(state_label).strong());
-            ui.add_space(7.0);
-            ui.small("Widgets e plugins só ficam declarados quando os activas.");
-        });
-        ui.add_space(15.0);
-        ui.label(
-            RichText::new("MATERIAL")
-                .size(9.0)
-                .strong()
-                .color(Color32::from_rgb(188, 184, 176)),
-        );
-        ui.add(
-            egui::Slider::new(&mut self.material.tint, 0.0..=1.0)
-                .show_value(false)
-                .text("Tint"),
-        );
-        ui.horizontal(|ui| {
-            for (mode, label) in [
-                (ThemeMode::System, "Auto"),
-                (ThemeMode::Light, "Light"),
-                (ThemeMode::Dark, "Dark"),
+            ui.add_space(24.0);
+            for (page, label) in [
+                (Page::Settings, ("⌂", "Início")),
+                (Page::Widgets, ("▦", "Widgets")),
+                (Page::Plugins, ("⬡", "Plugins")),
+                (Page::MaterialLab, ("◈", "Material Lab")),
             ] {
-                if ui
-                    .add_sized(
-                        [ui.available_width() / 3.2, 27.0],
-                        egui::Button::new(label).selected(self.theme == mode),
-                    )
-                    .clicked()
-                {
-                    self.theme = mode;
+                let selected = self.page == page;
+                let button = egui::Button::new(
+                    RichText::new(format!("{}   {}", label.0, label.1)).size(13.0),
+                )
+                .fill(if selected {
+                    Color32::from_rgb(31, 62, 105)
+                } else {
+                    Color32::from_rgb(26, 26, 26)
+                })
+                .stroke(Stroke::new(
+                    1.0_f32,
+                    if selected {
+                        Color32::from_rgb(58, 117, 196)
+                    } else {
+                        Color32::from_rgb(48, 48, 48)
+                    },
+                ))
+                .corner_radius(CornerRadius::same(7));
+                if ui.add_sized([106.0, 34.0], button).clicked() {
+                    self.page = page;
                 }
             }
-        });
-        egui::ComboBox::from_id_salt("sidebar-material-preset")
-            .selected_text(format!("{} material", self.material.preset.label()))
-            .width(ui.available_width())
-            .show_ui(ui, |ui| {
-                for preset in MaterialPreset::ALL {
-                    if ui
-                        .selectable_value(&mut self.material.preset, preset, preset.label())
-                        .clicked()
-                    {
-                        self.material.controls = preset.values();
-                    }
-                }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let (state_label, extra) = match &self.state {
+                    ConfigState::Ready(_) => ("CONFIG ATIVA", ""),
+                    ConfigState::Missing => ("SEM CONFIG", ""),
+                    ConfigState::Invalid(_) => ("ESTADO INVÁLIDO", ""),
+                };
+                let _ = extra;
+                status_badge(ui, state_label);
             });
-        ui.add_space(8.0);
-        ui.label(
-            RichText::new("egui · bandeja · sessão local")
-                .size(9.0)
-                .color(Color32::from_rgba_unmultiplied(240, 236, 228, 145)),
-        );
+        });
     }
 
     fn show_wallpaper_controls(&mut self, ui: &mut egui::Ui) {
@@ -914,19 +867,28 @@ impl SettingsApp {
             RichText::new(format!("CATÁLOGO  ·  {}", WIDGETS.len()))
                 .size(10.0)
                 .strong()
-                .color(Color32::from_rgb(139, 165, 195)),
+                .color(Color32::from_rgb(139, 147, 160)),
         );
         ui.add_space(8.0);
 
-        for entry in WIDGETS {
-            let enabled = config
-                .as_ref()
-                .map(|config| config.widgets.contains(entry.id));
-            let options = config
-                .as_ref()
-                .and_then(|config| config.widget_options.get(entry.id));
-            self.show_catalog_entry(ui, entry, ExtensionKind::Widget, enabled, options);
-        }
+        ui.columns(2, |columns| {
+            for (index, entry) in WIDGETS.iter().enumerate() {
+                let enabled = config
+                    .as_ref()
+                    .map(|config| config.widgets.contains(entry.id));
+                let options = config
+                    .as_ref()
+                    .and_then(|config| config.widget_options.get(entry.id));
+                self.show_catalog_entry(
+                    &mut columns[index % 2],
+                    entry,
+                    ExtensionKind::Widget,
+                    enabled,
+                    options,
+                );
+                columns[index % 2].add_space(8.0);
+            }
+        });
 
         if let Some(config) = config {
             let unknown_ids: Vec<_> = config
@@ -970,15 +932,15 @@ impl SettingsApp {
             ui,
             "EXTENSÕES",
             "Plugins",
-            "Notchtiva é um processo externo gerido; os restantes plugins são declarativos.",
+            "Notchtiva está embutido no processo PaperPC; os restantes plugins são declarativos.",
             "CATÁLOGO",
         );
-        ui.add_space(20.0);
+        ui.add_space(16.0);
 
         let config = self.current_config();
         catalog_notice(
             ui,
-            "Notchtiva é executado como processo Tauri/React separado; os restantes plugins continuam declarativos. Activá-lo concede ao processo as permissões normais do utilizador, sem sandbox de ficheiros/rede.",
+            "Notchtiva corre embutido no PaperPC numa thread Tauri/WebView2 própria, sem notchtiva.exe separado; os restantes plugins continuam declarativos. Activá-lo concede ao processo as permissões normais do utilizador, sem sandbox de ficheiros/rede.",
         );
         if config.is_none() {
             self.show_config_unavailable(ui);
@@ -991,16 +953,30 @@ impl SettingsApp {
         );
         ui.add_space(8.0);
 
+        let mut other_plugins = Vec::new();
         for entry in PLUGINS {
             let enabled = config
                 .as_ref()
                 .map(|config| config.plugins.contains(entry.id));
             if entry.id == NOTCHTIVA_PLUGIN_ID {
                 self.show_notchtiva_entry(ui, entry, enabled);
+                ui.add_space(8.0);
             } else {
-                self.show_catalog_entry(ui, entry, ExtensionKind::Plugin, enabled, None);
+                other_plugins.push((entry, enabled));
             }
         }
+        ui.columns(2, |columns| {
+            for (index, (entry, enabled)) in other_plugins.into_iter().enumerate() {
+                self.show_catalog_entry(
+                    &mut columns[index % 2],
+                    entry,
+                    ExtensionKind::Plugin,
+                    enabled,
+                    None,
+                );
+                columns[index % 2].add_space(8.0);
+            }
+        });
 
         if let Some(config) = config {
             let unknown_ids: Vec<_> = config
@@ -1299,6 +1275,13 @@ impl SettingsApp {
                     self.material.set_preset(preset);
                 }
             }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add(
+                    egui::Slider::new(&mut self.material.tint, 0.0..=1.0)
+                        .show_value(false)
+                        .text("Tint"),
+                );
+            });
         });
         ui.add_space(8.0);
 
@@ -1401,15 +1384,19 @@ fn page_heading(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: &str, s
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
             ui.label(
-                RichText::new(eyebrow)
+                RichText::new(format!("▣  {eyebrow}"))
                     .size(10.0)
                     .strong()
-                    .color(Color32::from_rgb(128, 157, 190)),
+                    .color(Color32::from_rgb(132, 147, 168)),
             );
-            ui.add_space(5.0);
-            ui.label(RichText::new(title).size(27.0).strong());
-            ui.add_space(3.0);
-            ui.label(RichText::new(subtitle).color(Color32::from_rgb(164, 182, 205)));
+            ui.add_space(4.0);
+            ui.label(RichText::new(title).size(22.0).strong());
+            ui.add_space(2.0);
+            ui.label(
+                RichText::new(subtitle)
+                    .size(12.0)
+                    .color(Color32::from_rgb(156, 162, 172)),
+            );
         });
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             status_badge(ui, status);
@@ -1419,80 +1406,49 @@ fn page_heading(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: &str, s
 
 fn status_badge(ui: &mut egui::Ui, label: &str) {
     egui::Frame::default()
-        .fill(Color32::from_rgba_unmultiplied(57, 123, 194, 48))
-        .stroke(Stroke::new(
-            1.0_f32,
-            Color32::from_rgba_unmultiplied(115, 176, 230, 82),
-        ))
-        .corner_radius(CornerRadius::same(20))
-        .inner_margin(egui::Margin::symmetric(10, 5))
+        .fill(Color32::from_rgb(31, 62, 105))
+        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(58, 117, 196)))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(egui::Margin::symmetric(9, 4))
         .show(ui, |ui| {
             ui.label(
                 RichText::new(label)
                     .size(9.0)
                     .strong()
-                    .color(Color32::from_rgb(164, 205, 248)),
+                    .color(Color32::from_rgb(190, 218, 255)),
             );
         });
 }
 
-fn card_frame(tint: f32) -> egui::Frame {
-    liquid_card(tint)
-        .stroke(Stroke::new(
-            1.0_f32,
-            Color32::from_rgba_unmultiplied(244, 241, 234, 48),
-        ))
-        .corner_radius(CornerRadius::same(18))
-        .inner_margin(18.0)
+fn card_frame(_tint: f32) -> egui::Frame {
+    liquid_card(_tint)
+        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(52, 52, 52)))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(16.0)
 }
 
-fn liquid_card(tint: f32) -> egui::Frame {
-    let opacity = (102.0 + tint.clamp(0.0, 1.0) * 92.0) as u8;
+fn liquid_card(_tint: f32) -> egui::Frame {
     egui::Frame::new()
-        .fill(Color32::from_rgba_unmultiplied(27, 27, 26, opacity))
-        .stroke(Stroke::new(
-            1.0_f32,
-            Color32::from_rgba_unmultiplied(244, 241, 234, 52),
-        ))
-        .corner_radius(CornerRadius::same(22))
+        .fill(Color32::from_rgb(31, 31, 31))
+        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(48, 48, 48)))
+        .corner_radius(CornerRadius::same(10))
 }
 
 fn paint_liquid_backdrop(painter: &egui::Painter, rect: egui::Rect) {
-    painter.rect_filled(rect, 0.0, Color32::from_rgb(122, 116, 105));
-    let paths = [
-        [
-            Vec2::new(-0.15, 0.16),
-            Vec2::new(0.18, -0.10),
-            Vec2::new(0.47, 0.37),
-            Vec2::new(0.73, 0.04),
-        ],
-        [
-            Vec2::new(0.45, -0.18),
-            Vec2::new(0.54, 0.27),
-            Vec2::new(0.88, 0.16),
-            Vec2::new(1.13, 0.54),
-        ],
-        [
-            Vec2::new(-0.12, 0.57),
-            Vec2::new(0.23, 0.36),
-            Vec2::new(0.40, 0.90),
-            Vec2::new(0.82, 0.72),
-        ],
-        [
-            Vec2::new(0.11, 1.15),
-            Vec2::new(0.29, 0.63),
-            Vec2::new(0.67, 1.22),
-            Vec2::new(1.13, 0.79),
-        ],
-    ];
-    for (index, controls) in paths.into_iter().enumerate() {
-        let points = bezier_points(rect, controls);
-        paint_chrome_ribbon(painter, &points, index);
-    }
+    painter.rect_filled(rect, 0.0, Color32::from_rgb(20, 20, 20));
+    let top_highlight = egui::Rect::from_min_max(
+        rect.left_top(),
+        egui::pos2(rect.right(), rect.top() + rect.height() * 0.42),
+    );
+    painter.rect_filled(
+        top_highlight,
+        0.0,
+        Color32::from_rgba_unmultiplied(38, 38, 38, 70),
+    );
     painter.rect_stroke(
         rect,
-        CornerRadius::same(22),
-        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 45)),
+        CornerRadius::same(10),
+        Stroke::new(1.0_f32, Color32::from_rgb(38, 38, 38)),
         egui::StrokeKind::Inside,
     );
 }
@@ -1512,58 +1468,6 @@ fn bezier_points(rect: egui::Rect, controls: [Vec2; 4]) -> Vec<egui::Pos2> {
             )
         })
         .collect()
-}
-
-fn paint_chrome_ribbon(painter: &egui::Painter, points: &[egui::Pos2], index: usize) {
-    let shadow: Vec<_> = points
-        .iter()
-        .map(|point| *point + Vec2::new(0.0, 8.0))
-        .collect();
-    paint_polyline(
-        painter,
-        &shadow,
-        Stroke::new(68.0_f32, Color32::from_rgba_unmultiplied(20, 19, 17, 150)),
-    );
-    paint_polyline(
-        painter,
-        points,
-        Stroke::new(58.0_f32, Color32::from_rgb(7, 8, 9)),
-    );
-    paint_polyline(
-        painter,
-        points,
-        Stroke::new(43.0_f32, Color32::from_rgb(37, 39, 39)),
-    );
-    paint_polyline(
-        painter,
-        points,
-        Stroke::new(31.0_f32, Color32::from_rgb(9, 10, 11)),
-    );
-    let highlight: Vec<_> = points
-        .iter()
-        .map(|point| *point + Vec2::new(0.0, -8.0))
-        .collect();
-    paint_polyline(
-        painter,
-        &highlight,
-        Stroke::new(5.5_f32, Color32::from_rgba_unmultiplied(222, 226, 225, 215)),
-    );
-    paint_polyline(
-        painter,
-        &highlight,
-        Stroke::new(2.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 240)),
-    );
-    if index == 1 || index == 3 {
-        let chromatic: Vec<_> = points
-            .iter()
-            .map(|point| *point + Vec2::new(0.0, 13.0))
-            .collect();
-        paint_polyline(
-            painter,
-            &chromatic,
-            Stroke::new(1.5_f32, Color32::from_rgba_unmultiplied(91, 166, 255, 145)),
-        );
-    }
 }
 
 fn paint_polyline(painter: &egui::Painter, points: &[egui::Pos2], stroke: Stroke) {
@@ -1852,58 +1756,48 @@ impl eframe::App for SettingsApp {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
-                    .fill(Color32::TRANSPARENT)
-                    .inner_margin(16.0),
+                    .fill(Color32::from_rgb(20, 20, 20))
+                    .inner_margin(0.0),
             )
             .show(ctx, |ui| {
-                let bounds = ui.max_rect();
-                paint_liquid_backdrop(ui.painter(), bounds);
-                let panel_height = ui.available_height();
-                ui.horizontal_top(|ui| {
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(210.0, panel_height),
-                        Layout::top_down(Align::Min),
-                        |ui| {
-                            liquid_card(self.material.tint)
-                                .inner_margin(16.0)
-                                .show(ui, |ui| self.show_navigation(ui));
-                        },
-                    );
-                    ui.add_space(14.0);
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(ui.available_width(), panel_height),
-                        Layout::top_down(Align::Min),
-                        |ui| {
-                            liquid_card(self.material.tint)
-                                .inner_margin(20.0)
-                                .show(ui, |ui| {
-                                    ui.set_min_width(ui.available_width());
-                                    egui::ScrollArea::vertical()
-                                        .auto_shrink([false, false])
-                                        .show(ui, |ui| match self.page {
-                                            Page::Settings => self.show_settings(ui),
-                                            Page::Widgets => self.show_widgets(ui),
-                                            Page::Plugins => self.show_plugins(ui),
-                                            Page::MaterialLab => self.show_material_lab(ui),
+                paint_liquid_backdrop(ui.painter(), ui.max_rect());
+                egui::Frame::new()
+                    .fill(Color32::from_rgb(22, 22, 22))
+                    .inner_margin(egui::Margin::symmetric(20, 10))
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        self.show_navigation(ui);
+                    });
+                ui.separator();
+                egui::Frame::new()
+                    .inner_margin(egui::Margin::symmetric(22, 16))
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        egui::ScrollArea::vertical()
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                match self.page {
+                                    Page::Settings => self.show_settings(ui),
+                                    Page::Widgets => self.show_widgets(ui),
+                                    Page::Plugins => self.show_plugins(ui),
+                                    Page::MaterialLab => self.show_material_lab(ui),
+                                }
+                                if let Some(notice) = &self.notice {
+                                    ui.add_space(10.0);
+                                    egui::Frame::default()
+                                        .fill(Color32::from_rgb(24, 45, 76))
+                                        .stroke(Stroke::new(
+                                            1.0_f32,
+                                            Color32::from_rgb(56, 108, 176),
+                                        ))
+                                        .corner_radius(CornerRadius::same(7))
+                                        .inner_margin(10.0)
+                                        .show(ui, |ui| {
+                                            ui.label(notice);
                                         });
-                                });
-                        },
-                    );
-                });
-                if let Some(notice) = &self.notice {
-                    ui.add_space(10.0);
-                    egui::Frame::default()
-                        .fill(Color32::from_rgba_unmultiplied(57, 123, 194, 43))
-                        .stroke(Stroke::new(
-                            1.0_f32,
-                            Color32::from_rgba_unmultiplied(115, 176, 230, 68),
-                        ))
-                        .corner_radius(CornerRadius::same(12))
-                        .inner_margin(10.0)
-                        .show(ui, |ui| {
-                            ui.label(notice);
-                        });
-                }
+                                }
+                            });
+                    });
             });
     }
 }
@@ -1997,37 +1891,31 @@ fn tray_icon_pixels() -> Vec<u8> {
     pixels
 }
 
-fn apply_liquid_style(ctx: &egui::Context, tint: f32) {
+fn apply_liquid_style(ctx: &egui::Context, _tint: f32) {
     let mut visuals = Visuals::dark();
-    let control_opacity = (115.0 + tint.clamp(0.0, 1.0) * 55.0) as u8;
-    visuals.window_fill = Color32::from_rgba_unmultiplied(25, 25, 24, 150);
-    visuals.panel_fill = Color32::TRANSPARENT;
-    visuals.override_text_color = Some(Color32::from_rgb(245, 243, 237));
-    visuals.widgets.noninteractive.bg_fill =
-        Color32::from_rgba_unmultiplied(36, 35, 33, control_opacity);
-    visuals.widgets.inactive.bg_fill = Color32::from_rgba_unmultiplied(45, 44, 42, control_opacity);
-    visuals.widgets.hovered.bg_fill = Color32::from_rgba_unmultiplied(75, 74, 70, 190);
-    visuals.widgets.active.bg_fill = Color32::from_rgba_unmultiplied(104, 104, 100, 210);
-    visuals.widgets.noninteractive.bg_stroke =
-        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(245, 242, 234, 40));
-    visuals.widgets.inactive.bg_stroke =
-        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(245, 242, 234, 55));
-    visuals.widgets.hovered.bg_stroke =
-        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(242, 240, 233, 150));
-    visuals.widgets.active.bg_stroke =
-        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 190));
-    visuals.widgets.inactive.corner_radius = CornerRadius::same(10);
-    visuals.widgets.hovered.corner_radius = CornerRadius::same(10);
-    visuals.widgets.active.corner_radius = CornerRadius::same(10);
-    visuals.widgets.noninteractive.corner_radius = CornerRadius::same(10);
-    visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(245, 243, 237, 57);
-    visuals.selection.stroke = Stroke::new(1.0_f32, Color32::from_rgb(10, 132, 255));
+    visuals.window_fill = Color32::from_rgb(20, 20, 20);
+    visuals.panel_fill = Color32::from_rgb(20, 20, 20);
+    visuals.override_text_color = Some(Color32::from_rgb(232, 232, 232));
+    visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(26, 26, 26);
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(45, 45, 45));
+    visuals.widgets.inactive.bg_fill = Color32::from_rgb(29, 29, 29);
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(58, 58, 58));
+    visuals.widgets.hovered.bg_fill = Color32::from_rgb(42, 42, 42);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(92, 92, 92));
+    visuals.widgets.active.bg_fill = Color32::from_rgb(50, 50, 50);
+    visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(112, 112, 112));
+    visuals.widgets.inactive.corner_radius = CornerRadius::same(6);
+    visuals.widgets.hovered.corner_radius = CornerRadius::same(6);
+    visuals.widgets.active.corner_radius = CornerRadius::same(6);
+    visuals.widgets.noninteractive.corner_radius = CornerRadius::same(6);
+    visuals.selection.bg_fill = Color32::from_rgb(31, 62, 105);
+    visuals.selection.stroke = Stroke::new(1.0_f32, Color32::from_rgb(58, 117, 196));
 
     let mut style = (*ctx.style()).clone();
     style.visuals = visuals;
-    style.spacing.item_spacing = Vec2::new(11.0, 10.0);
-    style.spacing.button_padding = Vec2::new(12.0, 8.0);
-    style.spacing.interact_size.y = 36.0;
+    style.spacing.item_spacing = Vec2::new(9.0, 8.0);
+    style.spacing.button_padding = Vec2::new(12.0, 7.0);
+    style.spacing.interact_size.y = 33.0;
     style.spacing.slider_width = 170.0;
     ctx.set_style(style);
 }
