@@ -1,0 +1,13 @@
+[workspace]
+members = [
+    "apps/paperpc",
+    "crates/paperpc-config",
+    "crates/paperpc-core",
+    "crates/paperpc-platform-windows",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"

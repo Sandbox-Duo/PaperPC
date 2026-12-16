@@ -1,0 +1,72 @@
+# Arquitetura inicial
+
+## Regra principal
+
+Manter o início pequeno. Separar módulos quando houver uma fronteira funcional ou de segurança real; não criar um crate vazio para cada funcionalidade planeada.
+
+```text
+apps/
+  paperpc/                 CLI/arranque; sem lógica de domínio
+crates/
+  paperpc-core/            tipos e regras independentes do sistema operativo
+  paperpc-platform-windows/ isolamento de processos com Job Objects; sem lógica de domínio
+  paperpc-config/            leitura e validação de configuração Lua; sem aplicar nem reload
+  paperpc-renderer/          (futuro) superfície de renderização e ciclo de frames
+  paperpc-plugin-api/        (futuro) contratos declarativos e capacidades
+docs/
+  decisions/                decisões que alterem contratos ou dependências
+```
+
+Os componentes marcados como futuro são destinos possíveis, não trabalho aprovado. A implementação atual contém `apps/paperpc`, `crates/paperpc-core`, `crates/paperpc-config` (validação) e `crates/paperpc-platform-windows` (isolamento de processos).
+
+## Direção das dependências
+
+```text
+apps/paperpc -> paperpc-config -> mlua (Lua 5.4 vendored)
+             |
+             +-> paperpc-platform-windows -> windows-sys
+             |
+             +-> paperpc-core
+                  ^        ^
+                 |        |
+       platform / config / renderer (futuros adaptadores)
+```
+
+- O core não importa APIs Windows, UI, renderizadores, rede ou runtimes de plugins.
+- Adaptadores convertem eventos do sistema em tipos do core; não expõem handles nativos para toda a aplicação.
+- Preferir mensagens/eventos explícitos em vez de estado global partilhado.
+- Introduzir IPC apenas quando processos separados forem necessários para isolamento, ciclo de vida ou privilégios.
+- Não introduzir daemon, WebView2, Tokio, `wgpu` ou Wasmtime até um protótipo provar a necessidade. Lua entrou apenas em `paperpc-config` para a fatia de validação; ver ADR 0002.
+
+## Ciclo de configuração proposto
+
+1. Ler para um modelo temporário.
+2. Validar sintaxe, versão e valores permitidos em `paperpc-config`, dentro do Job Object.
+3. Preparar recursos sem alterar a configuração ativa.
+4. Aplicar como operação substituível; se falhar, manter a última versão válida e reportar o erro (implementado no estado ativo, ADR 0004).
+5. Testar reload concorrente e rollback de efeitos no sistema antes de ligar ao watcher de ficheiros.
+
+A validação Lua usa bibliotecas mínimas, APIs removidas e limites de instruções/memória na VM (ADR 0002), e corre dentro de um Job Object com timeout de parede, limite de memória e no máximo um processo (ADR 0003). O Job não nega ficheiros/rede. O estado ativo e o rollback estão implementados (ADR 0004); hot reload, efeitos no sistema e plugins continuam fora de âmbito.
+
+## Segurança e plataforma
+
+- Usar APIs suportadas/documentadas do Windows e permissões mínimas.
+- Funcionalidade privilegiada tem de ser opt-in, explicada e separada da operação normal.
+- Nunca carregar plugins nativos não confiáveis dentro do processo principal.
+- Manifestos declaram capacidades; negar por omissão e permitir revogação. A sandbox efetiva tem de ser demonstrada, não inferida do formato do manifesto.
+- Web wallpapers executam conteúdo ativo: não ativar acesso a ficheiros, rede local, clipboard ou sistema sem desenho explícito de permissões.
+- Falhas de renderizador/plugin devem ser limitadas ao componente e deixar uma forma de recuperação.
+- Suspensão de wallpaper, mute e qualidade reduzida são estados independentes; não sobrescrever preferências persistentes do utilizador ao suspender. A decisão pura está em `paperpc-core::visibility`; a recolha de factos Windows (oculto, fullscreen por monitor e energia) está em `paperpc-platform-windows::window`.
+
+## Rendering/performance
+
+Começar por imagem estática e lifecycle observável antes de vídeo, web, shaders ou efeitos de vidro. Existe um protótipo GDI que carrega BMP, lê pixels (ADR 0005), ajusta a imagem à janela sem distorção com `StretchBlt` (ADR 0007) e pausa o desenho quando oculto ou em fullscreen (ADR 0006); ainda é uma janela normal, não um wallpaper ou overlay. Suspender por ecrã quando possível; testar monitores múltiplos, fullscreen, bloqueio/suspensão e retomada. Definir orçamento de CPU/memória/FPS depois de medir um protótipo em hardware declarado.
+
+## Decisões ainda abertas
+
+- Próximo caminho vertical: wallpaper, widget/overlay ou aplicação de configuração.
+- UI e rendering Windows, backend gráfico, Lua para aplicação/hot reload versus configuração declarativa.
+- Modelo de processos/permissões, instalação e atualização.
+- Alcance realista e suportado da personalização da taskbar.
+
+Registar decisões duradouras em `docs/decisions/` com contexto, decisão, alternativas e consequências.

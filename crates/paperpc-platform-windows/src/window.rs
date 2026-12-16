@@ -1,0 +1,477 @@
+//! Janela GDI mínima e recolha de factos de visibilidade do Windows.
+
+use std::io;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use paperpc_core::visibility::{decide, PowerState, Presence, RenderingState, VisibilityInput};
+use windows_sys::core::PCWSTR;
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows_sys::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetDC, GetMonitorInfoW, MonitorFromWindow, ReleaseDC, HMONITOR,
+    MONITORINFO, MONITOR_DEFAULTTONEAREST,
+};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
+    GetForegroundWindow, GetWindowRect, IsIconic, PeekMessageW, PostQuitMessage, RegisterClassExW,
+    TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, PM_REMOVE, WM_CLOSE, WM_DESTROY,
+    WM_QUIT, WNDCLASSEXW, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+};
+
+use crate::image::{Fit, StaticImage};
+
+const CLASS_NAME: &str = "PaperPCStaticWindow";
+const ERROR_CLASS_ALREADY_EXISTS: i32 = 1410;
+
+/// Retângulo em coordenadas de ecrã.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+impl From<RECT> for Rect {
+    fn from(value: RECT) -> Self {
+        Self {
+            left: value.left,
+            top: value.top,
+            right: value.right,
+            bottom: value.bottom,
+        }
+    }
+}
+
+/// Verdadeiro quando a janela de primeiro plano cobre quase todo o monitor.
+pub fn fullscreen_from_rects(foreground: Rect, monitor: Rect) -> bool {
+    let monitor_area =
+        i64::from(monitor.right - monitor.left) * i64::from(monitor.bottom - monitor.top);
+    if monitor_area <= 0 {
+        return false;
+    }
+    let left = foreground.left.max(monitor.left);
+    let top = foreground.top.max(monitor.top);
+    let right = foreground.right.min(monitor.right);
+    let bottom = foreground.bottom.min(monitor.bottom);
+    let overlap = i64::from((right - left).max(0)) * i64::from((bottom - top).max(0));
+    overlap * 100 >= monitor_area * 95
+}
+
+/// Só conta fullscreen se a janela de primeiro plano estiver no mesmo monitor.
+pub fn fullscreen_for_window(same_monitor: bool, foreground: Rect, monitor: Rect) -> bool {
+    same_monitor && fullscreen_from_rects(foreground, monitor)
+}
+
+/// Monitor associado a uma janela.
+#[derive(Debug, Clone, Copy)]
+pub struct Monitor {
+    pub handle: HMONITOR,
+    pub rect: Rect,
+}
+
+fn monitor_info(handle: HMONITOR) -> Option<Monitor> {
+    let mut info = MONITORINFO::default();
+    info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+    if unsafe { GetMonitorInfoW(handle, &mut info) } == 0 {
+        return None;
+    }
+    Some(Monitor {
+        handle,
+        rect: info.rcMonitor.into(),
+    })
+}
+
+/// Lista os monitores visíveis para a sessão atual.
+pub fn monitors() -> Result<Vec<Monitor>, String> {
+    unsafe extern "system" fn enumerate(
+        handle: HMONITOR,
+        _hdc: windows_sys::Win32::Graphics::Gdi::HDC,
+        _clip: *mut RECT,
+        data: LPARAM,
+    ) -> windows_sys::core::BOOL {
+        let found = data as *mut Vec<Monitor>;
+        if let Some(monitor) = monitor_info(handle) {
+            (*found).push(monitor);
+        }
+        1
+    }
+
+    let mut found = Vec::new();
+    let ok = unsafe {
+        EnumDisplayMonitors(
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            Some(enumerate),
+            &mut found as *mut Vec<Monitor> as LPARAM,
+        )
+    };
+    if ok == 0 {
+        return Err(format!(
+            "EnumDisplayMonitors falhou: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    Ok(found)
+}
+
+/// Monitor onde a janela está, ou o mais próximo.
+pub fn monitor_for_window(hwnd: HWND) -> Option<Monitor> {
+    let handle = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+    if handle.is_null() {
+        None
+    } else {
+        monitor_info(handle)
+    }
+}
+
+const BATTERY_FLAG_LOW: u8 = 2;
+const BATTERY_FLAG_CRITICAL: u8 = 4;
+
+/// Converte os flags de energia do Windows num estado da política.
+pub fn power_from_status(_ac_line: u8, battery_flag: u8, system_status: u8) -> PowerState {
+    // Estar a bateria (`ac_line == 0`) não implica poupança; só o modo
+    // poupança ou uma bateria baixa/crítica reduzem o trabalho gráfico.
+    if system_status != 0 || matches!(battery_flag, BATTERY_FLAG_LOW | BATTERY_FLAG_CRITICAL) {
+        PowerState::LowPower
+    } else {
+        PowerState::Normal
+    }
+}
+
+/// Lê o estado de energia real; falhas da API são tratadas como Normal.
+pub fn collect_power() -> PowerState {
+    let mut status = SYSTEM_POWER_STATUS::default();
+    if unsafe { GetSystemPowerStatus(&mut status) } == 0 {
+        return PowerState::Normal;
+    }
+    power_from_status(
+        status.ACLineStatus,
+        status.BatteryFlag,
+        status.SystemStatusFlag,
+    )
+}
+
+fn wide(value: &str) -> Vec<u16> {
+    value.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+unsafe extern "system" fn window_proc(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match message {
+        WM_CLOSE => {
+            DestroyWindow(hwnd);
+            0
+        }
+        WM_DESTROY => {
+            PostQuitMessage(0);
+            0
+        }
+        _ => DefWindowProcW(hwnd, message, wparam, lparam),
+    }
+}
+
+/// Recolhe os factos que a política de visibilidade precisa.
+pub fn collect_visibility(hwnd: HWND) -> VisibilityInput {
+    let presence = if unsafe { IsIconic(hwnd) } != 0 {
+        Presence::Hidden
+    } else {
+        let foreground = unsafe { GetForegroundWindow() };
+        let mut rect = RECT::default();
+        let fullscreen = if foreground.is_null()
+            || foreground == hwnd
+            || unsafe { GetWindowRect(foreground, &mut rect) } == 0
+        {
+            false
+        } else {
+            match (monitor_for_window(hwnd), monitor_for_window(foreground)) {
+                (Some(own), Some(other)) => {
+                    fullscreen_for_window(own.handle == other.handle, Rect::from(rect), own.rect)
+                }
+                _ => false,
+            }
+        };
+        if fullscreen {
+            Presence::Fullscreen
+        } else {
+            Presence::Visible
+        }
+    };
+
+    VisibilityInput {
+        presence,
+        power: collect_power(),
+        user_paused: false,
+    }
+}
+
+/// Janela simples para o protótipo de imagem estática.
+pub struct Window {
+    hwnd: HWND,
+}
+
+impl Window {
+    pub fn new(width: i32, height: i32, title: &str, visible: bool) -> Result<Self, String> {
+        let class = wide(CLASS_NAME);
+        let class_name = class.as_ptr() as PCWSTR;
+        let instance = unsafe { GetModuleHandleW(std::ptr::null()) };
+
+        let mut registration = WNDCLASSEXW::default();
+        registration.cbSize = std::mem::size_of::<WNDCLASSEXW>() as u32;
+        registration.style = CS_HREDRAW | CS_VREDRAW;
+        registration.lpfnWndProc = Some(window_proc);
+        registration.hInstance = instance;
+        registration.lpszClassName = class_name;
+
+        let atom = unsafe { RegisterClassExW(&registration) };
+        if atom == 0 {
+            let code = io::Error::last_os_error().raw_os_error().unwrap_or(0);
+            if code != ERROR_CLASS_ALREADY_EXISTS {
+                return Err(format!(
+                    "RegisterClassExW falhou: {}",
+                    io::Error::last_os_error()
+                ));
+            }
+        }
+
+        let window_title = wide(title);
+        let style = WS_OVERLAPPEDWINDOW | if visible { WS_VISIBLE } else { 0 };
+        let hwnd = unsafe {
+            CreateWindowExW(
+                0,
+                class_name,
+                window_title.as_ptr() as PCWSTR,
+                style,
+                CW_USEDEFAULT,
+                CW_USEDEFAULT,
+                width,
+                height,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                instance,
+                std::ptr::null(),
+            )
+        };
+        if hwnd.is_null() {
+            return Err(format!(
+                "CreateWindowExW falhou: {}",
+                io::Error::last_os_error()
+            ));
+        }
+
+        Ok(Self { hwnd })
+    }
+
+    pub fn handle(&self) -> HWND {
+        self.hwnd
+    }
+
+    fn paint_with(&self, image: &StaticImage, fit: Fit) -> Result<(), String> {
+        let dc = unsafe { GetDC(self.hwnd) };
+        if dc.is_null() {
+            return Err("GetDC falhou ao desenhar".to_owned());
+        }
+        let mut client = RECT::default();
+        if unsafe { GetClientRect(self.hwnd, &mut client) } == 0 {
+            unsafe {
+                ReleaseDC(self.hwnd, dc);
+            }
+            return Err("GetClientRect falhou ao desenhar".to_owned());
+        }
+        let result = image.draw_fitted(
+            dc,
+            client.right - client.left,
+            client.bottom - client.top,
+            fit,
+        );
+        unsafe {
+            ReleaseDC(self.hwnd, dc);
+        }
+        result
+    }
+
+    /// Processa mensagens e desenha apenas quando a política de visibilidade permite.
+    pub fn run(&self, image: &StaticImage, duration: Duration) -> Result<(), String> {
+        self.run_with_fit(image, duration, Fit::Cover)
+    }
+
+    /// Variante com o modo de ajuste escolhido pela configuração ativa.
+    pub fn run_with_fit(
+        &self,
+        image: &StaticImage,
+        duration: Duration,
+        fit: Fit,
+    ) -> Result<(), String> {
+        self.run_with(duration, collect_visibility, || self.paint_with(image, fit))
+    }
+
+    /// Mesmo loop, com factos e desenho injectados para testes determinísticos.
+    fn run_with<F, P>(&self, duration: Duration, facts: F, mut paint: P) -> Result<(), String>
+    where
+        F: Fn(HWND) -> VisibilityInput,
+        P: FnMut() -> Result<(), String>,
+    {
+        let deadline = Instant::now() + duration;
+        let mut message = windows_sys::Win32::UI::WindowsAndMessaging::MSG::default();
+
+        loop {
+            while unsafe { PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) } != 0
+            {
+                if message.message == WM_QUIT {
+                    return Ok(());
+                }
+                unsafe {
+                    TranslateMessage(&message);
+                    DispatchMessageW(&message);
+                }
+            }
+
+            if Instant::now() >= deadline {
+                return Ok(());
+            }
+
+            if matches!(
+                decide(facts(self.hwnd)),
+                RenderingState::Active | RenderingState::Reduced
+            ) {
+                paint()?;
+            }
+            thread::sleep(Duration::from_millis(16));
+        }
+    }
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        if !self.hwnd.is_null() {
+            unsafe {
+                DestroyWindow(self.hwnd);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    use super::*;
+
+    #[test]
+    fn fullscreen_requires_near_total_coverage() {
+        let monitor = Rect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        };
+        assert!(fullscreen_from_rects(monitor, monitor));
+        assert!(!fullscreen_from_rects(
+            Rect {
+                left: 0,
+                top: 0,
+                right: 960,
+                bottom: 1080,
+            },
+            monitor
+        ));
+        assert!(!fullscreen_from_rects(
+            Rect {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            },
+            monitor
+        ));
+    }
+
+    #[test]
+    fn fullscreen_only_counts_on_the_same_monitor() {
+        let monitor_a = Rect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        };
+        let monitor_b = Rect {
+            left: 1920,
+            top: 0,
+            right: 3840,
+            bottom: 1080,
+        };
+        assert!(fullscreen_for_window(true, monitor_a, monitor_a));
+        assert!(!fullscreen_for_window(false, monitor_a, monitor_a));
+        assert!(!fullscreen_for_window(false, monitor_a, monitor_b));
+    }
+
+    #[test]
+    fn enumerates_at_least_one_monitor() {
+        let found = monitors().expect("EnumDisplayMonitors deve funcionar no Windows");
+        assert!(!found.is_empty());
+        assert!(found
+            .iter()
+            .all(|monitor| monitor.rect.right > monitor.rect.left
+                && monitor.rect.bottom > monitor.rect.top));
+    }
+
+    #[test]
+    fn hidden_window_can_be_created_and_destroyed() {
+        let window =
+            Window::new(64, 48, "PaperPC teste", false).expect("janela oculta deve existir");
+        assert!(!window.handle().is_null());
+    }
+
+    #[test]
+    fn power_flags_map_to_low_power() {
+        assert_eq!(power_from_status(1, 1, 0), PowerState::Normal);
+        assert_eq!(power_from_status(0, 1, 0), PowerState::Normal);
+        assert_eq!(power_from_status(1, 1, 1), PowerState::LowPower);
+        assert_eq!(power_from_status(1, 2, 0), PowerState::LowPower);
+        assert_eq!(power_from_status(1, 4, 0), PowerState::LowPower);
+    }
+
+    fn run_with_presence(presence: Presence) -> usize {
+        let window =
+            Window::new(64, 48, "PaperPC pausa", false).expect("janela oculta deve existir");
+        let draws = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&draws);
+        window
+            .run_with(
+                Duration::from_millis(80),
+                move |_| VisibilityInput {
+                    presence,
+                    power: PowerState::Normal,
+                    user_paused: false,
+                },
+                move || {
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                },
+            )
+            .expect("loop deve terminar sem erro");
+        draws.load(Ordering::SeqCst)
+    }
+
+    #[test]
+    fn hidden_window_does_not_paint() {
+        assert_eq!(run_with_presence(Presence::Hidden), 0);
+    }
+
+    #[test]
+    fn fullscreen_window_does_not_paint() {
+        assert_eq!(run_with_presence(Presence::Fullscreen), 0);
+    }
+
+    #[test]
+    fn visible_window_paints() {
+        assert!(run_with_presence(Presence::Visible) > 0);
+    }
+}
