@@ -2,8 +2,10 @@
 
 Trabalho paralelo:
 
-- `personalizacao`: configuração, CLI, hot reload, diagnóstico, integração.
-- `wallpapers-gpu-system`: sistema de renderização e wallpapers com GPU.
+- `personalizacao`: configuração, CLI, hot reload, diagnóstico, integração, modelo de widgets.
+- `wallpapers-gpu-system` / `windows-gpu-system`: sistema de renderização, wallpapers com GPU e UI/rendering de widgets.
+
+Nota: existe uma branch `windows-gpu-system` criada no remoto pelo colega; é tratada como a mesma frente de rendering até haver decisão contrária.
 
 ## Fronteira
 
@@ -11,7 +13,7 @@ Trabalho paralelo:
 |---|---|
 | `crates/paperpc-config/**` | `crates/paperpc-renderer/**` (novo) e/ou módulos de rendering em `paperpc-platform-windows` |
 | `apps/paperpc/src/main.rs` (comandos e orquestração) | código de rendering atrás de uma entrada própria |
-| `crates/paperpc-core/src/visibility.rs` (regras puras) | consumo das regras puras, sem as redefinir |
+| `crates/paperpc-core/src/visibility.rs`, `widget.rs` (regras puras) | consumo das regras puras, sem as redefinir |
 | `crates/paperpc-platform-windows/src/file_lock.rs`, `lib.rs` | `crates/paperpc-platform-windows/Cargo.toml` (features windows-sys necessárias) |
 
 Regra comum: **não alterar o schema Lua nem os comandos `config`** a partir do branch de rendering; a integração com a configuração (ex.: obter o `image.fit` ou a imagem atual) faz-se por API em `paperpc-config` ou por PR combinado.

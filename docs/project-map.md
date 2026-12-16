@@ -20,7 +20,7 @@ Este documento é o índice de orientação para humanos e agentes. Diz **onde e
 
 | Crate | Responsabilidade | Não pode |
 |---|---|---|
-| `crates/paperpc-core` | Tipos e regras puras, independentes da plataforma (`visibility`) | Importar APIs Windows, UI, renderização ou Lua |
+| `crates/paperpc-core` | Tipos e regras puras, independentes da plataforma (`visibility`, `widget`) | Importar APIs Windows, UI, renderização ou Lua |
 | `crates/paperpc-config` | Validação Lua, estado ativo, hot reload, diagnóstico | Aplicar efeitos no sistema |
 | `crates/paperpc-platform-windows` | Job Objects, lock/substituição atómica, GDI/janela e factos de visibilidade | Conter lógica de domínio de configuração |
 | `apps/paperpc` | CLI fina: parse de argumentos e orquestração | Conter regras de negócio |
@@ -36,6 +36,8 @@ Este documento é o índice de orientação para humanos e agentes. Diz **onde e
 | Diagnóstico | Feito: estado ativo vs fonte, validade | `crates/paperpc-config/src/diagnose.rs`, `config doctor` |
 | Visibilidade/energia | Feito na política e recolha Windows; monitores múltiplos | `paperpc-core::visibility`, `paperpc-platform-windows::window` |
 | Imagem estática GDI | Protótipo: BMP, Blit, Cover/Contain, janela 640×360 2 s | `paperpc-platform-windows::{image,window}` |
+| Widgets (modelo) | Feito: id, capacidades, permissões, falha contida, gate de desenho | `paperpc-core::widget` |
+| Widgets (UI/rendering) | Não iniciado | — |
 | Renderização/wallpapers GPU | Em trabalho noutro branch | `wallpapers-gpu-system` |
 | Efeitos no sistema, UI, widgets, plugins, taskbar | Não iniciado | — |
 
@@ -51,11 +53,12 @@ Este documento é o índice de orientação para humanos e agentes. Diz **onde e
 - `0008` — `image.fit` opcional na configuração.
 - `0009` — hot reload com watcher.
 - `0010` — substituição atómica e serialização do estado ativo.
+- `0011` — modelo declarativo de widgets.
 
 ## Branches
 
 - `main` — base estável; só recebe integrações revistas.
 - `personalizacao` — este trabalho: configuração, CLI, hot reload, diagnóstico, integração; **sem GPU**.
-- `wallpapers-gpu-system` — renderização/wallpapers com GPU; **sem alterar configuração**.
+- `wallpapers-gpu-system` / `windows-gpu-system` — renderização/wallpapers com GPU; **sem alterar configuração**.
 
 Ver `docs/branches/integration.md` para o contrato de integração.
