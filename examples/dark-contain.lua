@@ -1,5 +1,4 @@
--- Exemplo com todos os campos opcionais atuais.
--- `image.fit` aceita "cover" (por omissão) ou "contain".
+-- Exemplo de tema escuro com a imagem ajustada a contain.
 return {
     schema_version = 1,
     theme = { mode = "dark" },

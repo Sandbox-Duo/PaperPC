@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 20
+current_turn: 21
 branch: personalizacao
 
 status:
@@ -31,9 +31,9 @@ known_issues:
   - "Clock ainda não tem rendering; a CLI não concede capacidades."
 
 last_change:
-  summary: "Reduzido contexto repetido nas instruções, visão geral e estado para poupar tokens."
-  files: ["AGENTS.md", "PaperPC.md", "paperpc_state.yaml"]
-  tests: "Documentação/estado apenas; sem testes de código."
-  limitations: "O histórico fica disponível no Git e nos ADRs."
+  summary: "Exemplos e documentação agora deixam claro que widgets/plugins não são activados por omissão."
+  files: ["examples/dark-contain.lua", "crates/paperpc-config/src/lib.rs", "docs/commands.md"]
+  tests: "`cargo test -p paperpc-config example_configs_in_repository_are_valid` passou; `cargo fmt --all -- --check` passou."
+  limitations: "Não altera capacidades nem runtime."
 
 next_prompt: "Definir o mecanismo mínimo e seguro para conceder capacidades; não criar catálogo ou configuração completa por omissão."

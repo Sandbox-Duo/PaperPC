@@ -53,12 +53,10 @@ return {
     image = {                 -- opcional
         fit = "cover",        -- opcional: cover (omissão) | contain
     },
-    widgets = { "clock" },    -- opcional: ids ativos (sem duplicados, máx. 256)
-    plugins = { "theme-engine" }, -- opcional: ids ativos (sem duplicados, máx. 256)
 }
 ```
 
-Identificadores de `widgets`/`plugins`: minúsculas, dígitos, `-` e `_`, até 64 caracteres. Tem de ser uma lista contínua (sem chaves nomeadas).
+`widgets` e `plugins` são listas opcionais: quando omitidas, ficam vazias. Só as declarar para activar extensões explicitamente escolhidas. Identificadores: minúsculas, dígitos, `-` e `_`, até 64 caracteres; cada lista tem de ser contínua, sem duplicados ou chaves nomeadas, e aceita até 256 ids.
 
 Regras:
 

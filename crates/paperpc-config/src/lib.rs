@@ -539,6 +539,14 @@ mod tests {
             let config = validate_file(std::path::Path::new(example))
                 .unwrap_or_else(|error| panic!("{example}: {error}"));
             assert_eq!(config.schema_version, SUPPORTED_SCHEMA_VERSION);
+            assert!(
+                config.widgets.enabled.is_empty(),
+                "{example} activa widgets"
+            );
+            assert!(
+                config.plugins.enabled.is_empty(),
+                "{example} activa plugins"
+            );
         }
     }
 
