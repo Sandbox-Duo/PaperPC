@@ -83,6 +83,7 @@ last_change:
   files:
     - "apps/paperpc/src/ui.rs"
     - "apps/paperpc/Cargo.toml"
+    - "Cargo.lock"
     - "crates/notchtiva-embedded/tauri.conf.json"
     - "PaperPC.md"
     - "paperpc_state.yaml"
