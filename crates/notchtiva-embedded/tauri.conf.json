@@ -22,6 +22,22 @@
         "focus": false,
         "visible": false,
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationHints,MediaRouter,CalculateNativeWinOcclusion,HeavyAdIntervention,InterestFeedContentSuggestions --js-flags=--optimize-for-size --disable-background-networking --disable-component-update --disable-domain-reliability"
+      },
+      {
+        "label": "nobar",
+        "title": "WindowsNoBarHelper",
+        "url": "nobar.html",
+        "width": 260,
+        "height": 560,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "focus": false,
+        "visible": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationHints,MediaRouter,CalculateNativeWinOcclusion,HeavyAdIntervention,InterestFeedContentSuggestions --js-flags=--optimize-for-size --disable-background-networking --disable-component-update --disable-domain-reliability"
       }
     ],
     "security": {

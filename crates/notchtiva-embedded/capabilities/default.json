@@ -4,7 +4,8 @@
   "description": "Default capability for the Notchtiva overlay window, tray, and global hotkeys",
   "windows": [
     "main",
-    "settings"
+    "settings",
+    "nobar"
   ],
   "permissions": [
     "core:default",

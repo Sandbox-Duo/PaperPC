@@ -329,6 +329,20 @@ pub fn pick_color_at_cursor() -> Result<String, String> {
     }
 }
 
+pub fn configure_nobar_window(window: &WebviewWindow) {
+    #[cfg(target_os = "windows")]
+    windows::configure_nobar_window(window);
+    #[cfg(not(target_os = "windows"))]
+    let _ = window;
+}
+
+pub fn force_hide_window(window: &WebviewWindow) {
+    #[cfg(target_os = "windows")]
+    windows::force_hide_window(window);
+    #[cfg(not(target_os = "windows"))]
+    let _ = window;
+}
+
 pub fn launch_target(target: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
@@ -342,6 +356,51 @@ pub fn launch_target(target: &str) -> Result<(), String> {
     {
         let _ = target;
         Err("Launch unsupported".into())
+    }
+}
+
+pub fn trash_paths(paths: &[String]) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::trash_paths(paths)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = paths;
+        Err("Lixeira só suportada no Windows".into())
+    }
+}
+
+pub fn empty_recycle_bin() -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::empty_recycle_bin()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("Lixeira só suportada no Windows".into())
+    }
+}
+
+pub fn open_last_screenshot() -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::open_last_screenshot()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("Capturas só suportadas no Windows".into())
+    }
+}
+
+pub fn foreground_is_fullscreen() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        windows::foreground_is_fullscreen()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
     }
 }
 

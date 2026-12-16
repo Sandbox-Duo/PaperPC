@@ -8,7 +8,10 @@ use std::time::Duration;
 
 use crate::extension_catalog::{CatalogEntry, PLUGINS, WIDGETS};
 use crate::library::{self, LibraryReport};
-use crate::plugin::{NotchtivaPlugin, NotchtivaRuntimeState, NOTCHTIVA_PLUGIN_ID};
+use crate::plugin::{
+    extension_requires_host, NotchtivaPlugin, NotchtivaRuntimeState, NOTCHTIVA_PLUGIN_ID,
+    WINDOWS_NO_BAR_HELPER_ID,
+};
 use crate::repkg::{self, ConversionReport};
 use crate::wallpaper::{WallpaperHost, WallpaperStatus};
 use eframe::egui::{self, Align, Color32, CornerRadius, Layout, RichText, Stroke, Vec2, Visuals};
@@ -260,14 +263,7 @@ impl SettingsApp {
             menu_handler_installed: false,
         };
         app.reload();
-        if app
-            .current_config()
-            .is_some_and(|config| config.plugins.contains(NOTCHTIVA_PLUGIN_ID))
-        {
-            if let Err(error) = app.notchtiva.start() {
-                app.notice = Some(format!("Notchtiva está activo, mas não arrancou: {error}"));
-            }
-        }
+        app.sync_embedded_host();
         app
     }
 
@@ -281,6 +277,25 @@ impl SettingsApp {
             Ok(None) => ConfigState::Missing,
             Err(error) => ConfigState::Invalid(error.to_string()),
         };
+    }
+
+    fn sync_embedded_host(&mut self) {
+        let Some(config) = self.current_config() else {
+            if self.notchtiva.is_running() {
+                let _ = self.notchtiva.stop();
+            }
+            return;
+        };
+        if extension_requires_host(&config) {
+            if let Err(error) = self.notchtiva.start_with_config(&config) {
+                self.notice = Some(format!("Host WebView2 embutido não arrancou: {error}"));
+            }
+        } else if self.notchtiva.is_running() {
+            let _ = self.notchtiva.stop();
+        }
+        if self.notchtiva.is_running() {
+            self.notchtiva.apply_config(&config);
+        }
     }
 
     fn install_menu_handler(&mut self, ctx: &egui::Context) {
@@ -369,6 +384,7 @@ impl SettingsApp {
         match self.store.apply(&config) {
             Ok(()) => {
                 self.reload();
+                self.sync_embedded_host();
                 self.notice = Some(success.to_owned());
             }
             Err(error) => self.notice = Some(format!("Não foi possível guardar: {error}")),
@@ -376,10 +392,28 @@ impl SettingsApp {
     }
 
     fn change_extension(&mut self, kind: ExtensionKind, id: &str, enabled: bool) {
-        let is_notchtiva = kind == ExtensionKind::Plugin && id == NOTCHTIVA_PLUGIN_ID;
-        if is_notchtiva && enabled {
-            if let Err(error) = self.notchtiva.start() {
-                self.notice = Some(format!("Não foi possível iniciar Notchtiva: {error}"));
+        let is_host_extension = (kind == ExtensionKind::Plugin && id == NOTCHTIVA_PLUGIN_ID)
+            || (kind == ExtensionKind::Widget && id == WINDOWS_NO_BAR_HELPER_ID);
+        if is_host_extension && enabled {
+            let Some(mut next) = self.current_config() else {
+                self.notice =
+                    Some("Cria uma configuração ativa antes de ativar extensões.".to_owned());
+                return;
+            };
+            match kind {
+                ExtensionKind::Widget => {
+                    if !next.widgets.contains(id) {
+                        next.widgets.enabled.push(id.to_owned());
+                    }
+                }
+                ExtensionKind::Plugin => {
+                    if !next.plugins.contains(id) {
+                        next.plugins.enabled.push(id.to_owned());
+                    }
+                }
+            }
+            if let Err(error) = self.notchtiva.start_with_config(&next) {
+                self.notice = Some(format!("Não foi possível iniciar o host WebView2: {error}"));
                 return;
             }
         }
@@ -392,35 +426,18 @@ impl SettingsApp {
         match result {
             Ok(_) => {
                 self.reload();
-                if is_notchtiva && !enabled {
-                    self.notice = match self.notchtiva.stop() {
-                        Ok(()) => Some("Notchtiva desactivado e terminado.".to_owned()),
-                        Err(error) => Some(format!(
-                            "Notchtiva foi desactivado, mas não terminou correctamente: {error}"
-                        )),
-                    };
-                } else {
-                    self.notice = Some(format!(
-                        "{} '{id}' {} na configuração.",
-                        kind.label(),
-                        if enabled { "activado" } else { "desactivado" }
-                    ));
-                }
+                self.sync_embedded_host();
+                self.notice = Some(format!(
+                    "{} '{id}' {} na configuração.",
+                    kind.label(),
+                    if enabled { "activado" } else { "desactivado" }
+                ));
             }
             Err(error) => {
-                let message = if is_notchtiva && enabled {
-                    match self.notchtiva.stop() {
-                        Ok(()) => error.to_string(),
-                        Err(stop_error) => {
-                            format!(
-                                "{error}; também não foi possível terminar Notchtiva: {stop_error}"
-                            )
-                        }
-                    }
-                } else {
-                    error.to_string()
-                };
-                self.notice = Some(message);
+                if is_host_extension && enabled {
+                    self.sync_embedded_host();
+                }
+                self.notice = Some(error.to_string());
             }
         }
     }
@@ -1358,7 +1375,11 @@ impl SettingsApp {
                         }
                         _ => {
                             if ui.button("Iniciar Notchtiva").clicked() {
-                                self.notice = match self.notchtiva.start() {
+                                let result = match self.current_config() {
+                                    Some(config) => self.notchtiva.start_with_config(&config),
+                                    None => self.notchtiva.start(),
+                                };
+                                self.notice = match result {
                                     Ok(()) => Some("Notchtiva iniciado.".to_owned()),
                                     Err(error) => {
                                         Some(format!("Não foi possível iniciar Notchtiva: {error}"))

@@ -1,6 +1,6 @@
 # ADR 0023: motor WebView2 partilhado, widget WindowsNoBarHelper e personalização em Lua
 
-- Estado: proposta aceite como direcção; implementação faseada.
+- Estado: aceite e implementado (host Tauri/WebView2 único com Notchtiva + WindowsNoBarHelper;SpeechRecognizer nativo; opções Lua para estes dois itens).
 - Data: 2026-12-16.
 - Relação: continua ADR 0016/0022; aplica as regras de APIs suportadas do `PaperPC.md`.
 
@@ -22,25 +22,28 @@ O catálogo fornecido inclui propriedades que dependem de injecção/hooks em pr
 
 ### Motor WebView2 partilhado
 
-Substituir o modelo de um Tauri/WebView2 por plugin/widget por um host WebView2 único no processo PaperPC, com vistas React registadas por tema/plugin/widget (ex.: Notchtiva e WindowsNoBarHelper) e uma única inicialização do runtime WebView2, com criação/libertação de vistas conforme os itens activos. Enquanto esse host não existir, não se adicionam plugins/widgets falsos ao catálogo; o único plugin real é Notchtiva e o widget WindowsNoBarHelper só entra no catálogo quando a vista React e o runtime estiverem funcionais.
+Implementado no crate `crates/notchtiva-embedded`: uma única aplicação Tauri/WebView2 embutida no processo PaperPC hospeda duas vistas React na mesma inicialização — a janela `main` do Notchtiva e a janela `nobar` do WindowsNoBarHelper. O host é iniciado quando o plugin `notchtiva` ou o widget `windows-no-bar-helper` está ativo; a configuração é enviada ao host via `EmbeddedNotchtiva::apply_settings` e lida pelas vistas via comando `get_embedded_settings`/eventos de settings. Não se cria um segundo runtime Tauri/WebView2 por widget.
 
 ### WindowsNoBarHelper
 
-- Vista React servida pelo host WebView2 partilhado, overlay próprio sem roubar foco excepto ao interagir.
-- Visível/ativado apenas em contexto fullscreen/na borda direita do monitor; painel externo com lançadores configuráveis (por omissão: lixeira, Gestor de Tarefas, Spotify, etc. apenas quando instalados/configurados), abrir última captura e integração com a lixeira por APIs Shell documentadas.
-- Personalização em Lua: tamanho, lado, fonte, aplicações/ícones e conteúdo do painel.
+- Vista React (`frontend/nobar`, bundle em `dist/nobar.{html,js,css}`) na janela `nobar` do host partilhado.
+- A janela fica oculta até o cursor chegar à borda configurada (direita/por omissão; esquerda suportada) e, por omissão, só em fullscreen foreground (`foreground_is_fullscreen`); `require_fullscreen=false` permite testar sem fullscreen. Ao sair do painel/fullscreen fica oculta.
+- Painel com lançadores configuráveis; predefinições: lixeira, Gestor de Tarefas, Spotify e última captura de ecrã. `ShellExecuteW` para iniciar apps; `SHFileOperationW` com `FOF_ALLOWUNDO` para mover ficheiros largados para a lixeira; botão direito na lixeira confirma e usa `SHEmptyRecycleBinW`; última captura procura em Pictures/Screenshots, OneDrive/Pictures/Screenshots e Videos/Captures.
+- Personalização Lua em `widget_options["windows-no-bar-helper"]`: `side` (`left`/`right`), `width` 140–480, `height` 180–1400, `font_family`, `font_size` 9–32, `require_fullscreen`, `edge_trigger_px` 1–40, `apps` (`id=nome=target|...`, com `builtin:trash`/`builtin:last_screenshot`) e `icons` (`id=ícone|...`).
 
 ### Lua
 
-Toda a personalização do PaperPC (tema, imagem, opções de plugins/widgets, Notchtiva e WindowsNoBarHelper) passa a ser declarada num ficheiro Lua validado; o estado activo deixa de ser fonte de personalização. Chaves de propriedades não suportadas ou inseguras são rejeitadas com erro de validação. Os defaults/base Lua serão fornecidos pelo utilizador numa iteracão posterior.
+O schema Lua existente aceita opções reais apenas para `notchtiva` e `windows-no-bar-helper`; os IDs falsos continuam rejeitados. Opções Notchtiva: `scale_percent` 50–200, `alignment`, `offset_x`, `offset_y`, `hidden_tabs`, `tab_order`, `bar_style`, `theme`. As opções são validadas, persistidas no estado activo e aplicadas ao host embutido. A personalização total do PaperPC e as bases default fornecidas pelo utilizador ficam para a próxima iteracão; propriedades do catálogo que exigem injection/hooks em processos alheios continuam rejeitadas por princípio.
 
 ### Notchtiva
 
-- Corrigida a recepção de teclado no overlay embutido: `WS_EX_NOACTIVATE` é removido quando a superfície deixa de ser click-through e readicionado ao sair, permitindo focar a WebView2 e escrever em inputs.
-- A aba áudio-para-texto (mic osculado/segurar ou toggle, transcrição em tempo real) e a personalização Lua de tamanho/conteúdo/posição exigem porta nativa de reconhecimento de voz e alterações ao frontend React; ficam para fatia própria com decisão de dependências/permissões de microfone.
+- Correcção de teclado: `WS_EX_NOACTIVATE` é removido quando a superfície deixa de ser click-through e readicionado ao sair, permitindo focar a WebView2 e escrever em inputs.
+- Nova aba React “Voice to Text” (`AudioTextPanel`) com modo toggle e hold-to-talk, texto parcial/final, copiar/limpar. O backend usa `Windows.Media.SpeechRecognition` (`SpeechRecognizer`, constraint Dictation, sessão contínua com `ResultGenerated`/`HypothesisGenerated`) e emite eventos `notchtiva://transcription`; requer pacote de idioma de voz e microfone do Windows, reportando erro se indisponíveis.
+- O frontend React foi copiado para `crates/notchtiva-embedded/frontend/` e reconstruído para `dist/`; a personalização Lua é aplicada ao config do frontend e às posições x/y da janela no backend.
 
 ## Consequências
 
-- Removidos do catálogo os sete widgets e quatro plugins falsos (`clock`, `calendar`, `weather`, `system-monitor`, `battery-power`, `volume-mixer`, `media-controls`, `theme-engine`, `liquid-glass-effects`, `taskbar-customization`, `hotkeys-gestures`); `widget_options` desses IDs é rejeitado.
-- A UI fica inicialmente sem widgets até WindowsNoBarHelper estar funcional; não se apresenta UI falsa.
-- O host WebView2 partilhado, WindowsNoBarHelper, o novo esquema Lua completo e a transcrição de voz do Notchtiva são as próximas fatias verificáveis, cada uma com testes próprios.
+- Removidos do catálogo os sete widgets e quatro plugins falsos anteriormente existentes; agora existem apenas o widget `windows-no-bar-helper` e o plugin `notchtiva`, ambos com runtime real no host partilhado. `widget_options` dos IDs antigos continua rejeitado.
+- O WebView2 mantém processos de browser filhos, mas há um único host Tauri/WebView2 no processo PaperPC para Notchtiva e WindowsNoBarHelper.
+- A transcrição depende do reconhecimento de voz do Windows e pode não estar disponível em todos os idiomas/instalações; não há modelo local alternativo nem cache de transcrições.
+- As propriedades de taskbar/Start Menu/Notification Center/File Explorer do catálogo anexo continuam fora do suporte por exigirem hooks/injecção em processos alheios.

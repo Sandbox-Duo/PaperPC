@@ -75,13 +75,37 @@ return {
 }
 ```
 
-`widgets` e `plugins` são listas opcionais de IDs: quando omitidas, ficam vazias. `widget_options` é uma tabela opcional de opções explícitas; omiti-la ou usar `{}` não gera configurações predefinidas. Os widgets/plugins de demonstração sem runtime foram removidos do catálogo e as suas `widget_options` (`clock`, `calendar`, `weather`, `system-monitor`, `battery-power`, `volume-mixer`, `media-controls`) são rejeitadas. O único plugin real actual é `notchtiva`. O novo esquema Lua de personalização total (ADR 0023) será definido numa fatia própria.
+`widgets` e `plugins` são listas opcionais de IDs: quando omitidas, ficam vazias. `widget_options` é uma tabela opcional de opções explícitas; omiti-la ou usar `{}` não gera configurações predefinidas. Os widgets/plugins falsos antigos (`clock`, `calendar`, `weather`, `system-monitor`, `battery-power`, `volume-mixer`, `media-controls`, `theme-engine`, `liquid-glass-effects`, `taskbar-customization`, `hotkeys-gestures`) são rejeitados. Os únicos itens reais são o plugin `notchtiva` e o widget `windows-no-bar-helper`, ambos servidos pelo host WebView2 embutido partilhado.
 
 ```lua
 return {
     schema_version = 1,
     theme = { mode = "system" },
     plugins = { "notchtiva" },
+    widgets = { "windows-no-bar-helper" },
+    widget_options = {
+        notchtiva = {
+            scale_percent = 100,
+            alignment = "center",
+            offset_x = 0,
+            offset_y = 20,
+            hidden_tabs = "web,calls",
+            tab_order = "music,transcribe",
+            bar_style = "wave",
+            theme = "obsidian",
+        },
+        ["windows-no-bar-helper"] = {
+            side = "right",
+            width = 300,
+            height = 500,
+            font_family = "Segoe UI",
+            font_size = 14,
+            require_fullscreen = true,
+            edge_trigger_px = 8,
+            apps = "trash=Lixeira=builtin:trash|taskmgr=Gestor de Tarefas=taskmgr.exe|shot=Última captura=builtin:last_screenshot",
+            icons = "trash=T|taskmgr=G|shot=S",
+        },
+    },
 }
 ```
 
@@ -101,13 +125,12 @@ Ficheiro de texto com chaves:
 schema_version=1
 theme.mode=dark
 image.fit=cover
-widget=clock
-widget=weather
-widget-option.clock.time_format=24h
-widget-option.clock.show_seconds=false
-plugin=theme-engine
+widget=windows-no-bar-helper
+widget-option.windows-no-bar-helper.side=right
+widget-option.notchtiva.scale_percent=110
+plugin=notchtiva
 ```
 
 `image.fit`, `widget`, `widget-option.*` e `plugin` são opcionais ao ler estados antigos (assumem `cover` e listas vazias). O formato é interno e sem promessa de compatibilidade entre versões.
 
-O manifesto declarativo `clock` continua apenas no core como modelo de testes; já não é apresentado no catálogo da UI nem aceita `widget_options`. Notchtiva é o único plugin real e corre embutido no processo PaperPC (ADR 0022). WindowsNoBarHelper e o host WebView2 partilhado estão definidos no ADR 0023 e serão adicionados quando tiverem runtime real.
+O manifesto declarativo `clock` continua apenas no core como modelo de testes; já não é apresentado no catálogo da UI nem aceita `widget_options`. Notchtiva e WindowsNoBarHelper correm no mesmo host Tauri/WebView2 embutido (ADRs 0022/0023); propriedades do catálogo externo que exijam injection/hooks em processos alheios (taskbar, Start Menu, Notification Center, File Explorer) não são aceites.

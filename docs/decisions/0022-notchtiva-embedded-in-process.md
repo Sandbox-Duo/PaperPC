@@ -2,7 +2,7 @@
 
 - Estado: aceite por pedido explícito do responsável do projecto; substitui o ADR 0020.
 - Data: 2026-12-16.
-- Relação: revê o ADR 0020 (processo gerido) e mantém o plugin desactivado por omissão.
+- Relação: revê o ADR 0020 (processo gerido) e mantém o plugin desactivado por omissão; o ADR 0023 alarga o mesmo host Tauri/WebView2 a WindowsNoBarHelper e às opções Lua/áudio-para-texto.
 
 ## Contexto
 

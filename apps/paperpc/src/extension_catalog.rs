@@ -9,7 +9,19 @@ pub struct CatalogEntry {
 
 /// Catálogo de widgets com runtime real. Os widgets de demonstração
 /// anteriormente listados foram removidos porque não tinham implementação.
-pub const WIDGETS: &[CatalogEntry] = &[];
+pub const WIDGETS: &[CatalogEntry] = &[CatalogEntry {
+    id: "windows-no-bar-helper",
+    name: "WindowsNoBarHelper",
+    summary: "Painel lateral React para lançar aplicações, arrastar ficheiros para a lixeira, esvaziar a lixeira e abrir a última captura de ecrã.",
+    requirements: "Vista React no host WebView2 embutido; aparece em fullscreen/borda do ecrã, usa Shell APIs documentadas e permissões normais do utilizador.",
+    defaults: &[
+        ("side", "right"),
+        ("width", "260"),
+        ("height", "560"),
+        ("font_family", "Segoe UI"),
+        ("font_size", "13"),
+    ],
+}];
 
 /// Catálogo de plugins com runtime real.
 pub const PLUGINS: &[CatalogEntry] = &[CatalogEntry {
@@ -42,7 +54,10 @@ mod tests {
 
     #[test]
     fn only_real_extensions_remain_in_catalog() {
-        assert!(WIDGETS.is_empty());
+        assert_eq!(
+            WIDGETS.iter().map(|entry| entry.id).collect::<Vec<_>>(),
+            vec!["windows-no-bar-helper"]
+        );
         assert_eq!(
             PLUGINS.iter().map(|entry| entry.id).collect::<Vec<_>>(),
             vec!["notchtiva"]

@@ -526,14 +526,53 @@ fn parse_widget_option_value(path: &str, value: Value) -> Result<WidgetOptionVal
     }
 }
 
+#[derive(Clone, Copy)]
+enum WidgetOptionKind {
+    Text,
+    Boolean,
+    Integer,
+}
+
+fn option_kind(widget: &str, key: &str) -> Option<WidgetOptionKind> {
+    use WidgetOptionKind::{Boolean, Integer, Text};
+    match (widget, key) {
+        ("windows-no-bar-helper", "side" | "font_family" | "apps" | "icons")
+        | ("notchtiva", "alignment" | "hidden_tabs" | "tab_order" | "bar_style" | "theme") => {
+            Some(Text)
+        }
+        ("windows-no-bar-helper", "require_fullscreen") => Some(Boolean),
+        ("windows-no-bar-helper", "width" | "height" | "font_size" | "edge_trigger_px")
+        | ("notchtiva", "scale_percent" | "offset_x" | "offset_y") => Some(Integer),
+        _ => None,
+    }
+}
+
 pub(crate) fn parse_widget_option_text(
     widget: &str,
     key: &str,
-    _value: &str,
+    value: &str,
 ) -> Result<WidgetOptionValue, ConfigError> {
-    Err(ConfigError::new(format!(
-        "widget_options.{widget}.{key} não é uma opção reconhecida"
-    )))
+    let path = format!("widget_options.{widget}.{key}");
+    let option = match option_kind(widget, key) {
+        Some(WidgetOptionKind::Text) => WidgetOptionValue::Text(value.to_owned()),
+        Some(WidgetOptionKind::Boolean) => WidgetOptionValue::Boolean(
+            value
+                .parse()
+                .map_err(|_| ConfigError::new(format!("{path} deve ser true ou false")))?,
+        ),
+        Some(WidgetOptionKind::Integer) => WidgetOptionValue::Integer(
+            value
+                .parse()
+                .map_err(|_| ConfigError::new(format!("{path} deve ser um inteiro")))?,
+        ),
+        None => {
+            return Err(ConfigError::new(format!(
+                "{path} não é uma opção reconhecida"
+            )))
+        }
+    };
+    validate_widget_option(widget, key, &option)?;
+    Ok(option)
 }
 
 pub(crate) fn validate_widget_options(options: &WidgetOptions) -> Result<(), ConfigError> {
@@ -555,18 +594,179 @@ pub(crate) fn validate_widget_options(options: &WidgetOptions) -> Result<(), Con
     Ok(())
 }
 
-fn is_supported_widget(_widget: &str) -> bool {
-    false
+fn is_supported_widget(widget: &str) -> bool {
+    matches!(widget, "windows-no-bar-helper" | "notchtiva")
+}
+
+const NOTCHTIVA_TABS: &[&str] = &[
+    "music",
+    "web",
+    "notifications",
+    "widgets",
+    "shelf",
+    "clipboard",
+    "controls",
+    "launcher",
+    "calls",
+    "agents",
+    "transcribe",
+];
+
+fn valid_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'))
+}
+
+fn validate_tab_list(path: &str, value: &str) -> Result<(), ConfigError> {
+    let mut seen = std::collections::BTreeSet::new();
+    for part in value.split(',') {
+        let item = part.trim();
+        if !NOTCHTIVA_TABS.contains(&item) {
+            return Err(ConfigError::new(format!(
+                "{path} contém um separador inválido ou desconhecido: '{item}'"
+            )));
+        }
+        if !seen.insert(item) {
+            return Err(ConfigError::new(format!(
+                "{path} contém o separador duplicado: '{item}'"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_no_bar_apps(path: &str, value: &str) -> Result<(), ConfigError> {
+    let mut seen = std::collections::BTreeSet::new();
+    for entry in value.split('|') {
+        let mut parts = entry.splitn(3, '=');
+        let id = parts.next().unwrap_or_default().trim();
+        let name = parts.next().unwrap_or_default().trim();
+        let target = parts.next().unwrap_or_default().trim();
+        if !valid_identifier(id) {
+            return Err(ConfigError::new(format!(
+                "{path} contém uma aplicação com id inválido: '{id}'"
+            )));
+        }
+        if !seen.insert(id.to_owned()) {
+            return Err(ConfigError::new(format!(
+                "{path} contém a aplicação duplicada: '{id}'"
+            )));
+        }
+        if name.is_empty() || name.chars().count() > 80 {
+            return Err(ConfigError::new(format!(
+                "{path} contém uma aplicação sem nome ou com nome demasiado longo"
+            )));
+        }
+        let builtin = matches!(target, "builtin:trash" | "builtin:last_screenshot");
+        if !builtin && (target.is_empty() || target.len() > 1024 || target.starts_with("builtin:"))
+        {
+            return Err(ConfigError::new(format!(
+                "{path} contém um destino inválido para '{id}'; usa builtin:trash, builtin:last_screenshot ou um executável/caminho"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_no_bar_icons(path: &str, value: &str) -> Result<(), ConfigError> {
+    let mut seen = std::collections::BTreeSet::new();
+    for entry in value.split('|') {
+        let (id, icon) = entry.split_once('=').ok_or_else(|| {
+            ConfigError::new(format!(
+                "{path} deve usar o formato id=ícone separado por |"
+            ))
+        })?;
+        let id = id.trim();
+        let icon = icon.trim();
+        if !valid_identifier(id) || icon.is_empty() || icon.chars().count() > 32 {
+            return Err(ConfigError::new(format!(
+                "{path} contém um ícone inválido para '{id}'"
+            )));
+        }
+        if !seen.insert(id.to_owned()) {
+            return Err(ConfigError::new(format!(
+                "{path} contém o ícone duplicado: '{id}'"
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn validate_widget_option(
     widget: &str,
     key: &str,
-    _value: &WidgetOptionValue,
+    value: &WidgetOptionValue,
 ) -> Result<(), ConfigError> {
-    Err(ConfigError::new(format!(
-        "widget_options.{widget}.{key} não é uma opção reconhecida"
-    )))
+    use WidgetOptionValue::{Boolean, Integer, Text};
+
+    let path = format!("widget_options.{widget}.{key}");
+    if let Text(value) = value {
+        if value.is_empty()
+            || value.len() > 2048
+            || value.trim() != value
+            || value.chars().any(char::is_control)
+        {
+            return Err(ConfigError::new(format!(
+                "{path} deve ser texto sem espaços exteriores, controlos ou exceder 2048 bytes"
+            )));
+        }
+    }
+    let valid = match (widget, key, value) {
+        ("windows-no-bar-helper", "side", Text(value)) => {
+            matches!(value.as_str(), "left" | "right")
+        }
+        ("windows-no-bar-helper", "width", Integer(value)) => (140..=480).contains(value),
+        ("windows-no-bar-helper", "height", Integer(value)) => (180..=1400).contains(value),
+        ("windows-no-bar-helper", "font_family", Text(_)) => true,
+        ("windows-no-bar-helper", "font_size", Integer(value)) => (9..=32).contains(value),
+        ("windows-no-bar-helper", "require_fullscreen", Boolean(_)) => true,
+        ("windows-no-bar-helper", "edge_trigger_px", Integer(value)) => (1..=40).contains(value),
+        ("windows-no-bar-helper", "apps", Text(value)) => {
+            validate_no_bar_apps(&path, value)?;
+            true
+        }
+        ("windows-no-bar-helper", "icons", Text(value)) => {
+            validate_no_bar_icons(&path, value)?;
+            true
+        }
+        ("notchtiva", "scale_percent", Integer(value)) => (50..=200).contains(value),
+        ("notchtiva", "alignment", Text(value)) => {
+            matches!(value.as_str(), "left" | "center" | "right")
+        }
+        ("notchtiva", "offset_x", Integer(value)) => (-2000..=2000).contains(value),
+        ("notchtiva", "offset_y", Integer(value)) => (0..=4000).contains(value),
+        ("notchtiva", "hidden_tabs", Text(value)) => {
+            validate_tab_list(&path, value)?;
+            true
+        }
+        ("notchtiva", "tab_order", Text(value)) => {
+            validate_tab_list(&path, value)?;
+            true
+        }
+        ("notchtiva", "bar_style", Text(value)) => matches!(
+            value.as_str(),
+            "wave" | "pixels" | "comet" | "shape" | "simple" | "hearts"
+        ),
+        ("notchtiva", "theme", Text(value)) => matches!(
+            value.as_str(),
+            "obsidian" | "graphite" | "liquid-glass" | "rose" | "lavender" | "peach" | "sakura"
+        ),
+        _ => {
+            return Err(ConfigError::new(format!(
+                "{path} não é uma opção reconhecida"
+            )))
+        }
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err(ConfigError::new(format!(
+            "{path} tem um valor inválido ou ainda não suportado"
+        )))
+    }
 }
 
 /// Valida uma lista de identificadores: tabela de sequência de textos, sem duplicados.
@@ -761,6 +961,69 @@ mod tests {
         let minimal = validate_lua(MINIMAL_CONFIG).unwrap();
         assert!(minimal.widgets.enabled.is_empty());
         assert!(minimal.plugins.enabled.is_empty());
+    }
+
+    #[test]
+    fn accepts_real_windows_no_bar_helper_and_notchtiva_options() {
+        let config = validate_lua(
+            r#"return {
+                schema_version = 1,
+                theme = { mode = "dark" },
+                widgets = { "windows-no-bar-helper" },
+                plugins = { "notchtiva" },
+                widget_options = {
+                    ["windows-no-bar-helper"] = {
+                        side = "right",
+                        width = 300,
+                        height = 500,
+                        font_family = "Segoe UI",
+                        font_size = 14,
+                        require_fullscreen = true,
+                        edge_trigger_px = 8,
+                        apps = "trash=Lixeira=builtin:trash|taskmgr=Gestor=taskmgr.exe",
+                    },
+                    notchtiva = {
+                        scale_percent = 120,
+                        alignment = "center",
+                        offset_x = 10,
+                        offset_y = 20,
+                        hidden_tabs = "web,calls",
+                        tab_order = "music,transcribe",
+                        bar_style = "wave",
+                        theme = "obsidian",
+                    },
+                },
+            }"#,
+        )
+        .unwrap();
+        assert!(config.widgets.contains("windows-no-bar-helper"));
+        assert!(config.plugins.contains("notchtiva"));
+        assert_eq!(
+            config.widget_options["notchtiva"]["scale_percent"],
+            WidgetOptionValue::Integer(120)
+        );
+        assert_eq!(
+            config.widget_options["windows-no-bar-helper"]["side"],
+            WidgetOptionValue::Text("right".to_owned())
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_options_for_real_extensions() {
+        for source in [
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { ["windows-no-bar-helper"] = { side = "top" } } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { ["windows-no-bar-helper"] = { width = 20 } } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { notchtiva = { scale_percent = 500 } } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { notchtiva = { alignment = "diagonal" } } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { notchtiva = { bar_style = "unknown" } } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { notchtiva = { hidden_tabs = "web,unknown" } } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { notchtiva = { tab_order = "web,web" } } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { ["windows-no-bar-helper"] = { apps = "trash sem igual" } } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { ["windows-no-bar-helper"] = { apps = "trash=Lixeira=builtin:unknown" } } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { ["windows-no-bar-helper"] = { icons = "trash" } } }"#,
+        ] {
+            assert!(validate_lua(source).is_err(), "devia rejeitar: {source}");
+        }
     }
 
     #[test]

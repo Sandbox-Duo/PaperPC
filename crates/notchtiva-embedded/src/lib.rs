@@ -1,12 +1,16 @@
 mod agents;
 mod clipboard;
 mod platform;
+pub mod settings;
 mod shelf_lan;
+mod speech;
 mod stats;
 mod types;
 
 use clipboard::ClipboardStore;
+use settings::{EmbeddedSettings, NoBarSettings};
 use shelf_lan::ShelfLanManager;
+use speech::SpeechState;
 use stats::StatsMonitor;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,12 +19,30 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow, WindowEvent};
+use tauri::{
+    AppHandle, DragDropEvent, Emitter, LogicalSize, Manager, PhysicalPosition, State,
+    WebviewWindow, WindowEvent,
+};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use types::{
     AgentStatus, AudioState, BackdropFrame, ClipboardEntry, ControlsState, CursorSnapshot,
     GazeSnapshot, IslandHitbox, LanShareState, MediaInfo, ScreenBounds, ShelfFile, SystemStats,
 };
+
+#[derive(Clone)]
+struct SharedSettings(Arc<Mutex<EmbeddedSettings>>);
+
+impl SharedSettings {
+    fn get(&self) -> EmbeddedSettings {
+        self.0.lock().map(|guard| guard.clone()).unwrap_or_default()
+    }
+
+    fn set(&self, settings: EmbeddedSettings) {
+        if let Ok(mut guard) = self.0.lock() {
+            *guard = settings;
+        }
+    }
+}
 
 #[derive(Clone)]
 struct TelemetryCache {
@@ -380,7 +402,8 @@ fn align_overlay_window(app: AppHandle, alignment: String) -> Result<(), String>
     let win = app
         .get_webview_window("main")
         .ok_or_else(|| "Main window unavailable".to_string())?;
-    position_on_primary_monitor(&win, &alignment, 0, 56.0);
+    let lua = app.state::<SharedSettings>().get().notchtiva;
+    position_on_primary_monitor(&win, &alignment, 0, 56.0, lua.offset_x, lua.offset_y);
     Ok(())
 }
 
@@ -394,8 +417,17 @@ fn set_overlay_placement(
     let win = app
         .get_webview_window("main")
         .ok_or_else(|| "Main window unavailable".to_string())?;
-    let applied =
-        position_on_primary_monitor(&win, &alignment, vertical_offset_px, active_bottom_px);
+    let lua = app.state::<SharedSettings>().get().notchtiva;
+    // The React config already carries the Lua offset_y as verticalOffsetPx.
+    // Add only Lua offset_x here so Y is never applied twice.
+    let applied = position_on_primary_monitor(
+        &win,
+        &alignment,
+        vertical_offset_px,
+        active_bottom_px,
+        lua.offset_x,
+        0,
+    );
     Ok(applied)
 }
 
@@ -609,6 +641,8 @@ fn position_on_primary_monitor(
     alignment: &str,
     vertical_offset_px: i32,
     active_bottom_px: f64,
+    lua_offset_x: i32,
+    lua_offset_y: i32,
 ) -> i32 {
     let Ok(Some(mon)) = win.primary_monitor() else {
         return 0;
@@ -621,17 +655,22 @@ fn position_on_primary_monitor(
         .unwrap_or(tauri::PhysicalSize::new(560, 420));
     let margin = (16.0 * scale).round() as i32;
 
-    let x = match alignment {
+    let base_x = match alignment {
         "left" => mon_pos.x + margin,
         "right" => mon_pos.x + (mon_size.width as i32) - (win_size.width as i32) - margin,
         _ => mon_pos.x + ((mon_size.width as i32) - (win_size.width as i32)) / 2,
     };
+    let lua_x = ((lua_offset_x as f64) * scale).round() as i32;
+    let min_x = mon_pos.x;
+    let max_x = (mon_pos.x + mon_size.width as i32 - win_size.width as i32).max(min_x);
+    let x = (base_x + lua_x).clamp(min_x, max_x);
 
     // Hard-clamp both top (>= monitor top) and bottom (never leaves monitor edge).
     let reserve_phys = ((active_bottom_px.max(56.0) + 6.0) * scale).round() as i32;
     let min_y = mon_pos.y;
     let max_y = (mon_pos.y + (mon_size.height as i32) - reserve_phys).max(min_y);
-    let desired_y = mon_pos.y + ((vertical_offset_px.max(0) as f64) * scale).round() as i32;
+    let desired_y =
+        mon_pos.y + (((vertical_offset_px + lua_offset_y).max(0) as f64) * scale).round() as i32;
     let clamped_y = desired_y.clamp(min_y, max_y);
 
     let _ = win.set_position(PhysicalPosition::new(x, clamped_y));
@@ -837,14 +876,184 @@ fn start_background_loops(
     });
 }
 
+#[tauri::command]
+fn get_embedded_settings(settings: State<'_, SharedSettings>) -> EmbeddedSettings {
+    settings.get()
+}
+
+#[tauri::command]
+async fn nobar_launch(target: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || platform::launch_target(&target))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn nobar_trash_paths(paths: Vec<String>) -> Result<(), String> {
+    platform::trash_paths(&paths)
+}
+
+#[tauri::command]
+fn nobar_empty_trash() -> Result<(), String> {
+    platform::empty_recycle_bin()
+}
+
+#[tauri::command]
+fn nobar_open_last_screenshot() -> Result<String, String> {
+    platform::open_last_screenshot()
+}
+
+#[tauri::command]
+fn start_transcription(app: AppHandle, state: State<'_, SpeechState>) -> Result<(), String> {
+    speech::start(app, state.inner())
+}
+
+#[tauri::command]
+fn stop_transcription(state: State<'_, SpeechState>) {
+    speech::stop(state.inner());
+}
+
+fn apply_nobar_layout(app: &AppHandle, settings: &NoBarSettings) {
+    let Some(window) = app.get_webview_window("nobar") else {
+        return;
+    };
+    let width = settings.width.clamp(140, 480) as f64;
+    let height = settings.height.clamp(180, 1400) as f64;
+    let _ = window.set_size(LogicalSize::new(width, height));
+    let Ok(Some(monitor)) = window.primary_monitor() else {
+        return;
+    };
+    let scale = monitor.scale_factor().max(0.5);
+    let mon_pos = monitor.position();
+    let mon_size = monitor.size();
+    let phys_w = (width * scale).round() as i32;
+    let phys_h = (height * scale).round() as i32;
+    let x = if settings.side.eq_ignore_ascii_case("left") {
+        mon_pos.x
+    } else {
+        mon_pos.x + monitor.size().width as i32 - phys_w
+    };
+    let y = mon_pos.y + ((mon_size.height as i32 - phys_h) / 2).max(0);
+    let _ = window.set_position(PhysicalPosition::new(x, y));
+}
+
+fn apply_embedded_settings(app: &AppHandle, settings: &EmbeddedSettings) {
+    if let Some(window) = app.get_webview_window("main") {
+        if settings.notchtiva.enabled {
+            let _ = window.show();
+        } else {
+            let _ = window.hide();
+            platform::force_hide_window(&window);
+        }
+    }
+    apply_nobar_layout(app, &settings.nobar);
+    let _ = app.emit("notchtiva://settings", settings);
+    let _ = app.emit("nobar://settings", &settings.nobar);
+}
+
+fn spawn_nobar_monitor(app: AppHandle, settings: SharedSettings, stop: Arc<AtomicBool>) {
+    thread::spawn(move || {
+        let mut visible = false;
+        let mut hide_since: Option<Instant> = None;
+        loop {
+            if stop.load(Ordering::Acquire) {
+                if let Some(window) = app.get_webview_window("nobar") {
+                    let _ = window.hide();
+                }
+                break;
+            }
+            let current = settings.get().nobar;
+            let Some(window) = app.get_webview_window("nobar") else {
+                thread::sleep(Duration::from_millis(100));
+                continue;
+            };
+            if !current.enabled {
+                if visible {
+                    let _ = window.hide();
+                    visible = false;
+                    hide_since = None;
+                }
+                thread::sleep(Duration::from_millis(100));
+                continue;
+            }
+            let fullscreen_ok = !current.require_fullscreen || platform::foreground_is_fullscreen();
+            let cursor = platform::get_cursor_screen_pos();
+            let edge = current.edge_trigger_px.clamp(1, 40) as f64;
+            let near_edge = if !fullscreen_ok {
+                false
+            } else if let Some((cx, cy)) = cursor {
+                match window.primary_monitor() {
+                    Ok(Some(monitor)) => {
+                        let pos = monitor.position();
+                        let size = monitor.size();
+                        let left = pos.x as f64;
+                        let right = pos.x as f64 + size.width as f64;
+                        let top = pos.y as f64;
+                        let bottom = pos.y as f64 + size.height as f64;
+                        let y_inside = cy >= top && cy <= bottom;
+                        if current.side.eq_ignore_ascii_case("left") {
+                            y_inside && cx <= left + edge
+                        } else {
+                            y_inside && cx >= right - edge
+                        }
+                    }
+                    _ => false,
+                }
+            } else {
+                false
+            };
+            let inside_window = if visible {
+                match (cursor, window.outer_position(), window.outer_size()) {
+                    (Some((cx, cy)), Ok(pos), Ok(size)) => {
+                        cx >= pos.x as f64
+                            && cx <= pos.x as f64 + size.width as f64
+                            && cy >= pos.y as f64
+                            && cy <= pos.y as f64 + size.height as f64
+                    }
+                    _ => false,
+                }
+            } else {
+                false
+            };
+            if near_edge {
+                hide_since = None;
+                if !visible || !window.is_visible().unwrap_or(false) {
+                    apply_nobar_layout(&app, &current);
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                    visible = true;
+                }
+            } else if visible {
+                if inside_window {
+                    hide_since = None;
+                } else if hide_since.is_none() {
+                    hide_since = Some(Instant::now());
+                } else if hide_since
+                    .is_some_and(|since| since.elapsed() >= Duration::from_millis(450))
+                {
+                    let _ = window.hide();
+                    visible = false;
+                    hide_since = None;
+                }
+            }
+            thread::sleep(Duration::from_millis(70));
+        }
+    });
+}
+
 fn build_embedded_app(
     stop: Arc<AtomicBool>,
     ready_tx: mpsc::SyncSender<Result<tauri::AppHandle, String>>,
+    settings_state: SharedSettings,
 ) -> tauri::Result<tauri::App> {
+    let setup_settings = settings_state.clone();
     tauri::Builder::default()
         .any_thread()
+        .manage(settings_state)
+        .manage(SpeechState::default())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(move |app| {
+            let initial_settings = setup_settings.get();
             let app_dir = app
                 .path()
                 .app_data_dir()
@@ -893,15 +1102,34 @@ fn build_embedded_app(
             });
 
             if let Some(win) = app.get_webview_window("main") {
-                position_on_primary_monitor(&win, "center", 0, 56.0);
+                position_on_primary_monitor(
+                    &win,
+                    &initial_settings.notchtiva.alignment,
+                    0,
+                    56.0,
+                    initial_settings.notchtiva.offset_x,
+                    initial_settings.notchtiva.offset_y,
+                );
                 platform::prepare_overlay_exstyle(&win);
-                let _ = win.show();
                 platform::configure_overlay_window(&win);
                 platform::set_overlay_click_through(&win, false);
+                if initial_settings.notchtiva.enabled {
+                    let _ = win.show();
+                } else {
+                    let _ = win.hide();
+                    platform::force_hide_window(&win);
+                }
                 if let Ok(mut g) = ignoring_cursor.lock() {
                     *g = false;
                 }
             }
+            if let Some(nobar) = app.get_webview_window("nobar") {
+                platform::configure_nobar_window(&nobar);
+                apply_nobar_layout(&app.handle().clone(), &initial_settings.nobar);
+                let _ = nobar.hide();
+            }
+            spawn_nobar_monitor(app.handle().clone(), setup_settings.clone(), stop.clone());
+            apply_embedded_settings(&app.handle().clone(), &initial_settings);
 
             let show_item =
                 MenuItem::with_id(app, "toggle", "Toggle Notchtiva", true, None::<&str>)?;
@@ -1054,8 +1282,41 @@ fn build_embedded_app(
             capture_backdrop_behind_bin,
             load_user_config,
             save_user_config,
+            get_embedded_settings,
+            nobar_launch,
+            nobar_trash_paths,
+            nobar_empty_trash,
+            nobar_open_last_screenshot,
+            start_transcription,
+            stop_transcription,
         ])
         .on_window_event(|window, event| {
+            if window.label() == "nobar" {
+                match event {
+                    WindowEvent::DragDrop(DragDropEvent::Enter { .. })
+                    | WindowEvent::DragDrop(DragDropEvent::Over { .. }) => {
+                        let _ = window.app_handle().emit("nobar://files-over", ());
+                    }
+                    WindowEvent::DragDrop(DragDropEvent::Leave) => {
+                        let _ = window.app_handle().emit("nobar://files-leave", ());
+                    }
+                    WindowEvent::DragDrop(DragDropEvent::Drop { paths, position }) => {
+                        let files: Vec<String> = paths
+                            .iter()
+                            .map(|path| path.to_string_lossy().into_owned())
+                            .collect();
+                        let _ = window.app_handle().emit(
+                            "nobar://files-dropped",
+                            serde_json::json!({
+                                "paths": files,
+                                "x": position.x,
+                                "y": position.y,
+                            }),
+                        );
+                    }
+                    _ => {}
+                }
+            }
             if window.label() == "settings" {
                 match event {
                     WindowEvent::Focused(false) => {
@@ -1086,11 +1347,17 @@ pub struct EmbeddedNotchtiva {
     join: Option<thread::JoinHandle<()>>,
     stop: Arc<AtomicBool>,
     single_instance: usize,
+    settings: SharedSettings,
 }
 
 impl EmbeddedNotchtiva {
     pub fn is_running(&self) -> bool {
         self.join.as_ref().is_some_and(|join| !join.is_finished())
+    }
+
+    pub fn apply_settings(&self, settings: EmbeddedSettings) {
+        self.settings.set(settings.clone());
+        apply_embedded_settings(&self.handle, &settings);
     }
 
     pub fn stop(&mut self) {
@@ -1130,7 +1397,7 @@ mod embedded_config_tests {
     }
 }
 
-pub fn start_embedded() -> Result<EmbeddedNotchtiva, String> {
+pub fn start_embedded(settings: EmbeddedSettings) -> Result<EmbeddedNotchtiva, String> {
     let Some(single_instance) = platform::acquire_single_instance_or_wake() else {
         return Err(
             "já existe uma instância Notchtiva em execução (standalone ou outro PaperPC)"
@@ -1139,21 +1406,25 @@ pub fn start_embedded() -> Result<EmbeddedNotchtiva, String> {
     };
     let stop = Arc::new(AtomicBool::new(false));
     let stop_thread = Arc::clone(&stop);
+    let settings_state = SharedSettings(Arc::new(Mutex::new(settings)));
+    let settings_for_thread = settings_state.clone();
     let (ready_tx, ready_rx) = mpsc::sync_channel(1);
     let join = thread::Builder::new()
         .name("notchtiva-embedded".to_owned())
-        .spawn(move || match build_embedded_app(stop_thread, ready_tx) {
-            Ok(app) => {
-                let _ = app.run_return(|_app_handle, _event| {});
-                // Cleanup happens in run_return's Exit event path; background loops
-                // observe the stop flag and leave the event loop cleanup to Tauri.
-            }
-            Err(error) => {
-                // ready_tx is still alive only if build failed before setup.
-                // The receiver reports a generic error if setup never sent a ready handle.
-                let _ = error;
-            }
-        })
+        .spawn(
+            move || match build_embedded_app(stop_thread, ready_tx, settings_for_thread) {
+                Ok(app) => {
+                    let _ = app.run_return(|_app_handle, _event| {});
+                    // Cleanup happens in run_return's Exit event path; background loops
+                    // observe the stop flag and leave the event loop cleanup to Tauri.
+                }
+                Err(error) => {
+                    // ready_tx is still alive only if build failed before setup.
+                    // The receiver reports a generic error if setup never sent a ready handle.
+                    let _ = error;
+                }
+            },
+        )
         .map_err(|error| {
             platform::release_single_instance_handle(single_instance);
             format!("não foi possível iniciar o fio do Notchtiva embutido: {error}")
@@ -1165,6 +1436,7 @@ pub fn start_embedded() -> Result<EmbeddedNotchtiva, String> {
             join: Some(join),
             stop,
             single_instance,
+            settings: settings_state,
         }),
         Ok(Err(error)) => {
             platform::release_single_instance_handle(single_instance);

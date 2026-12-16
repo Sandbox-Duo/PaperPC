@@ -18,7 +18,7 @@ docs/
   decisions/                decisões que alterem contratos ou dependências
 ```
 
-Os componentes marcados como futuro são destinos possíveis, não trabalho aprovado. A implementação atual contém `apps/paperpc`, `crates/paperpc-core`, `crates/paperpc-config` (validação), `crates/paperpc-renderer` (ciclo observável), `crates/paperpc-renderer-gpu` (backend `wgpu` e WGSL) e `crates/paperpc-platform-windows` (isolamento de processos e janela GDI).
+Os componentes marcados como futuro são destinos possíveis, não trabalho aprovado. A implementação atual contém `apps/paperpc`, `crates/paperpc-core`, `crates/paperpc-config` (validação), `crates/paperpc-renderer` (ciclo observável), `crates/paperpc-renderer-gpu` (backend `wgpu` e WGSL), `crates/paperpc-platform-windows` (isolamento de processos e janela GDI) e `crates/notchtiva-embedded` (host Tauri/WebView2 embutido partilhado por Notchtiva e WindowsNoBarHelper).
 
 ## Direção das dependências
 
@@ -35,8 +35,8 @@ apps/paperpc -> paperpc-config -> mlua (Lua 5.4 vendored)
 ```
 
 - O core não importa APIs Windows, UI, renderizadores, rede ou runtimes de plugins.
-- O host de Notchtiva está no `apps/paperpc`; inicia o executável Tauri configurado num processo separado, gerido por `paperpc-platform-windows`. Não avalia JavaScript no processo Rust.
-- O frontend React/JavaScript do Notchtiva continua a correr no WebView2 da própria aplicação Tauri; o PaperPC não incorpora nem adiciona um runtime JavaScript.
+- O host Tauri/WebView2 está em `crates/notchtiva-embedded` e é embutido no processo PaperPC numa thread própria (`any_thread` + `run_return`); uma única inicialização hospeda as janelas `main` (Notchtiva) e `nobar` (WindowsNoBarHelper) (ADRs 0022/0023). Não há `notchtiva.exe` separado nem um segundo runtime WebView2 por widget.
+- O frontend React/JavaScript do Notchtiva e do WindowsNoBarHelper corre no WebView2 desse host Tauri; o PaperPC não incorpora nem adiciona outro runtime JavaScript.
 - A UI desktop usa `eframe`/`egui` com backend `glow`; `tray-icon` mantém a aplicação na bandeja quando a janela é fechada. Não inicia automaticamente com o Windows.
 - O estilo é liquid-inspired (camadas, cantos arredondados e paleta escura); LiquidRust, `wgpu`, transparência e blur nativos ainda não estão integrados.
 - Adaptadores convertem eventos do sistema em tipos do core; não expõem handles nativos para toda a aplicação.
@@ -59,7 +59,7 @@ A validação Lua usa bibliotecas mínimas, APIs removidas e limites de instruç
 - Usar APIs suportadas/documentadas do Windows e permissões mínimas.
 - Funcionalidade privilegiada tem de ser opt-in, explicada e separada da operação normal.
 - Nunca carregar plugins nativos não confiáveis dentro do processo principal.
-- Notchtiva é executado fora do processo principal e só após opt-in. O Job Object permite os subprocessos do WebView2 e garante encerramento do grupo, mas não bloqueia ficheiros ou rede; a interface informa o utilizador antes da ativação (ADR 0020).
+- Notchtiva e WindowsNoBarHelper correm embutidos no processo PaperPC apenas após opt-in explícito (ADRs 0022/0023); o WebView2 mantém processos filhos de browser próprios, mas não há isolamento de processo nem sandbox de ficheiros/rede. O WindowsNoBarHelper usa apenas APIs Shell documentadas sobre ficheiros e janelas próprias (lixeira, lançadores, captura) e nunca hooks em processos alheios.
 - Manifestos declaram capacidades; negar por omissão e permitir revogação. A sandbox efetiva tem de ser demonstrada, não inferida do formato do manifesto.
 - Web wallpapers executam conteúdo ativo: não ativar acesso a ficheiros, rede local, clipboard ou sistema sem desenho explícito de permissões.
 - Falhas de renderizador/plugin devem ser limitadas ao componente e deixar uma forma de recuperação.

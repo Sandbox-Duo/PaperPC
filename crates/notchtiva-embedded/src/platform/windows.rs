@@ -8,7 +8,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use sysinfo::{Pid, System};
 use tauri::WebviewWindow;
-use windows::core::{w, Interface, HSTRING};
+use windows::core::{w, Interface, HSTRING, PCWSTR};
 use windows::Foundation::{EventRegistrationToken, TypedEventHandler};
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession, GlobalSystemMediaTransportControlsSessionManager,
@@ -29,8 +29,9 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleBitmap, CreateCompatibleDC, CreateRectRgn, DeleteDC, DeleteObject, GetDC,
-    GetDIBits, GetPixel, MonitorFromPoint, ReleaseDC, SelectObject, SetStretchBltMode, StretchBlt,
-    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HALFTONE, HDC, HGDIOBJ,
+    GetDIBits, GetMonitorInfoW, GetPixel, MonitorFromPoint, MonitorFromWindow, ReleaseDC,
+    SelectObject, SetStretchBltMode, StretchBlt, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    DIB_RGB_COLORS, HALFTONE, HDC, HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     MONITOR_DEFAULTTOPRIMARY, SRCCOPY,
 };
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
@@ -62,13 +63,15 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::UI::Shell::{
-    DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, ShellExecuteW,
+    DefSubclassProc, RemoveWindowSubclass, SHEmptyRecycleBinW, SHFileOperationW, SetWindowSubclass,
+    ShellExecuteW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE,
+    SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND, SHFILEOPSTRUCTW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, IsIconic,
     SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, GWL_STYLE,
     HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
-    SW_SHOWNOACTIVATE, SW_SHOWNORMAL, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_NCACTIVATE,
+    SW_HIDE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_NCACTIVATE,
     WM_NCCALCSIZE, WM_NCDESTROY, WM_NCPAINT, WS_BORDER, WS_CAPTION, WS_CLIPSIBLINGS, WS_DLGFRAME,
     WS_EX_APPWINDOW, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_LAYERED, WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
@@ -689,6 +692,23 @@ pub fn configure_overlay_window(window: &WebviewWindow) {
 pub fn configure_tool_window(window: &WebviewWindow) {
     apply_transparent_popup_chrome(window, false, true);
     set_window_cloaked(window, false);
+}
+
+pub fn configure_nobar_window(window: &WebviewWindow) {
+    apply_transparent_popup_chrome(window, false, false);
+    set_window_cloaked(window, false);
+}
+
+/// Hide a window directly. `configure_overlay_window` shows the HWND with raw
+/// ShowWindow while Tauri still believes the window is hidden, so Tauri's own
+/// `hide()` can be a no-op until a later `show()` updates its cached state.
+pub fn force_hide_window(window: &WebviewWindow) {
+    if let Ok(raw_hwnd) = window.hwnd() {
+        let hwnd = HWND(raw_hwnd.0 as *mut std::ffi::c_void);
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_HIDE);
+        }
+    }
 }
 
 /// Toggle click-through directly on GWL_EXSTYLE without calling tao::set_ignore_cursor_events,
@@ -1468,6 +1488,142 @@ pub fn pick_color_at_cursor() -> Result<String, String> {
             let _ = cb.set_text(hex.clone());
         }
         Ok(hex)
+    }
+}
+
+pub fn trash_paths(paths: &[String]) -> Result<(), String> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let mut from: Vec<u16> = Vec::new();
+    for path in paths {
+        let trimmed = path.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        from.extend(trimmed.encode_utf16());
+        from.push(0);
+    }
+    if from.is_empty() {
+        return Ok(());
+    }
+    from.push(0);
+    let mut operation = SHFILEOPSTRUCTW {
+        hwnd: HWND::default(),
+        wFunc: FO_DELETE,
+        pFrom: PCWSTR(from.as_ptr()),
+        pTo: PCWSTR::null(),
+        fFlags: ((FOF_ALLOWUNDO.0 | FOF_NOCONFIRMATION.0 | FOF_NOERRORUI.0 | FOF_SILENT.0)
+            & u16::MAX as u32) as u16,
+        fAnyOperationsAborted: BOOL(0),
+        hNameMappings: std::ptr::null_mut(),
+        lpszProgressTitle: PCWSTR::null(),
+    };
+    let result = unsafe { SHFileOperationW(&mut operation) };
+    if result != 0 {
+        return Err(format!(
+            "não foi possível mover para a lixeira (código {result})"
+        ));
+    }
+    if operation.fAnyOperationsAborted.as_bool() {
+        return Err("operação para a lixeira cancelada".to_owned());
+    }
+    Ok(())
+}
+
+pub fn empty_recycle_bin() -> Result<(), String> {
+    unsafe {
+        SHEmptyRecycleBinW(
+            HWND::default(),
+            PCWSTR::null(),
+            SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND,
+        )
+        .map_err(|error| format!("não foi possível esvaziar a lixeira: {error}"))
+    }
+}
+
+pub fn open_last_screenshot() -> Result<String, String> {
+    let mut roots = Vec::new();
+    if let Some(profile) = std::env::var_os("USERPROFILE") {
+        let profile = std::path::PathBuf::from(profile);
+        roots.push(profile.join("Pictures").join("Screenshots"));
+        roots.push(
+            profile
+                .join("OneDrive")
+                .join("Pictures")
+                .join("Screenshots"),
+        );
+        roots.push(profile.join("Videos").join("Captures"));
+    }
+    let mut newest: Option<(std::time::SystemTime, std::path::PathBuf)> = None;
+    for root in roots {
+        let Ok(entries) = std::fs::read_dir(&root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let extension = path
+                .extension()
+                .and_then(|value| value.to_str())
+                .map(str::to_ascii_lowercase)
+                .unwrap_or_default();
+            if !matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "bmp") {
+                continue;
+            }
+            let Ok(modified) = entry.metadata().and_then(|meta| meta.modified()) else {
+                continue;
+            };
+            if newest.as_ref().is_none_or(|(time, _)| modified > *time) {
+                newest = Some((modified, path));
+            }
+        }
+    }
+    let Some((_, newest)) = newest else {
+        return Err("nenhuma captura de ecrã encontrada".to_owned());
+    };
+    let target = newest.to_string_lossy().into_owned();
+    launch_target(&target)?;
+    Ok(target)
+}
+
+pub fn foreground_is_fullscreen() -> bool {
+    unsafe {
+        let foreground = GetForegroundWindow();
+        if foreground.0.is_null() {
+            return false;
+        }
+        let mut rect = RECT::default();
+        if GetWindowRect(foreground, &mut rect).is_err() {
+            return false;
+        }
+        let style = GetWindowLongPtrW(foreground, GWL_STYLE) as u32;
+        let borderless = style & (WS_CAPTION.0 | WS_THICKFRAME.0) == 0;
+        if !borderless {
+            return false;
+        }
+        let monitor = MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST);
+        if monitor.0.is_null() {
+            return false;
+        }
+        let mut info = MONITORINFO::default();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return false;
+        }
+        let mon = info.rcMonitor;
+        let monitor_area = i64::from(mon.right - mon.left) * i64::from(mon.bottom - mon.top);
+        if monitor_area <= 0 {
+            return false;
+        }
+        let left = rect.left.max(mon.left);
+        let top = rect.top.max(mon.top);
+        let right = rect.right.min(mon.right);
+        let bottom = rect.bottom.min(mon.bottom);
+        let overlap = i64::from((right - left).max(0)) * i64::from((bottom - top).max(0));
+        overlap * 100 >= monitor_area * 95
     }
 }
 
