@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 43
+current_turn: 44
 branch: liquid-glass-ui
 
 status:
@@ -69,11 +69,11 @@ known_issues:
   - "O antigo Job Object do Notchtiva já não é usado por este plugin; o `managed_process` continua disponível para outros processos geridos. O Job dos workers Lua limita processos/tempo/memória mas não nega ficheiros/rede."
 
 last_change:
-  summary: "Redesenha a UI egui em estilo Windhawk (tema escuro, barra superior com logo/abas, cartões planos, grelha de widgets/plugins) e confirma o arranque do Notchtiva embutido no binário actualizado; a falha reportada correspondia a um `paperpc.exe` antigo anterior à embutição e à remoção do `notchtiva.exe`."
+  summary: "Reconstrói a UI segundo a estrutura Windhawk: barra de título nativa, cabeçalho fixo com marca à esquerda e 4 abas à direita, página Início com Secção A (itens ativos, busca com lupa, filtro, alternância grelha/lista, cartões com Detalhes/Remover e toggle switch azul) e Secção B (catálogo em 2 colunas com versão/autor/escopo, contagem de utilizadores e 5 estrelas amarelas), modal de detalhes e Material Lab integrado em Configuração."
   files:
     - "apps/paperpc/src/ui.rs"
     - "PaperPC.md"
     - "paperpc_state.yaml"
-  tests: "cargo fmt --all -- --check, cargo check -p paperpc e cargo test --workspace passaram; `cargo build -p paperpc` gerou novo `target/debug/paperpc.exe`; arranque real do binário com `plugin=notchtiva` em config temporária criou 6 processos WebView2 e terminou sem WebView2 pendente após fecho forçado; teste embutido real já tinha passado em 2 ciclos arranque/paragem. Sem validação visual manual da nova UI."
-  limitations: "A UI foi redesenhada por semelhança (Windhawk) sem copiar marca/assets; a validação visual manual e de interacção com bandeja/menus continua pendente. O `notchtiva.exe` antigo continua a existir apenas na pasta de origem do utilizador e não é usado. Restantes limitações do Notchtiva embutido (sem isolamento de processo/sandbox; WebView2 com processos filhos; licença/autorização em SOURCE-NOTICE/ADR 0020/0022) mantêm-se."
-  next_prompt: "Fechar qualquer instância antiga de paperpc.exe, abrir o binário reconstruído (`cargo run -p paperpc -- ui`), confirmar visualmente a UI estilo Windhawk e activar Notchtiva na página Plugins; validar parar/reactivar/fechar para bandeja/Sair e confirmar ausência de WebView2 órfão."
+  tests: "cargo fmt --all -- --check, cargo check -p paperpc, cargo test --workspace (147 passaram; 2 ignorados) e `cargo build -p paperpc` passaram; smoke de arranque do novo binário `paperpc.exe ui` permaneceu vivo 6 s sem crash. Sem validação visual manual/interacção de rato nesta sessão."
+  limitations: "A busca/filtro/alternância de layout/modal são estado local da UI (não persistido); a contagem de utilizadores é estática (1 utilizador local) e não há backend de avaliações online; o Material Lab fica dentro de Configuração em vez de aba própria para manter 4 abas. Notchtiva embutido mantém limitações do ADR 0022 (sem isolamento/sandbox; WebView2 com processos filhos) e o `.exe` antigo na pasta de origem não é usado."
+  next_prompt: "Abrir `cargo run -p paperpc -- ui` e validar visualmente/interactivamente a barra superior, grelha/lista, busca, filtro, detalhes, toggles, remover e modal; testar Notchtiva embutido por toggle/Detalhes e confirmar ausência de WebView2 órfão após parar/sair."

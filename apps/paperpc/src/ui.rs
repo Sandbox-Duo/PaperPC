@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -15,7 +14,7 @@ use crate::wallpaper::{WallpaperHost, WallpaperStatus};
 use eframe::egui::{self, Align, Color32, CornerRadius, Layout, RichText, Stroke, Vec2, Visuals};
 use paperpc_config::{
     store::{ConfigStore, ExtensionKind},
-    ActiveList, Config, ImageConfig, ImageFit, Theme, ThemeMode, WidgetOptionValue,
+    ActiveList, Config, ImageConfig, ImageFit, Theme, ThemeMode,
 };
 use tray_icon::{
     menu::{Menu, MenuEvent, MenuItem},
@@ -42,10 +41,34 @@ struct TrayMenu {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
-    Settings,
+    Home,
     Widgets,
     Plugins,
-    MaterialLab,
+    Settings,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CatalogFilter {
+    All,
+    Active,
+    Inactive,
+}
+
+impl CatalogFilter {
+    fn label(self) -> &'static str {
+        match self {
+            Self::All => "Todos",
+            Self::Active => "Ativos",
+            Self::Inactive => "Inativos",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CatalogScope {
+    All,
+    Widgets,
+    Plugins,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,6 +194,10 @@ struct SettingsApp {
     repkg_report: Option<ConversionReport>,
     library_report: Option<LibraryReport>,
     library_job: Option<mpsc::Receiver<Result<LibraryReport, String>>>,
+    search_query: String,
+    catalog_filter: CatalogFilter,
+    list_view: bool,
+    details: Option<(ExtensionKind, &'static str)>,
     notice: Option<String>,
     tray: TrayIcon,
     tray_menu: TrayMenu,
@@ -186,7 +213,7 @@ impl SettingsApp {
         let mut app = Self {
             store: ConfigStore::new(store_path),
             state: ConfigState::Missing,
-            page: Page::Settings,
+            page: Page::Home,
             theme: ThemeMode::System,
             image_fit: ImageFit::Cover,
             material: LiquidMaterial::default(),
@@ -199,6 +226,10 @@ impl SettingsApp {
             repkg_report: None,
             library_report: None,
             library_job: None,
+            search_query: String::new(),
+            catalog_filter: CatalogFilter::All,
+            list_view: false,
+            details: None,
             notice: None,
             tray,
             tray_menu,
@@ -382,62 +413,55 @@ impl SettingsApp {
     fn show_navigation(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_centered(|ui| {
             egui::Frame::new()
-                .fill(Color32::from_rgb(42, 42, 42))
-                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(70, 70, 70)))
+                .fill(Color32::from_rgb(44, 44, 44))
+                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(76, 76, 76)))
                 .corner_radius(CornerRadius::same(9))
                 .inner_margin(egui::Margin::symmetric(10, 7))
                 .show(ui, |ui| {
                     ui.label(
                         RichText::new("P")
-                            .size(21.0)
+                            .size(22.0)
                             .strong()
-                            .color(Color32::from_rgb(244, 244, 244)),
+                            .color(Color32::from_rgb(246, 246, 246)),
                     );
                 });
-            ui.add_space(4.0);
+            ui.add_space(5.0);
             ui.label(
                 RichText::new("PaperPC")
-                    .size(23.0)
+                    .size(24.0)
                     .strong()
-                    .color(Color32::from_rgb(242, 242, 242)),
+                    .color(Color32::from_rgb(244, 244, 244)),
             );
-            ui.add_space(24.0);
-            for (page, label) in [
-                (Page::Settings, ("⌂", "Início")),
+            let tabs = [
+                (Page::Home, ("⌂", "Início")),
                 (Page::Widgets, ("▦", "Widgets")),
                 (Page::Plugins, ("⬡", "Plugins")),
-                (Page::MaterialLab, ("◈", "Material Lab")),
-            ] {
-                let selected = self.page == page;
-                let button = egui::Button::new(
-                    RichText::new(format!("{}   {}", label.0, label.1)).size(13.0),
-                )
-                .fill(if selected {
-                    Color32::from_rgb(31, 62, 105)
-                } else {
-                    Color32::from_rgb(26, 26, 26)
-                })
-                .stroke(Stroke::new(
-                    1.0_f32,
-                    if selected {
-                        Color32::from_rgb(58, 117, 196)
-                    } else {
-                        Color32::from_rgb(48, 48, 48)
-                    },
-                ))
-                .corner_radius(CornerRadius::same(7));
-                if ui.add_sized([106.0, 34.0], button).clicked() {
-                    self.page = page;
-                }
-            }
+                (Page::Settings, ("⚙", "Configuração")),
+            ];
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let (state_label, extra) = match &self.state {
-                    ConfigState::Ready(_) => ("CONFIG ATIVA", ""),
-                    ConfigState::Missing => ("SEM CONFIG", ""),
-                    ConfigState::Invalid(_) => ("ESTADO INVÁLIDO", ""),
-                };
-                let _ = extra;
-                status_badge(ui, state_label);
+                for &(page, label) in tabs.iter().rev() {
+                    let selected = self.page == page;
+                    let button = egui::Button::new(
+                        RichText::new(format!("{}  {}", label.0, label.1)).size(13.0),
+                    )
+                    .fill(if selected {
+                        Color32::from_rgb(30, 64, 112)
+                    } else {
+                        Color32::from_rgb(26, 26, 26)
+                    })
+                    .stroke(Stroke::new(
+                        1.0_f32,
+                        if selected {
+                            Color32::from_rgb(59, 130, 246)
+                        } else {
+                            Color32::from_rgb(48, 48, 48)
+                        },
+                    ))
+                    .corner_radius(CornerRadius::same(6));
+                    if ui.add_sized([112.0, 34.0], button).clicked() {
+                        self.page = page;
+                    }
+                }
             });
         });
     }
@@ -843,416 +867,457 @@ impl SettingsApp {
                 self.notice = Some("Estado activo recarregado.".to_owned());
             }
         });
+        ui.add_space(22.0);
+        ui.separator();
+        ui.add_space(12.0);
+        self.show_material_lab(ui);
+    }
+
+    fn catalog_items(&self, scope: CatalogScope) -> Vec<(ExtensionKind, CatalogEntry)> {
+        let mut items = Vec::new();
+        if matches!(scope, CatalogScope::All | CatalogScope::Widgets) {
+            items.extend(WIDGETS.iter().map(|entry| (ExtensionKind::Widget, *entry)));
+        }
+        if matches!(scope, CatalogScope::All | CatalogScope::Plugins) {
+            items.extend(PLUGINS.iter().map(|entry| (ExtensionKind::Plugin, *entry)));
+        }
+        items
+    }
+
+    fn catalog_enabled(&self, kind: ExtensionKind, id: &str) -> Option<bool> {
+        self.current_config().map(|config| match kind {
+            ExtensionKind::Widget => config.widgets.contains(id),
+            ExtensionKind::Plugin => config.plugins.contains(id),
+        })
+    }
+
+    fn catalog_matches(&self, entry: &CatalogEntry, enabled: Option<bool>) -> bool {
+        let query = self.search_query.trim().to_lowercase();
+        if !query.is_empty() {
+            let haystack = format!(
+                "{} {} {} {}",
+                entry.name, entry.id, entry.summary, entry.requirements
+            )
+            .to_lowercase();
+            if !haystack.contains(&query) {
+                return false;
+            }
+        }
+        match self.catalog_filter {
+            CatalogFilter::All => true,
+            CatalogFilter::Active => enabled == Some(true),
+            CatalogFilter::Inactive => enabled == Some(false),
+        }
+    }
+
+    fn catalog_toolbar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            let button_size = 34.0_f32;
+            let search_width = (ui.available_width() - button_size * 2.0 - 14.0).max(140.0);
+            egui::Frame::new()
+                .fill(Color32::from_rgb(25, 25, 25))
+                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(52, 52, 52)))
+                .corner_radius(CornerRadius::same(6))
+                .inner_margin(egui::Margin::symmetric(8, 4))
+                .show(ui, |ui| {
+                    ui.set_width(search_width - 18.0);
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new("⌕")
+                                .size(16.0)
+                                .color(Color32::from_rgb(145, 145, 145)),
+                        );
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.search_query)
+                                .frame(false)
+                                .hint_text("Pesquisar itens…")
+                                .desired_width(f32::INFINITY),
+                        );
+                    });
+                });
+            let filter_label = self.catalog_filter.label();
+            let filter = ui.menu_button("▼", |ui| {
+                for filter in [
+                    CatalogFilter::All,
+                    CatalogFilter::Active,
+                    CatalogFilter::Inactive,
+                ] {
+                    if ui
+                        .selectable_label(self.catalog_filter == filter, filter.label())
+                        .clicked()
+                    {
+                        self.catalog_filter = filter;
+                        ui.close_menu();
+                    }
+                }
+            });
+            filter
+                .response
+                .on_hover_text(format!("Filtro: {filter_label}"));
+            let layout_icon = if self.list_view { "☰" } else { "▦" };
+            if ui
+                .add_sized([button_size, 32.0], egui::Button::new(layout_icon))
+                .on_hover_text(if self.list_view {
+                    "Mudar para grelha de 2 colunas"
+                } else {
+                    "Mudar para lista vertical compacta"
+                })
+                .clicked()
+            {
+                self.list_view = !self.list_view;
+            }
+        });
+    }
+
+    fn show_active_card(&mut self, ui: &mut egui::Ui, kind: ExtensionKind, entry: CatalogEntry) {
+        let enabled = self.catalog_enabled(kind, entry.id).unwrap_or(false);
+        card_frame(0.0).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            if self.list_view {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(entry.name).size(14.0).strong());
+                        ui.label(
+                            RichText::new(truncate_with_ellipsis(entry.summary, 84))
+                                .size(11.0)
+                                .color(Color32::from_rgb(160, 164, 172)),
+                        );
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let mut on = enabled;
+                        if toggle_switch(ui, &mut on).clicked() {
+                            self.change_extension(kind, entry.id, !enabled);
+                        }
+                        if ui.small_button("Remover").clicked() {
+                            self.change_extension(kind, entry.id, false);
+                        }
+                        if ui.small_button("Detalhes").clicked() {
+                            self.details = Some((kind, entry.id));
+                        }
+                    });
+                });
+                return;
+            }
+            ui.label(RichText::new(entry.name).size(15.0).strong());
+            ui.add_space(3.0);
+            ui.label(
+                RichText::new(truncate_with_ellipsis(entry.summary, 118))
+                    .size(12.0)
+                    .color(Color32::from_rgb(160, 164, 172)),
+            );
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if ui.small_button("Detalhes").clicked() {
+                    self.details = Some((kind, entry.id));
+                }
+                if ui.small_button("Remover").clicked() {
+                    self.change_extension(kind, entry.id, false);
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let mut on = enabled;
+                    if toggle_switch(ui, &mut on).clicked() {
+                        self.change_extension(kind, entry.id, !enabled);
+                    }
+                });
+            });
+        });
+    }
+
+    fn show_featured_card(&mut self, ui: &mut egui::Ui, kind: ExtensionKind, entry: CatalogEntry) {
+        let (version, author, scope) = catalog_metadata(kind, &entry);
+        let users = catalog_users(entry.id);
+        card_frame(0.0).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            if self.list_view {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(entry.name).size(14.0).strong());
+                        ui.label(
+                            RichText::new(format!(
+                                "◈ {version}   ◉ {author}   ▦ {}",
+                                truncate_with_ellipsis(&scope, 26)
+                            ))
+                            .size(10.0)
+                            .color(Color32::from_rgb(145, 149, 158)),
+                        );
+                        ui.label(
+                            RichText::new(truncate_with_ellipsis(entry.summary, 74))
+                                .size(11.0)
+                                .color(Color32::from_rgb(160, 164, 172)),
+                        );
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        rating_stars(ui);
+                        ui.label(
+                            RichText::new(format!("{users} utilizadores"))
+                                .size(10.0)
+                                .color(Color32::from_rgb(145, 149, 158)),
+                        );
+                        if ui.small_button("Detalhes").clicked() {
+                            self.details = Some((kind, entry.id));
+                        }
+                    });
+                });
+                return;
+            }
+            ui.label(RichText::new(entry.name).size(15.0).strong());
+            ui.add_space(3.0);
+            ui.label(
+                RichText::new(format!(
+                    "◈ {version}   ◉ {author}   ▦ {}",
+                    truncate_with_ellipsis(&scope, 28)
+                ))
+                .size(10.0)
+                .color(Color32::from_rgb(145, 149, 158)),
+            );
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(truncate_with_ellipsis(entry.summary, 118))
+                    .size(12.0)
+                    .color(Color32::from_rgb(160, 164, 172)),
+            );
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if ui.small_button("Detalhes").clicked() {
+                    self.details = Some((kind, entry.id));
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    rating_stars(ui);
+                    ui.label(
+                        RichText::new(format!("{users} utilizadores"))
+                            .size(10.0)
+                            .color(Color32::from_rgb(145, 149, 158)),
+                    );
+                });
+            });
+        });
+    }
+
+    fn show_mods_sections(&mut self, ui: &mut egui::Ui, scope: CatalogScope) {
+        let entries = self.catalog_items(scope);
+        let config = self.current_config();
+        let enabled_for = |kind: ExtensionKind, id: &str| -> Option<bool> {
+            config.as_ref().map(|config| match kind {
+                ExtensionKind::Widget => config.widgets.contains(id),
+                ExtensionKind::Plugin => config.plugins.contains(id),
+            })
+        };
+        let active: Vec<(ExtensionKind, CatalogEntry)> = entries
+            .iter()
+            .copied()
+            .filter(|(kind, entry)| {
+                enabled_for(*kind, entry.id) == Some(true)
+                    && self.catalog_matches(entry, Some(true))
+            })
+            .collect();
+        let catalog: Vec<(ExtensionKind, CatalogEntry)> = entries
+            .iter()
+            .copied()
+            .filter(|(kind, entry)| self.catalog_matches(entry, enabled_for(*kind, entry.id)))
+            .collect();
+
+        if config.is_none() {
+            catalog_notice(
+                ui,
+                "Sem configuração ativa: podes consultar o catálogo, mas ativar itens exige criar uma configuração na página Configuração.",
+            );
+        }
+
+        section_title(ui, "▣", "Itens ativos / instalados");
+        ui.add_space(8.0);
+        self.catalog_toolbar(ui);
+        ui.add_space(10.0);
+        if active.is_empty() {
+            egui::Frame::new()
+                .fill(Color32::from_rgb(25, 25, 25))
+                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(45, 45, 45)))
+                .corner_radius(CornerRadius::same(8))
+                .inner_margin(14.0)
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new("Nenhum item ativo corresponde à pesquisa/filtro.")
+                            .size(12.0)
+                            .color(Color32::from_rgb(150, 154, 162)),
+                    );
+                });
+        } else if self.list_view {
+            for (kind, entry) in &active {
+                self.show_active_card(ui, *kind, *entry);
+                ui.add_space(6.0);
+            }
+        } else {
+            ui.columns(2, |columns| {
+                for (index, (kind, entry)) in active.iter().enumerate() {
+                    self.show_active_card(&mut columns[index % 2], *kind, *entry);
+                    columns[index % 2].add_space(8.0);
+                }
+            });
+        }
+
+        ui.add_space(20.0);
+        section_title(ui, "★", "Itens em destaque / catálogo");
+        ui.add_space(10.0);
+        if catalog.is_empty() {
+            egui::Frame::new()
+                .fill(Color32::from_rgb(25, 25, 25))
+                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(45, 45, 45)))
+                .corner_radius(CornerRadius::same(8))
+                .inner_margin(14.0)
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new("Nenhum item do catálogo corresponde à pesquisa/filtro.")
+                            .size(12.0)
+                            .color(Color32::from_rgb(150, 154, 162)),
+                    );
+                });
+        } else if self.list_view {
+            for (kind, entry) in &catalog {
+                self.show_featured_card(ui, *kind, *entry);
+                ui.add_space(6.0);
+            }
+        } else {
+            ui.columns(2, |columns| {
+                for (index, (kind, entry)) in catalog.iter().enumerate() {
+                    self.show_featured_card(&mut columns[index % 2], *kind, *entry);
+                    columns[index % 2].add_space(8.0);
+                }
+            });
+        }
     }
 
     fn show_widgets(&mut self, ui: &mut egui::Ui) {
-        page_heading(
-            ui,
-            "EXTENSÕES",
-            "Widgets",
-            "Identidades e valores base para os widgets previstos.",
-            "CATÁLOGO",
-        );
-        ui.add_space(20.0);
-
-        let config = self.current_config();
-        catalog_notice(
-            ui,
-            "Edite opções em widget_options no ficheiro Lua e aplique com config apply/watch. A UI mostra as opções ativas; declarar um ID não executa o widget nem concede capacidades.",
-        );
-        if config.is_none() {
-            self.show_config_unavailable(ui);
-        }
-        ui.label(
-            RichText::new(format!("CATÁLOGO  ·  {}", WIDGETS.len()))
-                .size(10.0)
-                .strong()
-                .color(Color32::from_rgb(139, 147, 160)),
-        );
-        ui.add_space(8.0);
-
-        ui.columns(2, |columns| {
-            for (index, entry) in WIDGETS.iter().enumerate() {
-                let enabled = config
-                    .as_ref()
-                    .map(|config| config.widgets.contains(entry.id));
-                let options = config
-                    .as_ref()
-                    .and_then(|config| config.widget_options.get(entry.id));
-                self.show_catalog_entry(
-                    &mut columns[index % 2],
-                    entry,
-                    ExtensionKind::Widget,
-                    enabled,
-                    options,
-                );
-                columns[index % 2].add_space(8.0);
-            }
-        });
-
-        if let Some(config) = config {
-            let unknown_ids: Vec<_> = config
-                .widgets
-                .enabled
-                .iter()
-                .filter(|id| !WIDGETS.iter().any(|entry| entry.id == id.as_str()))
-                .cloned()
-                .collect();
-            if !unknown_ids.is_empty() {
-                ui.add_space(16.0);
-                ui.label(
-                    RichText::new("IDS FORA DO CATÁLOGO")
-                        .size(10.0)
-                        .strong()
-                        .color(Color32::from_rgb(139, 165, 195)),
-                );
-            }
-            for id in unknown_ids {
-                ui.add_space(8.0);
-                card_frame(self.material.tint).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new(&id).size(15.0).strong());
-                            ui.label("Sem implementação disponível");
-                        });
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.small_button("Desactivar").clicked() {
-                                self.change_extension(ExtensionKind::Widget, &id, false);
-                            }
-                            status_badge(ui, "NÃO SUPORTADO");
-                        });
-                    });
-                });
-            }
-        }
+        self.show_mods_sections(ui, CatalogScope::Widgets);
     }
 
     fn show_plugins(&mut self, ui: &mut egui::Ui) {
-        page_heading(
-            ui,
-            "EXTENSÕES",
-            "Plugins",
-            "Notchtiva está embutido no processo PaperPC; os restantes plugins são declarativos.",
-            "CATÁLOGO",
-        );
-        ui.add_space(16.0);
-
-        let config = self.current_config();
-        catalog_notice(
-            ui,
-            "Notchtiva corre embutido no PaperPC numa thread Tauri/WebView2 própria, sem notchtiva.exe separado; os restantes plugins continuam declarativos. Activá-lo concede ao processo as permissões normais do utilizador, sem sandbox de ficheiros/rede.",
-        );
-        if config.is_none() {
-            self.show_config_unavailable(ui);
-        }
-        ui.label(
-            RichText::new(format!("CATÁLOGO  ·  {}", PLUGINS.len()))
-                .size(10.0)
-                .strong()
-                .color(Color32::from_rgb(139, 165, 195)),
-        );
-        ui.add_space(8.0);
-
-        let mut other_plugins = Vec::new();
-        for entry in PLUGINS {
-            let enabled = config
-                .as_ref()
-                .map(|config| config.plugins.contains(entry.id));
-            if entry.id == NOTCHTIVA_PLUGIN_ID {
-                self.show_notchtiva_entry(ui, entry, enabled);
-                ui.add_space(8.0);
-            } else {
-                other_plugins.push((entry, enabled));
-            }
-        }
-        ui.columns(2, |columns| {
-            for (index, (entry, enabled)) in other_plugins.into_iter().enumerate() {
-                self.show_catalog_entry(
-                    &mut columns[index % 2],
-                    entry,
-                    ExtensionKind::Plugin,
-                    enabled,
-                    None,
-                );
-                columns[index % 2].add_space(8.0);
-            }
-        });
-
-        if let Some(config) = config {
-            let unknown_ids: Vec<_> = config
-                .plugins
-                .enabled
-                .iter()
-                .filter(|id| !PLUGINS.iter().any(|entry| entry.id == id.as_str()))
-                .cloned()
-                .collect();
-            if !unknown_ids.is_empty() {
-                ui.add_space(16.0);
-                ui.label(
-                    RichText::new("IDS FORA DO CATÁLOGO")
-                        .size(10.0)
-                        .strong()
-                        .color(Color32::from_rgb(139, 165, 195)),
-                );
-            }
-            for id in unknown_ids {
-                card_frame(self.material.tint).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new(&id).size(15.0).strong());
-                            ui.label("Apenas declarado  ·  não está a ser executado");
-                        });
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.small_button("Desactivar").clicked() {
-                                self.change_extension(ExtensionKind::Plugin, &id, false);
-                            }
-                            status_badge(ui, "DECLARADO");
-                        });
-                    });
-                });
-                ui.add_space(8.0);
-            }
-        }
+        self.show_mods_sections(ui, CatalogScope::Plugins);
     }
 
-    fn show_notchtiva_entry(
-        &mut self,
-        ui: &mut egui::Ui,
-        entry: &CatalogEntry,
-        enabled: Option<bool>,
-    ) {
-        let runtime = self.notchtiva.runtime_state();
-        let (runtime_label, location) = match &runtime {
-            Ok(NotchtivaRuntimeState::Stopped) => ("PARADO", String::new()),
-            Ok(NotchtivaRuntimeState::Running) => ("A EXECUTAR", String::new()),
-            Ok(NotchtivaRuntimeState::Exited(code)) => (
-                "TERMINOU",
-                format!(
-                    "código de saída: {}",
-                    code.map_or_else(|| "desconhecido".to_owned(), |value| value.to_string())
-                ),
-            ),
-            Ok(NotchtivaRuntimeState::ExternalInstance) => (
-                "INSTÂNCIA EXTERNA",
-                "Notchtiva já está aberto fora do PaperPC; fecha essa instância antes de activar a instância gerida.".to_owned(),
-            ),
-            Err(error) => ("ERRO", error.clone()),
-        };
-        let unavailable_status = match &self.state {
-            ConfigState::Missing => "SEM CONFIG",
-            ConfigState::Invalid(_) => "ESTADO INVÁLIDO",
-            ConfigState::Ready(_) => "DISPONÍVEL",
-        };
-        let is_running = matches!(&runtime, Ok(NotchtivaRuntimeState::Running));
-        let is_external = matches!(&runtime, Ok(NotchtivaRuntimeState::ExternalInstance));
+    fn show_home(&mut self, ui: &mut egui::Ui) {
+        self.show_mods_sections(ui, CatalogScope::All);
+    }
 
-        card_frame(self.material.tint).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(RichText::new(entry.name).size(16.0).strong());
-                    ui.label(entry.summary);
-                    ui.label(
-                        RichText::new(format!("ID  {}", entry.id))
-                            .monospace()
-                            .size(10.0)
-                            .color(Color32::from_rgb(145, 169, 197)),
-                    );
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| match enabled {
-                    Some(true) => {
-                        if is_running {
-                            if ui.button("Desactivar e parar").clicked() {
-                                self.change_extension(ExtensionKind::Plugin, entry.id, false);
-                            }
-                            if ui.button("Parar").clicked() {
+    fn show_details_modal(&mut self, ctx: &egui::Context) {
+        let Some((kind, id)) = self.details else {
+            return;
+        };
+        let entry = match kind {
+            ExtensionKind::Widget => WIDGETS.iter().find(|entry| entry.id == id),
+            ExtensionKind::Plugin => PLUGINS.iter().find(|entry| entry.id == id),
+        };
+        let Some(entry) = entry.copied() else {
+            self.details = None;
+            return;
+        };
+        let enabled = self.catalog_enabled(kind, entry.id);
+        let notchtiva_runtime = (kind == ExtensionKind::Plugin && entry.id == NOTCHTIVA_PLUGIN_ID)
+            .then(|| self.notchtiva.runtime_state());
+        let mut open = true;
+        let mut close_requested = false;
+        egui::Window::new(format!("Detalhes · {}", entry.name))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .default_width(480.0)
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new(kind.label().to_uppercase())
+                        .size(9.0)
+                        .strong()
+                        .color(Color32::from_rgb(94, 160, 245)),
+                );
+                ui.add_space(3.0);
+                ui.label(RichText::new(entry.summary).size(13.0));
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(6.0);
+                ui.label(RichText::new("Requisitos / escopo").strong());
+                ui.label(
+                    RichText::new(entry.requirements)
+                        .size(12.0)
+                        .color(Color32::from_rgb(160, 164, 172)),
+                );
+                ui.add_space(6.0);
+                ui.label(RichText::new("Valores base").strong());
+                for (key, value) in entry.defaults {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(*key).monospace().size(11.0));
+                        ui.label(RichText::new("=").size(11.0));
+                        ui.label(
+                            RichText::new(*value)
+                                .size(11.0)
+                                .color(Color32::from_rgb(175, 179, 187)),
+                        );
+                    });
+                }
+                if let Some(runtime) = &notchtiva_runtime {
+                    ui.add_space(8.0);
+                    ui.separator();
+                    ui.add_space(6.0);
+                    let label = match runtime {
+                        Ok(NotchtivaRuntimeState::Running) => "A EXECUTAR",
+                        Ok(NotchtivaRuntimeState::Stopped) => "PARADO",
+                        Ok(NotchtivaRuntimeState::Exited(_)) => "TERMINOU",
+                        Ok(NotchtivaRuntimeState::ExternalInstance) => "INSTÂNCIA EXTERNA",
+                        Err(_) => "ERRO",
+                    };
+                    ui.label(RichText::new(format!("Notchtiva embutido: {label}")).strong());
+                    ui.horizontal(|ui| match runtime {
+                        Ok(NotchtivaRuntimeState::Running) => {
+                            if ui.button("Parar Notchtiva").clicked() {
                                 self.notice = match self.notchtiva.stop() {
-                                    Ok(()) => Some(
-                                        "Notchtiva parado; o plugin continua activo.".to_owned(),
-                                    ),
-                                    Err(error) => Some(format!(
-                                        "Não foi possível parar Notchtiva: {error}"
-                                    )),
+                                    Ok(()) => {
+                                        Some("Notchtiva parado; plugin continua activo.".to_owned())
+                                    }
+                                    Err(error) => {
+                                        Some(format!("Não foi possível parar Notchtiva: {error}"))
+                                    }
                                 };
                             }
-                        } else {
-                            ui.horizontal(|ui| {
-                                let start = ui
-                                    .add_enabled(!is_external, egui::Button::new("Iniciar"))
-                                    .on_disabled_hover_text(
-                                        "Fecha a instância Notchtiva standalone antes de iniciar a instância gerida.",
-                                    );
-                                if start.clicked() {
-                                    match self.notchtiva.start() {
-                                        Ok(()) => {
-                                            self.notice = Some("Notchtiva iniciado.".to_owned())
-                                        }
-                                        Err(error) => {
-                                            self.notice = Some(format!(
-                                                "Não foi possível iniciar Notchtiva: {error}"
-                                            ))
-                                        }
+                        }
+                        Ok(NotchtivaRuntimeState::ExternalInstance) => {
+                            ui.label("Fecha a instância standalone antes de iniciar.");
+                        }
+                        _ => {
+                            if ui.button("Iniciar Notchtiva").clicked() {
+                                self.notice = match self.notchtiva.start() {
+                                    Ok(()) => Some("Notchtiva iniciado.".to_owned()),
+                                    Err(error) => {
+                                        Some(format!("Não foi possível iniciar Notchtiva: {error}"))
                                     }
-                                }
-                                if ui.button("Desactivar").clicked() {
-                                    self.change_extension(
-                                        ExtensionKind::Plugin,
-                                        entry.id,
-                                        false,
-                                    );
-                                }
-                            });
+                                };
+                            }
                         }
-                        status_badge(ui, runtime_label);
-                    }
-                    Some(false) => {
-                        let activate = ui
-                            .add_enabled(!is_external, egui::Button::new("Activar e iniciar"))
-                            .on_disabled_hover_text(
-                                "Fecha a instância Notchtiva standalone antes de activar a instância gerida.",
-                            );
-                        if activate.clicked() {
-                            self.change_extension(ExtensionKind::Plugin, entry.id, true);
-                        }
-                        status_badge(ui, "DESACTIVADO");
-                    }
-                    None => status_badge(ui, unavailable_status),
-                });
-            });
-            ui.add_space(8.0);
-            ui.label(
-                RichText::new(entry.requirements)
-                    .size(11.0)
-                    .color(Color32::from_rgb(159, 178, 200)),
-            );
-            if !location.is_empty() {
-                ui.add_space(6.0);
-                ui.label(RichText::new(location).monospace().size(10.0));
-            }
-            ui.add_space(8.0);
-            ui.label(
-                RichText::new(
-                    "A activação autoriza este processo a usar as permissões normais da conta: clipboard, controlos do sistema, atalhos, abertura de aplicações e partilha LAN quando iniciada no próprio Notchtiva. O PaperPC não bloqueia acesso a ficheiros ou rede.",
-                )
-                .size(10.0)
-                .color(Color32::from_rgb(220, 190, 155)),
-            );
-            ui.add_space(10.0);
-            ui.label(
-                RichText::new("MODO EMBUTIDO")
-                    .size(9.0)
-                    .strong()
-                    .color(Color32::from_rgb(139, 165, 195)),
-            );
-            ui.add_space(3.0);
-            ui.label(
-                RichText::new(
-                    "Notchtiva corre dentro do processo PaperPC numa thread Tauri/WebView2 própria; não é lançado nem procurado nenhum notchtiva.exe separado. O runtime WebView2 do Windows continua a criar os seus processos de browser.",
-                )
-                .size(10.0)
-                .color(Color32::from_rgb(159, 178, 200)),
-            );
-            ui.label(
-                RichText::new(
-                    "Antes de activar, fecha instâncias standalone: a protecção single-instance do Notchtiva impede o arranque embutido enquanto o evento de instância única estiver ocupado.",
-                )
-                .size(10.0)
-                .color(Color32::from_rgb(159, 178, 200)),
-            );
-        });
-    }
-
-    fn show_catalog_entry(
-        &mut self,
-        ui: &mut egui::Ui,
-        entry: &CatalogEntry,
-        kind: ExtensionKind,
-        enabled: Option<bool>,
-        options: Option<&BTreeMap<String, WidgetOptionValue>>,
-    ) {
-        let unavailable_status = match &self.state {
-            ConfigState::Missing => "SEM CONFIG",
-            ConfigState::Invalid(_) => "ESTADO INVÁLIDO",
-            ConfigState::Ready(_) => "DISPONÍVEL",
-        };
-        card_frame(self.material.tint).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(RichText::new(entry.name).size(16.0).strong());
-                    ui.label(entry.summary);
-                    ui.label(
-                        RichText::new(format!("ID  {}", entry.id))
-                            .monospace()
-                            .size(10.0)
-                            .color(Color32::from_rgb(145, 169, 197)),
-                    );
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| match enabled {
-                    Some(mut enabled) => {
-                        if ui.checkbox(&mut enabled, "Declarar").changed() {
-                            self.change_extension(kind, entry.id, enabled);
-                        }
-                        status_badge(ui, if enabled { "DECLARADO" } else { "DESACTIVADO" });
-                    }
-                    None => {
-                        status_badge(ui, unavailable_status);
-                    }
-                });
-            });
-            ui.add_space(8.0);
-            ui.label(
-                RichText::new(entry.requirements)
-                    .size(11.0)
-                    .color(Color32::from_rgb(159, 178, 200)),
-            );
-            if let Some(options) = options {
-                ui.add_space(8.0);
-                ui.label(
-                    RichText::new("OPÇÕES EXPLÍCITAS NO LUA")
-                        .size(10.0)
-                        .strong()
-                        .color(Color32::from_rgb(139, 165, 195)),
-                );
-                for (key, value) in options {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(key).monospace().size(11.0));
-                        ui.label(value.to_string());
                     });
                 }
-            }
-            egui::CollapsingHeader::new("Ver valores base sugeridos")
-                .id_salt((kind.label(), entry.id))
-                .show(ui, |ui| {
-                    ui.label(
-                        RichText::new("Sugestões apenas; o runtime dos widgets ainda não aplica estes valores.")
-                            .size(10.0)
-                            .color(Color32::from_rgb(145, 169, 197)),
-                    );
-                    for (key, value) in entry.defaults {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(*key).monospace());
-                            ui.label("=");
-                            ui.label(RichText::new(*value).strong());
-                        });
+                ui.add_space(10.0);
+                ui.separator();
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    match enabled {
+                        Some(true) => {
+                            if ui.button("Remover do estado ativo").clicked() {
+                                self.change_extension(kind, entry.id, false);
+                            }
+                        }
+                        Some(false) => {
+                            if ui.button("Ativar").clicked() {
+                                self.change_extension(kind, entry.id, true);
+                            }
+                        }
+                        None => {
+                            ui.label("Cria uma configuração para gerir este item.");
+                        }
+                    }
+                    if ui.button("Fechar").clicked() {
+                        close_requested = true;
                     }
                 });
-        });
-    }
-
-    fn show_config_unavailable(&self, ui: &mut egui::Ui) {
-        card_frame(self.material.tint).show(ui, |ui| {
-            ui.label(RichText::new("Sem configuração activa").size(15.0).strong());
-            ui.add_space(5.0);
-            match &self.state {
-                ConfigState::Missing => {
-                    ui.label("Cria uma configuração mínima para poderes declarar IDs do catálogo.");
-                }
-                ConfigState::Invalid(error) => {
-                    ui.colored_label(Color32::LIGHT_RED, format!("Estado inválido: {error}"));
-                    ui.label("O catálogo continua visível; corrige o estado antes de declarar extensões.");
-                }
-                ConfigState::Ready(_) => {}
-            }
-        });
+            });
+        if !open || close_requested {
+            self.details = None;
+        }
     }
 
     fn show_material_lab(&mut self, ui: &mut egui::Ui) {
@@ -1402,6 +1467,87 @@ fn page_heading(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: &str, s
             status_badge(ui, status);
         });
     });
+}
+
+fn section_title(ui: &mut egui::Ui, icon: &str, title: &str) {
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(icon)
+                .size(16.0)
+                .strong()
+                .color(Color32::from_rgb(226, 228, 232)),
+        );
+        ui.label(RichText::new(title).size(18.0).strong());
+    });
+}
+
+fn truncate_with_ellipsis(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        text.to_owned()
+    } else {
+        let prefix: String = text.chars().take(max_chars.saturating_sub(1)).collect();
+        format!("{prefix}…")
+    }
+}
+
+fn catalog_metadata(
+    kind: ExtensionKind,
+    entry: &CatalogEntry,
+) -> (&'static str, &'static str, String) {
+    let version = if entry.id == "notchtiva" {
+        "0.5.2"
+    } else {
+        "0.1.0"
+    };
+    let author = if entry.id == "notchtiva" {
+        "JosuaZxz"
+    } else {
+        "PaperPC"
+    };
+    let scope = match kind {
+        ExtensionKind::Widget => "PaperPC · local".to_owned(),
+        ExtensionKind::Plugin if entry.id == "notchtiva" => "PaperPC · WebView2".to_owned(),
+        ExtensionKind::Plugin => "PaperPC · declarativo".to_owned(),
+    };
+    (version, author, scope)
+}
+
+fn catalog_users(_id: &str) -> u32 {
+    1
+}
+
+fn rating_stars(ui: &mut egui::Ui) {
+    ui.label(
+        RichText::new("★★★★★")
+            .size(12.0)
+            .color(Color32::from_rgb(250, 204, 21)),
+    );
+}
+
+fn toggle_switch(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
+    let (rect, mut response) = ui.allocate_exact_size(Vec2::new(38.0, 20.0), egui::Sense::click());
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    let track = if *on {
+        Color32::from_rgb(47, 111, 237)
+    } else {
+        Color32::from_rgb(72, 72, 72)
+    };
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(10), track);
+    let center_x = if *on {
+        rect.right() - 10.0
+    } else {
+        rect.left() + 10.0
+    };
+    ui.painter().circle_filled(
+        egui::pos2(center_x, rect.center().y),
+        7.0,
+        Color32::from_rgb(246, 246, 246),
+    );
+    response
 }
 
 fn status_badge(ui: &mut egui::Ui, label: &str) {
@@ -1777,10 +1923,10 @@ impl eframe::App for SettingsApp {
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
                                 match self.page {
-                                    Page::Settings => self.show_settings(ui),
+                                    Page::Home => self.show_home(ui),
                                     Page::Widgets => self.show_widgets(ui),
                                     Page::Plugins => self.show_plugins(ui),
-                                    Page::MaterialLab => self.show_material_lab(ui),
+                                    Page::Settings => self.show_settings(ui),
                                 }
                                 if let Some(notice) = &self.notice {
                                     ui.add_space(10.0);
@@ -1799,6 +1945,7 @@ impl eframe::App for SettingsApp {
                             });
                     });
             });
+        self.show_details_modal(ctx);
     }
 }
 
@@ -1807,7 +1954,7 @@ pub fn run(store_path: PathBuf) -> Result<(), String> {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size(Vec2::new(1180.0, 760.0))
             .with_min_inner_size(Vec2::new(900.0, 640.0))
-            .with_title("PaperPC — Definições"),
+            .with_title("PaperPC"),
         ..Default::default()
     };
 
