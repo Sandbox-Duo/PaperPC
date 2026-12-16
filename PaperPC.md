@@ -16,7 +16,7 @@ Aplicação open source em Rust para personalização segura do Windows: wallpap
 
 ## O que existe
 
-- `apps/paperpc`: CLI de configuração/diagnóstico, UI egui liquid-inspired e pré-visualização de imagens.
+- `apps/paperpc`: CLI de configuração/diagnóstico, UI egui com páginas de configuração, widgets, plugins e Material Lab, e pré-visualização de imagens.
 - `paperpc ui`: catálogo informativo de sete widgets e quatro plugins, com valores base não persistidos; não há runtime de extensões.
 - `crates/paperpc-config`: validação Lua isolada, estado activo, hot reload e diagnóstico.
 - `crates/paperpc-core`: política de visibilidade e modelos declarativos; Clock sem rendering.
@@ -43,7 +43,7 @@ Verificação habitual: `cargo fmt --all -- --check` e `cargo test --workspace`.
 O ciclo Lua valida scripts numa VM limitada (ADR 0002), usa um Job Object (ADR 0003) e conserva a última configuração válida (ADR 0004). O hot reload e a serialização das aplicações estão implementados (ADRs 0009 e 0010); rollback de efeitos do sistema e runtime de extensões continuam por definir.
 
 - `wgpu` 26.0.1 é o backend GPU adotado (MIT/Apache-2.0, DX12/Vulkan no Windows, MSRV 1.84), sem alterar o MSRV 1.85 do workspace; ver ADR 0012.
-- A UI utiliza egui; não usa LiquidRust nem oferece blur/transparência nativos. A personalização da taskbar depende de APIs públicas suportadas.
+- A UI utiliza egui; não usa LiquidRust nem oferece blur/transparência nativos. O Material Lab apresenta uma simulação visual local desenhada em egui, não refração/blur real de framebuffer nem efeitos aplicados ao desktop. A personalização da taskbar depende de APIs públicas suportadas.
 - `render bench` mede o ciclo com desenho vazio, não o custo do backend ou FPS do monitor.
 - O overlay de wallpaper aceita BMP; projetos Wallpaper Engine (`scene.pkg`/`.dxs`) continuam sem suporte. O comando permanece ativo até Ctrl+C, salvo `--duration`.
 

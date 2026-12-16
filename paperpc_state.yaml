@@ -1,12 +1,12 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 32
+current_turn: 33
 branch: liquid-glass-ui
 
 status:
   implemented:
     - "CLI de configuração: validação Lua isolada, estado ativo, hot reload, diagnóstico, gestão declarativa de widgets/plugins."
-    - "UI egui liquid-inspired com bandeja, catálogo de sete widgets e quatro plugins; os valores base são informativos."
+    - "UI egui com bandeja, catálogo de sete widgets e quatro plugins, e Material Lab liquid-inspired com quatro presets e 18 controlos de preview local."
     - "Ciclo de rendering com política Active/Reduced/Paused, métricas e protótipo GDI."
     - "Backend wgpu/WGSL para BMP, preview GPU e overlay persistente por monitor; o overlay reage a mudanças de resolução (WM_DISPLAYCHANGE/WM_SIZE)."
   missing:
@@ -20,11 +20,13 @@ branches:
   settings-ui: "UI e catálogo integrados em main; branch local/remota eliminada após confirmar ancestralidade."
   wallpapers-gpu-system: "Renderer GPU e protótipo integrados em main; branch local/remota eliminada após confirmar ancestralidade."
   windows-gpu-system: "Sem commits exclusivos face a main; branch remota apagada após integração."
+  liquid-glass-ui: "Material Lab Liquid Glass com preview local, sem blur/refração de framebuffer."
 
 decisions:
   - "Sem DLL injection, hooks em processos alheios ou elevação silenciosa."
   - "O catálogo de extensões não executa código, não persiste opções individuais e começa desativado."
   - "A UI usa egui; não há LiquidRust, blur ou transparência nativa."
+  - "O Material Lab é uma simulação visual local; não aplica refração/blur de framebuffer nem efeitos ao desktop."
   - "wgpu 26.0.1 usa DX12/Vulkan sem alterar o MSRV 1.85 do workspace."
   - "O overlay é persistente enquanto o comando corre, mas não altera o wallpaper persistente do Windows."
   - "O overlay persistente usa uma janela DPI-aware por monitor e a política Active/Reduced/Paused; pode cobrir ícones."
@@ -39,14 +41,12 @@ known_issues:
   - "O Job Object limita processo/tempo/memória, mas não nega acesso a ficheiros ou rede."
 
 last_change:
-  summary: "Overlay de wallpaper reage a WM_DISPLAYCHANGE/WM_SIZE: reposiciona a janela para o retângulo atual do monitor e regenera a textura exata à nova resolução."
+  summary: "Adiciona o Material Lab Liquid Glass à UI egui, com fundo de fitas cromadas, preview de lente arrastável, quatro presets e 18 controlos locais."
   files:
-    - "apps/paperpc/src/main.rs"
-    - "crates/paperpc-platform-windows/src/window.rs"
-    - "docs/decisions/0018-persistent-multimonitor-wallpaper-overlay.md"
-    - "docs/architecture.md"
+    - "apps/paperpc/src/ui.rs"
+    - "PaperPC.md"
     - "paperpc_state.yaml"
-  tests: "cargo fmt --all -- --check; cargo test -p paperpc-platform-windows (23), -p paperpc-renderer (22), -p paperpc-core (13), -p paperpc-config (34) — todos passam; cargo build -p paperpc com ui.rs do HEAD passa. Smoke test manual com overlay ativo: 1920x1080 -> 1280x720 -> 1920x1080, sem falhas e com log de reconfiguração da textura."
-  limitations: "`apps/paperpc/src/ui.rs` tem trabalho alheio não commitado (laboratório de material) que atualmente não compila; não foi tocado. Breve pausa do overlay durante a transição de resolução (janela de transição do Windows). Hot-plug completo, 2K/4K real, confirmação visual e controlo pela UI/bandeja continuam por fazer. Wallpaper Engine .pkg/.dxs não são suportados."
+  tests: "`cargo fmt --all -- --check`, `cargo check -p paperpc`, `cargo test -p paperpc` (15 testes) e `cargo build -p paperpc` passam. O Material Lab foi aberto visualmente; a interação com presets/arrastamento não foi validada porque houve atividade do utilizador na janela."
+  limitations: "O Material Lab é uma demonstração pintada em egui: refração, blur de framebuffer e integração com o renderer não existem; os controlos não são persistidos nem aplicados ao desktop. O seletor Light/Auto/Dark ainda não altera toda a paleta personalizada. Wallpaper Engine .pkg/.dxs não são suportados."
 
-next_prompt: "Terminar o trabalho em curso em ui.rs, confirmar visualmente o wallpaper no desktop e ligar o controlo do overlay à UI/bandeja, mantendo auto-arranque desativado e sem suporte especulativo a Wallpaper Engine."
+next_prompt: "Continuar a refinar a UI egui em mudanças pequenas: validar presets/arrastamento e responsividade do Material Lab, tornar o seletor de tema coerente com a paleta e preservar o estado vazio/desativado do catálogo. Não integrar efeitos de framebuffer nem alterar o renderer de wallpaper sem requisito verificável."
