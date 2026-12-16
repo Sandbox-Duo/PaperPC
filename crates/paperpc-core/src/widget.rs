@@ -213,6 +213,33 @@ pub fn contain_failure(state: &mut WidgetState, error: impl Into<String>) {
     *state = WidgetState::Failed(message);
 }
 
+/// Manifesto do widget Clock. É o único widget declarado nesta fatia.
+pub fn clock_manifest() -> WidgetManifest {
+    WidgetManifest::new("clock", "Relógio", "0.1.0", &[Capability::Clock])
+        .expect("o manifesto do Clock é válido")
+}
+
+/// Estado declarativo do Clock: inativo se não estiver na lista de ativos,
+/// ativo se tiver a capacidade `Clock` concedida e falhado se faltar.
+///
+/// Não executa nem desenha nada; não assume outras extensões.
+pub fn clock_state(
+    enabled_ids: &[String],
+    granted: &Permissions,
+) -> Result<WidgetState, WidgetError> {
+    let manifest = clock_manifest();
+    if !enabled_ids.iter().any(|id| id == manifest.id.as_str()) {
+        return Ok(WidgetState::Inactive);
+    }
+    match activate(ActivationRequest {
+        manifest,
+        granted: granted.clone(),
+    }) {
+        Ok(_) => Ok(WidgetState::Active),
+        Err(error) => Ok(WidgetState::Failed(error.message().to_owned())),
+    }
+}
+
 /// Um gate simples de renderização de widgets: só ativos e visíveis desenham.
 pub fn should_draw(state: &WidgetState, rendering: crate::visibility::RenderingState) -> bool {
     matches!(state, WidgetState::Active)
@@ -280,6 +307,47 @@ mod tests {
             RenderingState::Active
         ));
         assert!(!should_draw(&WidgetState::Inactive, RenderingState::Active));
+    }
+
+    #[test]
+    fn clock_manifest_is_valid_and_named_clock() {
+        let manifest = clock_manifest();
+        assert_eq!(manifest.id.as_str(), "clock");
+        assert_eq!(manifest.name, "Relógio");
+        assert!(manifest.requested.contains(&Capability::Clock));
+    }
+
+    #[test]
+    fn clock_is_inactive_when_not_explicitly_enabled() {
+        let granted = Permissions::from_capabilities([Capability::Clock]);
+        let state = clock_state(&[], &granted).unwrap();
+        assert_eq!(state, WidgetState::Inactive);
+        // Outros ids não fazem o clock ficar ativo.
+        let others = vec!["weather".to_owned()];
+        assert_eq!(
+            clock_state(&others, &granted).unwrap(),
+            WidgetState::Inactive
+        );
+    }
+
+    #[test]
+    fn clock_is_active_only_with_capability_granted() {
+        let enabled = vec!["clock".to_owned()];
+        let state = clock_state(
+            &enabled,
+            &Permissions::from_capabilities([Capability::Clock]),
+        )
+        .unwrap();
+        assert_eq!(state, WidgetState::Active);
+
+        let failed = clock_state(&enabled, &Permissions::none()).unwrap();
+        assert_eq!(
+            failed,
+            WidgetState::Failed(
+                "widget 'clock' pediu a capacidade 'clock' sem permissão".to_owned()
+            )
+        );
+        assert!(!should_draw(&failed, RenderingState::Active));
     }
 
     #[test]

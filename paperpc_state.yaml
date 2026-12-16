@@ -37,6 +37,9 @@ completed:
   - "Validação da fatia: 70 testes passam em `cargo test --workspace`; `cargo fmt --all -- --check` passa."
   - "Validação manual: config apply/show/validate/doctor, help/version, `image preview` e `config watch` com alteração real do ficheiro."
   - "Atualizados PaperPC.md, README.md, docs/architecture.md, docs/project-map.md, docs/commands.md, docs/branches/integration.md e ADRs 0002-0012."
+  - "Widget Clock declarativo mínimo em paperpc-core::widget: clock_manifest (id 'clock', capacidade 'clock') e clock_state (Inactive sem id ativo, Active com id ativo + capacidade concedida, Failed sem capacidade); 3 testes."
+  - "CLI `config widgets` lista apenas os widgets explicitamente ativos no estado (vazio por omissão); não ativa nem assume extensões inexistentes."
+  - "Validação da fatia Clock: 73 testes passam em `cargo test --workspace`; `cargo fmt --all -- --check` passa."
 branches:
   personalizacao:
     owner: "agente"
@@ -74,6 +77,8 @@ decisions:
   - "Widgets começam pelo domínio declarativo (ADR 0011); UI/rendering de widgets pertence à frente de rendering."
   - "Widgets/plugins ativos são listas declarativas no schema e no estado (ADR 0012); enable/disable só altera o estado, não carrega código."
   - "Visualização da configuração ativa em texto estruturado (`config tree`); não há UI gráfica."
+  - "Clock é o único widget declarado (sem catálogo nem configuração padrão com todos os widgets/plugins); `config widgets` só mostra ids ativos no estado."
+  - "Sem permissões concedidas na CLI, o Clock ativo em `config widgets` aparece como falhado; não há modo seguro para conceder capacidades ainda."
 known_issues:
   - "Job Object não nega ficheiros/rede; a contenção de acesso depende da remoção de APIs Lua."
   - "Um processo que retenha o lock mais de 2 s faz futuras aplicações falharem com erro explícito."
@@ -87,4 +92,4 @@ known_issues:
   - "`Capability`/`Permissions` são regras declarativas: não demonstram isolamento em runtime."
   - "A construção exige compilador C e Windows; ainda não existe wallpaper, overlay, plugins ou taskbar."
   - "Os ids de widget/plugin já são consistentes entre configuração e modelo core, mas não existe catálogo/runtime para validar existência."
-next_prompt: "Implementar apenas o widget Clock declarativo mínimo: manifest/estado, teste e CLI de diagnóstico para ativos; não gerar catálogo completo nem config padrão com todos os widgets/plugins."
+next_prompt: "Definir um mecanismo seguro de concessão de capacidades (ex.: secção de permissões no schema/estado) sem gerar catálogo completo nem configuração padrão com todos os widgets/plugins."

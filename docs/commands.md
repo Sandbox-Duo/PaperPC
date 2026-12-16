@@ -14,6 +14,7 @@ paperpc config show
 paperpc config watch <ficheiro.lua>
 paperpc config doctor [ficheiro.lua]
 paperpc config tree
+paperpc config widgets
 paperpc config enable <widget|plugin> <identificador>
 paperpc config disable <widget|plugin> <identificador>
 
@@ -28,6 +29,7 @@ paperpc image preview <ficheiro.bmp>
 | `config watch` | Aplica e observa alterações; termina após a duração | `0`, ou `1` se o ficheiro inicial faltar |
 | `config doctor` | Compara estado ativo e fonte opcional | `0` saudável, `1` com erros |
 | `config tree` | Mostra a configuração ativa em árvore | `0`, ou `1` se o estado estiver corrompido |
+| `config widgets` | Lista apenas os widgets explicitamente ativos (nunca lista extensões não ativadas) | `0`, ou `1` se o estado estiver corrompido |
 | `config enable/disable` | Ativa/desativa um widget ou plugin no estado ativo (idempotente) | `0`, `1` se id inválido ou sem estado ativo |
 | `image preview` | Abre uma janela GDI 640×360 durante 2 s | `0`, ou `1` em falha |
 
@@ -80,3 +82,5 @@ plugin=theme-engine
 ```
 
 `image.fit`, `widget` e `plugin` são opcionais ao ler estados antigos (assumem `cover` e listas vazias). O formato é interno e sem promessa de compatibilidade entre versões.
+
+O único widget declarativo implementado é o Clock (`id = "clock"`, capacidade `clock`, manifesto em `paperpc_core::widget::clock_manifest`). Num estado com `widget=clock`, `config widgets` mostra `widget clock (falhado: ...)` porque a CLI ainda não tem permissões concedidas; não ativa nem assume outros widgets.

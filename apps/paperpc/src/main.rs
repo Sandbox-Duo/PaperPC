@@ -6,6 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use paperpc_config::store::{ConfigStore, ExtensionKind};
 use paperpc_config::watch::{fingerprint, Debounce};
 use paperpc_config::ImageFit;
+use paperpc_core::widget::{clock_state, Permissions, WidgetState};
 use paperpc_core::PRODUCT_NAME;
 use paperpc_platform_windows::image::{Fit, StaticImage};
 use paperpc_platform_windows::window::Window;
@@ -22,6 +23,7 @@ enum Command {
     Doctor(Option<PathBuf>),
     Enable(ExtensionKind, String),
     Disable(ExtensionKind, String),
+    Widgets,
     Tree,
     Preview(PathBuf),
     /// Comandos internos usados apenas pelo processo isolado; não aparecem em `--help`.
@@ -55,6 +57,7 @@ fn main() -> ExitCode {
         Ok(Command::Doctor(source)) => show_diagnosis(source.as_deref()),
         Ok(Command::Enable(kind, id)) => set_extension(kind, &id, true),
         Ok(Command::Disable(kind, id)) => set_extension(kind, &id, false),
+        Ok(Command::Widgets) => list_widgets(),
         Ok(Command::Tree) => show_tree(),
         Ok(Command::Preview(path)) => preview_image(&path),
         Ok(Command::ValidateWorker(path)) => validate_and_report(&path),
@@ -187,6 +190,45 @@ fn set_extension(kind: ExtensionKind, id: &str, enabled: bool) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn list_widgets() -> ExitCode {
+    let config = match ConfigStore::new(store_path()).current() {
+        Ok(Some(config)) => config,
+        Ok(None) => {
+            println!("Sem configuração ativa.");
+            return ExitCode::SUCCESS;
+        }
+        Err(error) => {
+            eprintln!("Estado ativo inválido: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    if config.widgets.enabled.is_empty() {
+        println!("Nenhum widget ativo.");
+        return ExitCode::SUCCESS;
+    }
+
+    // O Clock é o único widget cuja implementação declarativa existe.
+    // Qualquer outro id surge apenas por estar no estado ativo, sem ser
+    // assumido um widget/plugin inexistente: é reportado sem estado ativo.
+    let granted = Permissions::none();
+    for id in &config.widgets.enabled {
+        if id == "clock" {
+            match clock_state(&config.widgets.enabled, &granted) {
+                Ok(WidgetState::Active) => println!("widget {id} (ativo)"),
+                Ok(WidgetState::Inactive) => println!("widget {id} (inativo)"),
+                Ok(WidgetState::Failed(reason)) => {
+                    println!("widget {id} (falhado: {reason})")
+                }
+                Err(error) => println!("widget {id} (erro: {error})"),
+            }
+        } else {
+            println!("widget {id} (sem estado; sem implementação)");
+        }
+    }
+    ExitCode::SUCCESS
 }
 
 fn show_tree() -> ExitCode {
@@ -411,6 +453,10 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> Result<Command, Stri
                     reject_extra(args)?;
                     Ok(Command::Tree)
                 }
+                "widgets" => {
+                    reject_extra(args)?;
+                    Ok(Command::Widgets)
+                }
                 "enable" | "disable" => {
                     let usage =
                         format!("uso: paperpc config {action} <widget|plugin> <identificador>");
@@ -490,6 +536,7 @@ fn print_help() {
     println!("  watch <ficheiro.lua>     Observa alterações e reaplica configurações válidas");
     println!("  doctor [ficheiro.lua]    Diagnostica o estado ativo e, opcionalmente, uma fonte");
     println!("  tree                     Mostra a configuração ativa em árvore");
+    println!("  widgets                  Lista apenas os widgets explicitamente ativos");
     println!("  enable <widget|plugin> <id>   Ativa um widget ou plugin no estado ativo");
     println!("  disable <widget|plugin> <id>  Desativa um widget ou plugin no estado ativo");
     println!();
@@ -588,6 +635,8 @@ mod tests {
             ))
         );
         assert_eq!(parse(&["config", "tree"]), Ok(Command::Tree));
+        assert_eq!(parse(&["config", "widgets"]), Ok(Command::Widgets));
+        assert!(parse(&["config", "widgets", "extra"]).is_err());
         assert!(parse(&["config", "enable"]).is_err());
         assert!(parse(&["config", "enable", "widget"]).is_err());
         assert!(parse(&["config", "enable", "other", "clock"]).is_err());
