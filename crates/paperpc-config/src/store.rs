@@ -443,33 +443,16 @@ mod tests {
     }
 
     #[test]
-    fn widget_options_roundtrip_and_survive_disabling_the_widget() {
+    fn legacy_fake_widget_options_are_rejected() {
         let store = ConfigStore::new(temp_path("widget-options"));
-        let mut expected = config(ThemeMode::Dark);
-        expected.widgets.enabled.push("clock".to_owned());
-        expected.widget_options.insert(
+        let mut legacy = config(ThemeMode::Dark);
+        legacy.widget_options.insert(
             "clock".to_owned(),
-            [
-                ("show_seconds".to_owned(), WidgetOptionValue::Boolean(true)),
-                (
-                    "time_format".to_owned(),
-                    WidgetOptionValue::Text("12h".to_owned()),
-                ),
-            ]
-            .into_iter()
-            .collect(),
+            [("show_seconds".to_owned(), WidgetOptionValue::Boolean(true))]
+                .into_iter()
+                .collect(),
         );
-
-        store.apply(&expected).unwrap();
-        assert_eq!(store.current().unwrap(), Some(expected.clone()));
-        let serialized = fs::read_to_string(store.path()).unwrap();
-        assert!(serialized.contains("widget-option.clock.show_seconds=true"));
-        assert!(serialized.contains("widget-option.clock.time_format=12h"));
-
-        let disabled = store.disable(ExtensionKind::Widget, "clock").unwrap();
-        assert!(disabled.widgets.enabled.is_empty());
-        assert_eq!(disabled.widget_options, expected.widget_options);
-
+        assert!(store.apply(&legacy).is_err());
         let _ = fs::remove_file(store.path());
         let _ = fs::remove_file(lock_path_for(store.path()));
     }

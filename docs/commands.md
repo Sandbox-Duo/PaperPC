@@ -75,38 +75,15 @@ return {
 }
 ```
 
-`widgets` e `plugins` são listas opcionais de IDs: quando omitidas, ficam vazias. `widget_options` é uma tabela opcional de opções explícitas; omiti-la ou usar `{}` não gera configurações predefinidas. Os IDs continuam a ser declarados separadamente. Identificadores: minúsculas, dígitos, `-` e `_`, até 64 caracteres; cada lista tem de ser contínua, sem duplicados ou chaves nomeadas, e aceita até 256 IDs.
-
-Exemplo opt-in para o Clock:
+`widgets` e `plugins` são listas opcionais de IDs: quando omitidas, ficam vazias. `widget_options` é uma tabela opcional de opções explícitas; omiti-la ou usar `{}` não gera configurações predefinidas. Os widgets/plugins de demonstração sem runtime foram removidos do catálogo e as suas `widget_options` (`clock`, `calendar`, `weather`, `system-monitor`, `battery-power`, `volume-mixer`, `media-controls`) são rejeitadas. O único plugin real actual é `notchtiva`. O novo esquema Lua de personalização total (ADR 0023) será definido numa fatia própria.
 
 ```lua
 return {
     schema_version = 1,
     theme = { mode = "system" },
-    widgets = { "clock" },
-    widget_options = {
-        clock = {
-            time_format = "24h",
-            timezone = "local",
-            show_seconds = false,
-        },
-    },
+    plugins = { "notchtiva" },
 }
 ```
-
-Opções actualmente validadas:
-
-| Widget | Opções e valores aceites |
-|---|---|
-| `clock` | `time_format`: `12h`/`24h`; `timezone`: `local`; `show_seconds`: booleano |
-| `calendar` | `week_starts_on`: `monday`/`sunday`; `show_week_numbers`: booleano; `source`: `local` |
-| `weather` | `units`: `metric`/`imperial`; `location`: texto até 128 bytes; `refresh_minutes`: 5–120; `network`: apenas `off` |
-| `system-monitor` | `metrics`: lista separada por vírgulas de `cpu` e/ou `memory`; `refresh_seconds`: 1–60 |
-| `battery-power` | `refresh_seconds`: 1–300; `low_battery_percent`: 1–100; `automatic_actions`: apenas `false` |
-| `volume-mixer` | `scope`: apenas `active_apps`; `remember_app_levels` e `automatic_changes`: apenas `false` |
-| `media-controls` | `source`: apenas `system_media_sessions`; `show_album_art`: booleano; `autoplay`: apenas `false` |
-
-As opções podem ser guardadas mesmo com o widget desactivado; só a lista `widgets` determina o que está declarado. Nenhuma opção activa permissões. Os valores são lidos e mostrados pela UI/CLI, mas **o runtime ainda não desenha nem executa os widgets**; rede, alterações automáticas e controlos do sistema continuam indisponíveis.
 
 Regras:
 
@@ -133,4 +110,4 @@ plugin=theme-engine
 
 `image.fit`, `widget`, `widget-option.*` e `plugin` são opcionais ao ler estados antigos (assumem `cover` e listas vazias). O formato é interno e sem promessa de compatibilidade entre versões.
 
-O único manifesto e regra de ciclo declarativos no core continuam a ser do Clock (`id = "clock"`, capacidade `clock`, manifesto em `paperpc_core::widget::clock_manifest`). Os outros widgets ainda não têm runtime visual. Notchtiva corre como processo externo gerido pela UI; os restantes plugins do catálogo são identificações sem runtime.
+O manifesto declarativo `clock` continua apenas no core como modelo de testes; já não é apresentado no catálogo da UI nem aceita `widget_options`. Notchtiva é o único plugin real e corre embutido no processo PaperPC (ADR 0022). WindowsNoBarHelper e o host WebView2 partilhado estão definidos no ADR 0023 e serão adicionados quando tiverem runtime real.

@@ -529,29 +529,11 @@ fn parse_widget_option_value(path: &str, value: Value) -> Result<WidgetOptionVal
 pub(crate) fn parse_widget_option_text(
     widget: &str,
     key: &str,
-    value: &str,
+    _value: &str,
 ) -> Result<WidgetOptionValue, ConfigError> {
-    let path = format!("widget_options.{widget}.{key}");
-    let option = match option_kind(widget, key) {
-        Some(WidgetOptionKind::Text) => WidgetOptionValue::Text(value.to_owned()),
-        Some(WidgetOptionKind::Boolean) => WidgetOptionValue::Boolean(
-            value
-                .parse()
-                .map_err(|_| ConfigError::new(format!("{path} deve ser true ou false")))?,
-        ),
-        Some(WidgetOptionKind::Integer) => WidgetOptionValue::Integer(
-            value
-                .parse()
-                .map_err(|_| ConfigError::new(format!("{path} deve ser um inteiro")))?,
-        ),
-        None => {
-            return Err(ConfigError::new(format!(
-                "{path} não é uma opção reconhecida"
-            )))
-        }
-    };
-    validate_widget_option(widget, key, &option)?;
-    Ok(option)
+    Err(ConfigError::new(format!(
+        "widget_options.{widget}.{key} não é uma opção reconhecida"
+    )))
 }
 
 pub(crate) fn validate_widget_options(options: &WidgetOptions) -> Result<(), ConfigError> {
@@ -573,119 +555,18 @@ pub(crate) fn validate_widget_options(options: &WidgetOptions) -> Result<(), Con
     Ok(())
 }
 
-#[derive(Clone, Copy)]
-enum WidgetOptionKind {
-    Text,
-    Boolean,
-    Integer,
-}
-
-fn option_kind(widget: &str, key: &str) -> Option<WidgetOptionKind> {
-    use WidgetOptionKind::{Boolean, Integer, Text};
-
-    match (widget, key) {
-        ("clock", "time_format" | "timezone")
-        | ("calendar", "week_starts_on" | "source")
-        | ("weather", "units" | "location" | "network")
-        | ("system-monitor", "metrics")
-        | ("volume-mixer", "scope")
-        | ("media-controls", "source") => Some(Text),
-        ("clock", "show_seconds")
-        | ("calendar", "show_week_numbers")
-        | ("battery-power", "automatic_actions")
-        | ("volume-mixer", "remember_app_levels" | "automatic_changes")
-        | ("media-controls", "show_album_art" | "autoplay") => Some(Boolean),
-        ("weather", "refresh_minutes")
-        | ("system-monitor", "refresh_seconds")
-        | ("battery-power", "refresh_seconds")
-        | ("battery-power", "low_battery_percent") => Some(Integer),
-        _ => None,
-    }
-}
-
-fn is_supported_widget(widget: &str) -> bool {
-    matches!(
-        widget,
-        "clock"
-            | "calendar"
-            | "weather"
-            | "system-monitor"
-            | "battery-power"
-            | "volume-mixer"
-            | "media-controls"
-    )
+fn is_supported_widget(_widget: &str) -> bool {
+    false
 }
 
 fn validate_widget_option(
     widget: &str,
     key: &str,
-    value: &WidgetOptionValue,
+    _value: &WidgetOptionValue,
 ) -> Result<(), ConfigError> {
-    use WidgetOptionValue::{Boolean, Integer, Text};
-
-    let path = format!("widget_options.{widget}.{key}");
-    if let Text(value) = value {
-        if value.is_empty()
-            || value.len() > 128
-            || value.trim() != value
-            || value.chars().any(char::is_control)
-        {
-            return Err(ConfigError::new(format!(
-                "{path} deve ser texto sem espaços exteriores, controlos ou exceder 128 bytes"
-            )));
-        }
-    }
-    let invalid = || {
-        ConfigError::new(format!(
-            "{path} tem um valor inválido ou ainda não suportado"
-        ))
-    };
-    let valid = match (widget, key, value) {
-        ("clock", "time_format", Text(value)) => matches!(value.as_str(), "12h" | "24h"),
-        ("clock", "timezone", Text(value)) => value == "local",
-        ("clock", "show_seconds", Boolean(_)) => true,
-        ("calendar", "week_starts_on", Text(value)) => {
-            matches!(value.as_str(), "monday" | "sunday")
-        }
-        ("calendar", "show_week_numbers", Boolean(_)) => true,
-        ("calendar", "source", Text(value)) => value == "local",
-        ("weather", "units", Text(value)) => matches!(value.as_str(), "metric" | "imperial"),
-        ("weather", "location", Text(_)) => true,
-        ("weather", "refresh_minutes", Integer(value)) => (5..=120).contains(value),
-        ("weather", "network", Text(value)) => value == "off",
-        ("system-monitor", "metrics", Text(value)) => valid_metrics(value),
-        ("system-monitor", "refresh_seconds", Integer(value)) => (1..=60).contains(value),
-        ("battery-power", "refresh_seconds", Integer(value)) => (1..=300).contains(value),
-        ("battery-power", "low_battery_percent", Integer(value)) => (1..=100).contains(value),
-        ("battery-power", "automatic_actions", Boolean(value)) => !value,
-        ("volume-mixer", "scope", Text(value)) => value == "active_apps",
-        ("volume-mixer", "remember_app_levels" | "automatic_changes", Boolean(value)) => !value,
-        ("media-controls", "source", Text(value)) => value == "system_media_sessions",
-        ("media-controls", "show_album_art", Boolean(_)) => true,
-        ("media-controls", "autoplay", Boolean(value)) => !value,
-        _ => {
-            return Err(ConfigError::new(format!(
-                "{path} não é uma opção reconhecida"
-            )))
-        }
-    };
-    if valid {
-        Ok(())
-    } else {
-        Err(invalid())
-    }
-}
-
-fn valid_metrics(value: &str) -> bool {
-    let metrics: Vec<_> = value.split(',').collect();
-    !metrics.is_empty()
-        && metrics
-            .iter()
-            .all(|metric| matches!(*metric, "cpu" | "memory"))
-        && metrics
-            .iter()
-            .enumerate()
-            .all(|(index, metric)| metrics[..index].iter().all(|previous| previous != metric))
+    Err(ConfigError::new(format!(
+        "widget_options.{widget}.{key} não é uma opção reconhecida"
+    )))
 }
 
 /// Valida uma lista de identificadores: tabela de sequência de textos, sem duplicados.
@@ -883,35 +764,18 @@ mod tests {
     }
 
     #[test]
-    fn accepts_explicit_options_for_all_catalog_widgets_without_activating_them() {
-        let config = validate_lua(
-            r#"return {
-                schema_version = 1,
-                theme = { mode = "dark" },
-                widgets = {},
-                widget_options = {
-                    clock = { time_format = "12h", timezone = "local", show_seconds = true },
-                    calendar = { week_starts_on = "sunday", show_week_numbers = true, source = "local" },
-                    weather = { units = "imperial", location = "Porto", refresh_minutes = 45, network = "off" },
-                    ["system-monitor"] = { metrics = "cpu", refresh_seconds = 5 },
-                    ["battery-power"] = { refresh_seconds = 15, low_battery_percent = 25, automatic_actions = false },
-                    ["volume-mixer"] = { scope = "active_apps", remember_app_levels = false, automatic_changes = false },
-                    ["media-controls"] = { source = "system_media_sessions", show_album_art = true, autoplay = false },
-                },
-            }"#,
-        )
-        .unwrap();
-
-        assert!(config.widgets.enabled.is_empty());
-        assert_eq!(config.widget_options.len(), 7);
-        assert_eq!(
-            config.widget_options["clock"]["show_seconds"],
-            WidgetOptionValue::Boolean(true)
-        );
-        assert_eq!(
-            config.widget_options["weather"]["refresh_minutes"],
-            WidgetOptionValue::Integer(45)
-        );
+    fn rejects_legacy_fake_widget_options_without_activating_them() {
+        for source in [
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { clock = { time_format = "12h" } } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { calendar = { week_starts_on = "sunday" } } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { weather = { units = "metric" } } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { ["system-monitor"] = { metrics = "cpu" } } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { ["battery-power"] = { refresh_seconds = 15 } } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { ["volume-mixer"] = { scope = "active_apps" } } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { ["media-controls"] = { source = "system_media_sessions" } } }"#,
+        ] {
+            assert!(validate_lua(source).is_err(), "devia rejeitar: {source}");
+        }
     }
 
     #[test]
@@ -928,8 +792,6 @@ mod tests {
 
     #[test]
     fn rejects_empty_or_unknown_widget_option_tables() {
-        // `widget_options = {}` é uma tabela explícita sem entradas: equivalente
-        // a omitir `widget_options` (nenhuma opção definida).
         assert!(validate_lua(
             r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = {} }"#
         )
@@ -938,12 +800,7 @@ mod tests {
             r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { clock = {} } }"#,
             r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { clock = { unknown = "value" } } }"#,
         ] {
-            let result = validate_lua(source);
-            if source.contains("clock = {}") {
-                assert!(result.unwrap_err().message().contains("não contém opções"));
-            } else {
-                assert!(result.is_err(), "devia rejeitar: {source}");
-            }
+            assert!(validate_lua(source).is_err(), "devia rejeitar: {source}");
         }
     }
 

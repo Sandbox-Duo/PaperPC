@@ -17,7 +17,7 @@ Aplicação open source em Rust para personalização do Windows: wallpapers, wi
 ## O que existe
 
 - `apps/paperpc`: CLI de configuração/diagnóstico, UI egui com páginas de configuração, widgets, plugins e Material Lab, e pré-visualização de imagens.
-- `paperpc ui`: interface egui escura com barra superior e abas (estilo Windhawk), catálogo em cartões de widgets e plugins; Notchtiva é embutido no processo PaperPC (`crates/notchtiva-embedded`) e activado/iniciado/parado pela página Plugins, sem executável externo. As opções Lua tipadas dos widgets são validadas, persistidas e inspeccionadas, mas ainda não são aplicadas por um runtime de widgets. A página Configuração inclui controlos explícitos de wallpaper BMP (iniciar, pausar/retomar, parar e estado), replicados na bandeja para pausa/paragem; nada arranca por omissão e fechar para a bandeja mantém o wallpaper.
+- `paperpc ui`: interface egui escura com barra superior e abas (estilo Windhawk), catálogo apenas com extensões reais (Notchtiva por agora; widgets falsos removidos); Notchtiva é embutido no processo PaperPC (`crates/notchtiva-embedded`) e activado/iniciado/parado pela página Plugins, sem executável externo. A página Configuração inclui controlos explícitos de wallpaper BMP (iniciar, pausar/retomar, parar e estado), replicados na bandeja para pausa/paragem; nada arranca por omissão e fechar para a bandeja mantém o wallpaper.
 - `crates/paperpc-config`: validação Lua isolada, estado activo, hot reload e diagnóstico.
 - `crates/paperpc-core`: política de visibilidade e modelos declarativos; Clock sem rendering.
 - `crates/paperpc-renderer`: ciclo de frames, leitores estáticos BMP/PNG/JPEG, UV e métricas sem dependência de backend.

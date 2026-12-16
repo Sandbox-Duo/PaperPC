@@ -699,12 +699,16 @@ pub fn set_overlay_click_through(window: &WebviewWindow, click_through: bool) {
         unsafe {
             let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             let strip = (WS_EX_APPWINDOW.0 | WS_EX_WINDOWEDGE.0) as isize;
-            let keep = (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) as isize;
+            let keep = WS_EX_TOOLWINDOW.0 as isize;
             let hit_bits = (WS_EX_TRANSPARENT.0 | WS_EX_LAYERED.0) as isize;
+            // Click-through while the cursor is outside the island. When the
+            // pointer enters the interactive surface, drop WS_EX_NOACTIVATE so
+            // a click can activate the WebView2 and keyboard input reaches
+            // text fields (otherwise typing is silently discarded).
             let next = if click_through {
-                (ex & !strip) | keep | hit_bits
+                (ex & !strip) | keep | hit_bits | WS_EX_NOACTIVATE.0 as isize
             } else {
-                ((ex & !strip) | keep) & !hit_bits
+                ((ex & !strip) | keep) & !hit_bits & !(WS_EX_NOACTIVATE.0 as isize)
             };
             if next != ex {
                 SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
