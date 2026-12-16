@@ -1,84 +1,291 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="PaperPC documentation: wallpapers, extensions, Lua configuration, installation and builds.">
-  <title>PaperPC — documentation</title>
+  <meta name="description" content="PaperPC docs for installation, wallpapers, extensions, Lua configuration and Windows development.">
+  <meta name="theme-color" content="#111318">
+  <meta property="og:title" content="PaperPC Documentation">
+  <meta property="og:description" content="Everything you need to customize, configure and take control of your Windows experience with PaperPC.">
+  <title>PaperPC Documentation — Make Windows yours</title>
+  <link rel="icon" href="../assets/PaperPC-32x32.ico">
   <link rel="stylesheet" href="../assets/site.css">
+  <script defer src="../assets/site.js"></script>
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
   <header class="topbar">
-    <a class="brand" href="../">PaperPC <span aria-hidden="true">/</span> Docs</a>
-    <nav class="languages" aria-label="Language">
+    <a class="brand" href="./" aria-label="PaperPC Documentation — home">
+      <img src="../assets/PaperPC-32x32.ico" alt="">
+      <span>PaperPC</span><span class="brand-divider">Documentation</span>
+    </a>
+    <nav class="header-links" aria-label="Main navigation">
+      <a href="#overview" aria-current="page">Documentation</a>
+      <a href="https://github.com/Sandbox-Duo/PaperPC" target="_blank" rel="noreferrer">GitHub</a>
+    </nav>
+    <nav class="locale-switcher" aria-label="Language">
       <a href="../">PT-PT</a>
       <a href="../pt-BR/">PT-BR</a>
-      <a href="./" aria-current="page">English</a>
+      <a href="./" aria-current="page">EN</a>
       <a href="../zh-CN/">中文</a>
     </nav>
-  </header>
-  <div class="hero">
-    <div class="eyebrow">Official documentation · Windows 10/11</div>
-    <h1>Make your desktop yours, with control.</h1>
-    <p class="lead">PaperPC manages animated wallpapers, widgets and plugins on Windows. This guide covers installation, supported Lua configuration, security boundaries and building the project.</p>
-    <div class="hero-actions">
-      <a class="button primary" href="https://github.com/Sandbox-Duo/PaperPC/releases">Download releases</a>
-      <a class="button" href="https://github.com/Sandbox-Duo/PaperPC">View source</a>
+    <div class="header-actions">
+      <button class="search-trigger" id="search-trigger" type="button" aria-label="Search documentation (Ctrl+K)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
+        <span>Search</span><kbd>Ctrl K</kbd>
+      </button>
+      <button class="icon-button" id="theme-toggle" type="button" aria-label="Switch to light mode" title="Switch to light mode"></button>
+      <button class="icon-button menu-toggle" id="sidebar-toggle" type="button" aria-label="Open navigation" aria-controls="docs-sidebar" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
+      </button>
     </div>
-  </div>
-  <div class="layout">
-    <nav class="toc" aria-label="On this page">
-      <strong>On this page</strong>
-      <a href="#overview">Overview</a>
-      <a href="#install">Install and run</a>
-      <a href="#features">Using PaperPC</a>
-      <a href="#lua">Lua configuration</a>
-      <a href="#extensions">Extensions and templates</a>
-      <a href="#cli">CLI</a>
-      <a href="#limits">Security and limits</a>
-      <a href="#troubleshooting">Troubleshooting</a>
-    </nav>
-    <main>
-      <section id="overview">
-        <h2>Overview</h2>
-        <p>PaperPC is a Rust application for Windows. Its egui interface includes a local wallpaper library, per-display playback controls, general settings, a visual showcase and an extension catalog. The project is under development; check the release notes before upgrading.</p>
-        <ul>
-          <li>Wallpapers: BMP, PNG, JPEG, animated GIF and video formats supported by the installed Windows Media Foundation codecs.</li>
-          <li>Existing extensions: the <code>notchtiva</code> plugin and <code>windows-no-bar-helper</code> widget; both are disabled by default.</li>
-          <li>Lua is validated, declarative configuration. It is not a scripting API for controlling every application feature.</li>
-        </ul>
-      </section>
-      <section id="install">
-        <h2>Install and run</h2>
-        <h3>Requirements</h3>
-        <ul>
-          <li>Windows 10/11 x64.</li>
-          <li>WebView2 Runtime for Notchtiva and WindowsNoBarHelper.</li>
-          <li>Windows Media Foundation codecs for video; available formats depend on installed codecs.</li>
-          <li>Rust stable and Cargo to build. Python 3.14 is only required by the package builder.</li>
-        </ul>
-        <h3>Published release</h3>
-        <p>Download <code>PaperPC-Setup.exe</code> from the releases page and choose an installation folder. The installer remembers that location. Updates replace binaries without removing settings and customizations in <code>%APPDATA%\PaperPC</code>. Updates require a published stable release and user confirmation.</p>
-        <h3>Build and launch</h3>
-        <pre><code>cargo build --release -p paperpc
-.\target\release\paperpc.exe
+  </header>
 
-# Start the UI minimized to the system tray
-.\target\release\paperpc.exe ui --minimized</code></pre>
-        <p>To create release packages on Windows, run <code>builder.bat</code>. It uses Python 3.14 and prepares a local virtual environment.</p>
-      </section>
-      <section id="features">
-        <h2>Using PaperPC</h2>
-        <h3>Wallpapers</h3>
-        <p>In the Wallpapers tab, use <strong>Add wallpaper</strong> or <strong>Add folder</strong> to populate the local library. Search, sort and filter items; select a wallpaper to preview and set its display, placement, FPS, quality, GPU, sound, volume and WGSL effect. The enlarged preview plays the primary media, including GIF and video.</p>
-        <p>The overlay can be paused, resumed or stopped from the UI and tray. The library is stored in <code>%APPDATA%\PaperPC\wallpapers-library.json</code>; removing an entry does not delete its source. Optional Wallpaper Engine project conversion uses a locally installed RePKG, which is not distributed with PaperPC.</p>
-        <h3>Widgets, plugins and settings</h3>
-        <p>Enable only the extensions you want. Notchtiva provides layout, theme and tab options; WindowsNoBarHelper is a side panel with launchers and system shortcuts. General settings include startup, tray behavior, updates, language, interface appearance and hardware acceleration; they are stored separately from Lua configuration.</p>
-      </section>
-      <section id="lua">
-        <h2>Lua configuration</h2>
-        <p>A Lua file must return a table with <code>schema_version = 1</code>. Invalid configurations are rejected and do not replace the valid active state. Run <code>config validate</code> and <code>config apply</code> before relying on a file.</p>
-        <pre><code>return {
+  <button class="sidebar-backdrop" id="sidebar-backdrop" type="button" aria-label="Close navigation"></button>
+  <div class="docs-layout">
+    <aside class="sidebar" id="docs-sidebar" aria-label="Documentation navigation">
+      <p class="sidebar-title">PaperPC guides</p>
+      <details class="nav-group" open>
+        <summary>Get started</summary>
+        <div class="nav-items">
+          <a class="nav-link" href="#overview" data-page-link="overview" data-group="Get started">Introduction</a>
+          <a class="nav-link" href="#requirements" data-page-link="requirements" data-group="Get started">Requirements</a>
+          <a class="nav-link" href="#installation" data-page-link="installation" data-group="Get started">Installation</a>
+          <a class="nav-link" href="#quick-start" data-page-link="quick-start" data-group="Get started">Quick start</a>
+        </div>
+      </details>
+      <details class="nav-group" open>
+        <summary>Guides</summary>
+        <div class="nav-items">
+          <a class="nav-link" href="#wallpapers" data-page-link="wallpapers" data-group="Guides">Wallpapers</a>
+          <a class="nav-link" href="#extensions" data-page-link="extensions" data-group="Guides">Widgets and plugins</a>
+          <a class="nav-link" href="#settings" data-page-link="settings" data-group="Guides">Appearance and settings</a>
+        </div>
+      </details>
+      <details class="nav-group" open>
+        <summary>Configuration</summary>
+        <div class="nav-items">
+          <a class="nav-link" href="#lua" data-page-link="lua" data-group="Configuration">Lua configuration</a>
+          <a class="nav-link" href="#templates" data-page-link="templates" data-group="Configuration">Lua templates</a>
+          <a class="nav-link" href="#cli" data-page-link="cli" data-group="Configuration">Command line</a>
+        </div>
+      </details>
+      <details class="nav-group" open>
+        <summary>Development</summary>
+        <div class="nav-items">
+          <a class="nav-link" href="#development" data-page-link="development" data-group="Development">Architecture and build</a>
+        </div>
+      </details>
+      <details class="nav-group" open>
+        <summary>Help</summary>
+        <div class="nav-items">
+          <a class="nav-link" href="#troubleshooting" data-page-link="troubleshooting" data-group="Help">Troubleshooting</a>
+          <a class="nav-link" href="#limits" data-page-link="limits" data-group="Help">Security and limits</a>
+        </div>
+      </details>
+    </aside>
+
+    <main class="docs-main" id="main-content">
+      <nav class="breadcrumbs" aria-label="Breadcrumb">
+        <a href="#overview">Documentation</a><span class="breadcrumb-separator" aria-hidden="true">/</span>
+        <span id="breadcrumb-group">Get started</span><span class="breadcrumb-separator" aria-hidden="true">/</span>
+        <span class="breadcrumb-current" id="breadcrumb-page">Introduction</span>
+      </nav>
+      <div class="article">
+        <article class="doc-page" id="overview" data-doc-page>
+          <header class="hero">
+            <img class="hero-brand-icon" src="../assets/PaperPC-32x32.ico" alt="">
+            <div class="hero-eyebrow">Official documentation · Windows 10/11</div>
+            <h1>Make Windows yours.</h1>
+            <p class="hero-description">Everything you need to customize, configure and take control of your Windows experience with PaperPC.</p>
+            <form class="hero-search-form" id="hero-search-form" role="search">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
+              <input id="hero-search-input" type="search" placeholder="What are you looking for?" aria-label="Search documentation">
+              <button class="hero-search-button" type="submit">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
+                Search
+              </button>
+            </form>
+            <div class="hero-actions">
+              <a class="button primary" href="#quick-start">Get started</a>
+              <a class="button" href="https://github.com/Sandbox-Duo/PaperPC" target="_blank" rel="noreferrer">View on GitHub</a>
+            </div>
+          </header>
+
+          <section class="section-block" aria-labelledby="quick-access">
+            <h2 id="quick-access">Quick access</h2>
+            <div class="quick-grid">
+              <a class="quick-card" href="#installation"><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3"></path></svg></span><strong>Installation</strong><span>Install PaperPC or build it from source.</span></a>
+              <a class="quick-card" href="#quick-start"><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 9 6-9 6z"></path></svg></span><strong>Quick start</strong><span>Add your first wallpaper and explore the UI.</span></a>
+              <a class="quick-card" href="#extensions"><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="2"></rect><rect x="13" y="13" width="7" height="7" rx="2"></rect><path d="M15 4v4m-2-2h4M7.5 13v7m-3.5-3.5h7"></path></svg></span><strong>Customization</strong><span>Explore the two implemented extensions.</span></a>
+              <a class="quick-card" href="#settings"><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="m19.4 15 .1.1 1.1 1.9-1.6 2.8-2.2-.3-.2.1-1.1 1.4h-3.2l-1.1-1.4-.2-.1-2.2.3-1.6-2.8 1.1-1.9.1-.1-.1-.2-1.1-1.9L8.8 10l2.2.3.2-.1 1.1-1.4h3.2l1.1 1.4.2.1 2.2-.3 1.6 2.8-1.1 1.9z"></path></svg></span><strong>Themes and settings</strong><span>Configure appearance and app behavior.</span></a>
+              <a class="quick-card" href="#lua"><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-2-13-4 16"></path></svg></span><strong>Configuration</strong><span>Validate and apply declarative Lua files.</span></a>
+              <a class="quick-card" href="#templates"><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5z"></path><path d="M14 3v5h5M8 13h8m-8 4h8"></path></svg></span><strong>Lua templates</strong><span>Customize options supported by existing extensions.</span></a>
+            </div>
+          </section>
+
+          <section class="section-block" aria-labelledby="capabilities">
+            <h2 id="capabilities">Explore PaperPC</h2>
+            <div class="feature-grid">
+              <a class="feature-card" href="#wallpapers"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><circle cx="8.5" cy="9" r="1.5"></circle><path d="m21 15-5-5L5 20"></path></svg></span><strong>Animated wallpapers</strong><p>Local library, preview, video and per-display controls.</p></a>
+              <a class="feature-card" href="#extensions"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8V5a2 2 0 0 1 4 0v3h3a2 2 0 1 1 0 4h-3v3a2 2 0 1 1-4 0v-3H5a2 2 0 1 1 0-4z"></path></svg></span><strong>Explicit extensions</strong><p>Notchtiva and WindowsNoBarHelper only start when enabled.</p></a>
+              <a class="feature-card" href="#lua"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-2-13-4 16"></path></svg></span><strong>Validated configuration</strong><p>Constrained Lua schema, defined limits and validation errors.</p></a>
+              <a class="feature-card" href="#settings"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path><circle cx="9" cy="6" r="2"></circle><circle cx="15" cy="12" r="2"></circle><circle cx="7" cy="18" r="2"></circle></svg></span><strong>Application controls</strong><p>Tray, startup, updates and appearance in dedicated settings.</p></a>
+            </div>
+          </section>
+
+          <section class="section-block" aria-labelledby="journey">
+            <h2 id="journey">Getting started</h2>
+            <ol class="steps">
+              <li><a href="#installation">Install PaperPC</a> using Setup or build the application.</li>
+              <li><a href="#settings">Configure your environment</a>, tray and startup preferences.</li>
+              <li><a href="#wallpapers">Add a wallpaper</a> and choose playback controls.</li>
+              <li><a href="#templates">Customize an extension</a> with a validated Lua template.</li>
+            </ol>
+            <aside class="callout info"><span class="callout-label">INFO</span><p>PaperPC is under development. Lua changes only explicitly supported options; it does not create new plugins or widgets.</p></aside>
+          </section>
+        </article>
+
+        <article class="doc-page" id="requirements" data-doc-page hidden>
+          <h1>Requirements</h1>
+          <p>Check these requirements before installing, building or enabling extensions.</p>
+          <section class="section-block">
+            <h2 id="requirements-app">Application</h2>
+            <ul>
+              <li>Windows 10 or Windows 11, x64.</li>
+              <li>WebView2 Runtime for Notchtiva and WindowsNoBarHelper.</li>
+              <li>Windows Media Foundation and available system codecs for video. Some Windows editions may require the Media Feature Pack.</li>
+            </ul>
+          </section>
+          <section class="section-block">
+            <h2 id="requirements-build">Build and package</h2>
+            <ul>
+              <li>Rust stable and Cargo to build the application.</li>
+              <li>Python 3.14 only to run <code>builder.bat</code> and create release packages.</li>
+              <li>The builder installs dependencies from <code>requirements-setup.txt</code> into a local virtual environment.</li>
+            </ul>
+          </section>
+          <aside class="callout tip"><span class="callout-label">TIP</span><p>If you do not need to build from source, download Setup from the <a href="https://github.com/Sandbox-Duo/PaperPC/releases">releases page</a>.</p></aside>
+        </article>
+
+        <article class="doc-page" id="installation" data-doc-page hidden>
+          <h1>Installation</h1>
+          <p>Choose between the published installer and a local build. User preferences and customizations are stored separately from the installed binaries.</p>
+          <section class="section-block">
+            <h2 id="installation-setup">Install with Setup</h2>
+            <ol class="steps">
+              <li>Download <code>PaperPC-Setup.exe</code> from the <a href="https://github.com/Sandbox-Duo/PaperPC/releases">releases page</a>.</li>
+              <li>Run Setup and choose an installation folder. The selected location is remembered for future updates.</li>
+              <li>Launch PaperPC from its shortcut or installed executable.</li>
+            </ol>
+            <p>Stable updates ask for confirmation before closing and replacing the executable. Data in <code>%APPDATA%\PaperPC</code>, including settings and customizations, is preserved.</p>
+          </section>
+          <section class="section-block">
+            <h2 id="installation-source">Build from source</h2>
+            <pre data-language="PowerShell"><code>cargo build --release -p paperpc
+.\target\release\paperpc.exe</code></pre>
+            <p>The release build starts without a console. To open the UI minimized to the system tray:</p>
+            <pre data-language="PowerShell"><code>.\target\release\paperpc.exe ui --minimized</code></pre>
+          </section>
+          <aside class="callout warning"><span class="callout-label">WARNING</span><p>Video playback depends on installed Windows Media Foundation codecs; a supported file extension does not guarantee codec availability on every device.</p></aside>
+        </article>
+
+        <article class="doc-page" id="quick-start" data-doc-page hidden>
+          <h1>Quick start</h1>
+          <p>Follow these steps to try implemented features without enabling extensions by default.</p>
+          <section class="section-block">
+            <h2 id="quick-start-first-run">First run</h2>
+            <ol class="steps">
+              <li>Install and launch PaperPC. The main interface opens on first run.</li>
+              <li>Open the <strong>Wallpapers</strong> tab and choose <strong>Add wallpaper</strong> or <strong>Add folder</strong>.</li>
+              <li>Select a library item, check its preview, then set display, placement, FPS, quality, GPU or audio.</li>
+              <li>Choose <strong>Set wallpaper</strong>. Use the tray to pause, mute, stop or reopen the interface.</li>
+            </ol>
+          </section>
+          <section class="section-block">
+            <h2 id="quick-start-extensions">Enable an extension</h2>
+            <p>Open the catalog, select Notchtiva or WindowsNoBarHelper and enable only the extension you want. Both start disabled and share an embedded WebView2 host.</p>
+            <p>To customize an extension with Lua, open its <strong>Lua</strong> button and follow the <a href="#templates">template guide</a>.</p>
+          </section>
+          <aside class="callout tip"><span class="callout-label">TIP</span><p>The wallpaper library and general settings are separate. Removing a library entry does not delete the original file.</p></aside>
+        </article>
+
+        <article class="doc-page" id="wallpapers" data-doc-page hidden>
+          <h1>Wallpapers</h1>
+          <p>The local library manages files and folders. The overlay displays the selected wallpaper without replacing the persistent Windows wallpaper.</p>
+          <section class="section-block">
+            <h2 id="wallpaper-library">Add and organize the library</h2>
+            <ul>
+              <li>Use <strong>Add wallpaper</strong> to add a file or <strong>Add folder</strong> to import a folder.</li>
+              <li>Search by name, sort by recent/name/size and filter by folder.</li>
+              <li>Select an item to see its thumbnail, metadata and enlarged preview. GIFs and videos play in the preview.</li>
+              <li>The library is stored in <code>%APPDATA%\PaperPC\wallpapers-library.json</code>. Removing an entry does not delete its source; converted copies are stored separately in <code>%LOCALAPPDATA%\PaperPC\library\imports</code>.</li>
+            </ul>
+          </section>
+          <section class="section-block">
+            <h2 id="wallpaper-media">Formats and controls</h2>
+            <p>The overlay supports BMP/PNG/JPEG images, animated GIFs and video decodable by Windows Media Foundation. The panel controls display, placement, FPS, quality, GPU, sound, volume and original WGSL effects.</p>
+            <p>Playback options include <code>fill</code>, <code>fit</code>, <code>stretch</code>, <code>center</code> and <code>span</code>; FPS from 0 to 240 (0 means no configured limit); quality <code>optimized</code>, <code>high</code> or <code>low</code>; GPU <code>auto</code>, <code>integrated</code> or <code>dedicated</code>.</p>
+          </section>
+          <section class="section-block">
+            <h2 id="wallpaper-lifecycle">Playback and removal</h2>
+            <p><strong>Set wallpaper</strong> starts the overlay; <strong>Pause</strong> pauses or resumes; <strong>Stop</strong> ends playback; <strong>Remove from library</strong> removes only the library entry. Tray controls can pause, mute, stop, open the UI and exit.</p>
+          </section>
+          <aside class="callout warning"><span class="callout-label">WARNING</span><p><code>.pkg</code>/<code>.tex</code> projects can be converted locally using external RePKG. PaperPC selects one renderable media file; it does not run Wallpaper Engine scenes, particles or DXBC shaders.</p></aside>
+        </article>
+
+        <article class="doc-page" id="extensions" data-doc-page hidden>
+          <h1>Widgets and plugins</h1>
+          <p>The catalog lists only extensions with an implemented runtime. Extensions start disabled and run only after explicit activation.</p>
+          <section class="section-block">
+            <h2 id="extension-notchtiva">Notchtiva plugin</h2>
+            <p>Notchtiva runs in the shared Tauri/WebView2 host and includes music, web, notifications, widgets, clipboard, controls, launcher and voice tabs. Voice to Text uses Windows speech recognition and depends on a microphone and installed speech language pack.</p>
+            <p>Supported Lua options include scale, alignment, offsets, visible tabs and order, bar style and theme. See <a href="#templates">Lua templates</a> for allowed values.</p>
+          </section>
+          <section class="section-block">
+            <h2 id="extension-nobar">WindowsNoBarHelper widget</h2>
+            <p>This widget provides a side panel with launchers, icons and supported Windows file actions, including the recycle bin and latest screenshot. Options include side, dimensions, font, edge trigger and launcher entries.</p>
+          </section>
+          <section class="section-block">
+            <h2 id="extension-scope">What is not an extension</h2>
+            <p>A Lua identifier does not install code. PaperPC does not load arbitrary plugins, expose a public API for creating new widgets or support hooks/injection into third-party processes.</p>
+          </section>
+          <aside class="callout info"><span class="callout-label">INFO</span><p>Both extensions share an embedded WebView2 host; the host does not have its own process isolation.</p></aside>
+        </article>
+
+        <article class="doc-page" id="settings" data-doc-page hidden>
+          <h1>Appearance and settings</h1>
+          <p>Application preferences are stored separately from declarative Lua configuration in <code>%APPDATA%\PaperPC\settings.json</code>.</p>
+          <section class="section-block">
+            <h2 id="settings-options">Available settings</h2>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Setting</th><th>What it controls</th></tr></thead>
+                <tbody>
+                  <tr><td>Auto Run</td><td>Starts with the current Windows user.</td></tr>
+                  <tr><td>System Tray</td><td>Controls whether closing the window hides the app in the tray or exits.</td></tr>
+                  <tr><td>Start Minimized</td><td>Starts the interface minimized when the app launches.</td></tr>
+                  <tr><td>Hardware Acceleration</td><td>Selects the supported graphics acceleration path and fallback.</td></tr>
+                  <tr><td>Auto Update</td><td>Checks stable releases and asks before closing, updating and restarting.</td></tr>
+                  <tr><td>Language &amp; Theme</td><td>Sets the app interface language and appearance.</td></tr>
+                  <tr><td>Reset Settings</td><td>Resets preferences after confirmation and stops active components.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+          <section class="section-block">
+            <h2 id="settings-theme">Documentation theme and app theme</h2>
+            <p>The theme button in this documentation switches between light and dark mode and stores the choice locally in your browser. PaperPC's interface appearance is independent and supports system, light and dark.</p>
+          </section>
+          <aside class="callout warning"><span class="callout-label">WARNING</span><p>Auto Run changes only the current Windows user's Run key; it does not request elevation.</p></aside>
+        </article>
+
+        <article class="doc-page" id="lua" data-doc-page hidden>
+          <h1>Lua configuration</h1>
+          <p>Lua describes options recognized by PaperPC. A file must return a table with <code>schema_version = 1</code>; an invalid configuration does not replace valid active state.</p>
+          <section class="section-block">
+            <h2 id="lua-example">Minimal wallpaper example</h2>
+            <pre data-language="Lua"><code>return {
   schema_version = 1,
   theme = { mode = "system" },
   image = { fit = "cover" },
@@ -96,53 +303,82 @@
   widgets = {},
   plugins = {}
 }</code></pre>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Field</th><th>Values and behavior</th></tr></thead>
-            <tbody>
-              <tr><td><code>theme.mode</code></td><td><code>system</code>, <code>light</code> or <code>dark</code>.</td></tr>
-              <tr><td><code>image.fit</code></td><td><code>cover</code> or <code>contain</code>.</td></tr>
-              <tr><td><code>wallpaper.path</code></td><td>Path to supported local media; omit it to leave wallpaper unconfigured.</td></tr>
-              <tr><td><code>wallpaper.display</code></td><td><code>all</code> or a monitor number from 1 to 16.</td></tr>
-              <tr><td><code>wallpaper.placement</code></td><td><code>fill</code>, <code>fit</code>, <code>stretch</code>, <code>center</code> or <code>span</code>.</td></tr>
-              <tr><td><code>wallpaper.fps</code></td><td>Integer from 0 to 240; <code>0</code> means no configured limit.</td></tr>
-              <tr><td><code>wallpaper.quality</code></td><td><code>optimized</code>, <code>high</code> or <code>low</code>.</td></tr>
-              <tr><td><code>wallpaper.gpu</code></td><td><code>auto</code>, <code>integrated</code> or <code>dedicated</code>.</td></tr>
-              <tr><td><code>wallpaper.sound</code> / <code>volume</code></td><td>Boolean sound setting; integer volume from 0 to 100.</td></tr>
-              <tr><td><code>wallpaper.effect</code></td><td><code>none</code>, <code>aurora</code>, <code>plasma</code>, <code>wave</code>, <code>ripple</code>, <code>kaleidoscope</code>, <code>crt</code>, <code>noir</code>, <code>neon</code>, <code>pixelate</code>, <code>vignette</code>, <code>mirror</code>, <code>chroma</code>, <code>drift</code>, <code>zoom</code>, <code>twilight</code>, <code>vhs</code>, <code>holo</code>, <code>dream</code> or <code>frost</code>.</td></tr>
-              <tr><td><code>widgets</code> / <code>plugins</code></td><td>Lists of active identifiers; they do not install or create extensions.</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p>To customize an extension, declare options in <code>widget_options["id"]</code>. Only the keys and values documented below are accepted; unknown values fail validation. Equipping a customization applies only the options for that extension identifier.</p>
-      </section>
-      <section id="extensions">
-        <h2>Extensions and Lua templates</h2>
-        <div class="cards">
-          <article class="card">
-            <h3>Notchtiva plugin</h3>
-            <p>Scale 50–200%; alignment <code>left</code>, <code>center</code> or <code>right</code>; <code>offset_x</code> -2000–2000; <code>offset_y</code> 0–4000. <code>bar_style</code>: wave, pixels, comet, shape, simple or hearts. <code>theme</code>: obsidian, graphite, liquid-glass, rose, lavender, peach or sakura. <code>hidden_tabs</code> and <code>tab_order</code> accept comma-separated lists of music, web, notifications, widgets, shelf, clipboard, controls, launcher, calls, agents and transcribe.</p>
-            <a href="../examples/lua-templates/notchtiva-customization.lua" download>Download Notchtiva template</a>
-          </article>
-          <article class="card">
-            <h3>WindowsNoBarHelper widget</h3>
-            <p><code>side</code>: left/right; width 140–480; height 180–1400; font size 9–32; <code>require_fullscreen</code>: boolean; edge trigger 4–80 px. <code>apps</code> uses <code>id=name=target</code> entries separated by <code>|</code>; built-in targets are <code>builtin:trash</code> and <code>builtin:last_screenshot</code>. <code>icons</code> uses <code>id=icon</code>, also separated by <code>|</code>.</p>
-            <a href="../examples/lua-templates/windows-no-bar-helper-customization.lua" download>Download WindowsNoBarHelper template</a>
-          </article>
-        </div>
-        <h3>Load and equip a template</h3>
-        <ol>
-          <li>Download the template for the extension.</li>
-          <li>In the catalog, open <strong>Lua</strong> and choose <strong>New Lua customization</strong> to create its customization folder; close the editor that opens.</li>
-          <li>Copy the template into <code>%APPDATA%\PaperPC\customizations\notchtiva\</code> or <code>%APPDATA%\PaperPC\customizations\windows-no-bar-helper\</code>. Keep the <code>.lua</code> extension.</li>
-          <li>In the extension's Lua window, select <strong>Equip</strong>. PaperPC validates and applies the file, keeping the extension active. Only one customization per extension can be equipped at a time.</li>
-        </ol>
-        <p>You can also edit the template generated by the application. Customizations live in <code>%APPDATA%\PaperPC\customizations\</code>; equipped state is stored separately in <code>customizations.json</code>.</p>
-      </section>
-      <section id="cli">
-        <h2>CLI</h2>
-        <p>Run commands from the project directory or use the full executable path. In a release build, the CLI prints a result and exit code; the UI opens with no arguments.</p>
-        <pre><code>paperpc --help
+          </section>
+          <section class="section-block">
+            <h2 id="lua-fields">Fields and accepted values</h2>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Field</th><th>Accepted values</th></tr></thead>
+                <tbody>
+                  <tr><td><code>theme.mode</code></td><td><code>system</code>, <code>light</code>, <code>dark</code>.</td></tr>
+                  <tr><td><code>image.fit</code></td><td><code>cover</code>, <code>contain</code>.</td></tr>
+                  <tr><td><code>wallpaper.path</code></td><td>Local path to supported media; omit <code>wallpaper</code> to leave playback unconfigured.</td></tr>
+                  <tr><td><code>wallpaper.display</code></td><td><code>all</code> or monitor 1–16.</td></tr>
+                  <tr><td><code>wallpaper.placement</code></td><td><code>fill</code>, <code>fit</code>, <code>stretch</code>, <code>center</code>, <code>span</code>.</td></tr>
+                  <tr><td><code>wallpaper.fps</code></td><td>Integer 0–240; 0 means no configured limit.</td></tr>
+                  <tr><td><code>wallpaper.quality</code></td><td><code>optimized</code>, <code>high</code>, <code>low</code>.</td></tr>
+                  <tr><td><code>wallpaper.gpu</code></td><td><code>auto</code>, <code>integrated</code>, <code>dedicated</code>.</td></tr>
+                  <tr><td><code>wallpaper.sound</code>, <code>volume</code></td><td>Boolean and integer 0–100.</td></tr>
+                  <tr><td><code>wallpaper.effect</code></td><td><code>none</code>, <code>aurora</code>, <code>plasma</code>, <code>wave</code>, <code>ripple</code>, <code>kaleidoscope</code>, <code>crt</code>, <code>noir</code>, <code>neon</code>, <code>pixelate</code>, <code>vignette</code>, <code>mirror</code>, <code>chroma</code>, <code>drift</code>, <code>zoom</code>, <code>twilight</code>, <code>vhs</code>, <code>holo</code>, <code>dream</code>, <code>frost</code>.</td></tr>
+                  <tr><td><code>widgets</code>, <code>plugins</code></td><td>Lists of active identifiers; they do not install extensions.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+          <section class="section-block">
+            <h2 id="lua-apply">Validate and apply</h2>
+            <pre data-language="PowerShell"><code>.\target\release\paperpc.exe config validate examples/minimal.lua
+.\target\release\paperpc.exe config apply examples/minimal.lua
+.\target\release\paperpc.exe config show</code></pre>
+            <p>Validation is strict: unknown keys, incorrect types and out-of-range values are rejected. Extension options use <code>widget_options["identifier"]</code>; only options documented for that extension are applied.</p>
+          </section>
+          <aside class="callout danger"><span class="callout-label">DANGER</span><p>Lua is not an API for arbitrary scripts. The VM limits libraries, memory and instructions, but it is not a process or filesystem sandbox.</p></aside>
+        </article>
+
+        <article class="doc-page" id="templates" data-doc-page hidden>
+          <h1>Lua templates</h1>
+          <p>Templates customize options for the two existing runtimes. They do not create extensions or load React/JavaScript code.</p>
+          <section class="section-block">
+            <h2 id="templates-download">Download and equip</h2>
+            <div class="quick-grid">
+              <a class="quick-card" href="../examples/lua-templates/notchtiva-customization.lua" download><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3"></path></svg></span><strong>Notchtiva template</strong><span>Position, scale, tabs, style and theme.</span></a>
+              <a class="quick-card" href="../examples/lua-templates/windows-no-bar-helper-customization.lua" download><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9h8M8 13h5"></path></svg></span><strong>WindowsNoBarHelper template</strong><span>Position, dimensions, launchers and icons.</span></a>
+            </div>
+            <ol class="steps">
+              <li>Open the extension's <strong>Lua</strong> option and choose <strong>New Lua customization</strong> to create its local folder.</li>
+              <li>Copy the template into <code>%APPDATA%\PaperPC\customizations\notchtiva\</code> or <code>%APPDATA%\PaperPC\customizations\windows-no-bar-helper\</code>.</li>
+              <li>Choose <strong>Equip</strong> in the Lua window. PaperPC validates and applies only that extension's options, keeping it active.</li>
+            </ol>
+            <p>You can keep several files per extension, but only one can be equipped at a time. Customizations and equipped state are stored in <code>%APPDATA%\PaperPC\customizations\</code>.</p>
+          </section>
+          <section class="section-block">
+            <h2 id="templates-notchtiva">Notchtiva options</h2>
+            <ul>
+              <li><code>scale_percent</code>: 50–200; <code>alignment</code>: left, center or right.</li>
+              <li><code>offset_x</code>: -2000–2000; <code>offset_y</code>: 0–4000.</li>
+              <li><code>bar_style</code>: wave, pixels, comet, shape, simple or hearts.</li>
+              <li><code>theme</code>: obsidian, graphite, liquid-glass, rose, lavender, peach or sakura.</li>
+              <li><code>hidden_tabs</code> and <code>tab_order</code>: comma-separated music, web, notifications, widgets, shelf, clipboard, controls, launcher, calls, agents and transcribe.</li>
+            </ul>
+          </section>
+          <section class="section-block">
+            <h2 id="templates-nobar">WindowsNoBarHelper options</h2>
+            <ul>
+              <li><code>side</code>: left/right; <code>width</code>: 140–480; <code>height</code>: 180–1400.</li>
+              <li><code>font_family</code>: text; <code>font_size</code>: 9–32; <code>require_fullscreen</code>: boolean; <code>edge_trigger_px</code>: 4–80.</li>
+              <li><code>apps</code>: <code>id=name=target</code> entries separated by <code>|</code>; built-in targets include <code>builtin:trash</code> and <code>builtin:last_screenshot</code>.</li>
+              <li><code>icons</code>: <code>id=icon</code> entries separated by <code>|</code>.</li>
+            </ul>
+          </section>
+          <aside class="callout info"><span class="callout-label">INFO</span><p>PaperPC generates a valid template and opens it in the associated Lua editor. There is no integrated Lua editor.</p></aside>
+        </article>
+
+        <article class="doc-page" id="cli" data-doc-page hidden>
+          <h1>Command line</h1>
+          <p>The graphical interface opens with no arguments. The CLI validates and applies configuration, reports diagnostics, and provides preview and conversion tools.</p>
+          <section class="section-block">
+            <h2 id="cli-commands">Available commands</h2>
+            <pre data-language="PowerShell"><code>paperpc --help
 paperpc --version
 paperpc ui --minimized
 paperpc config validate examples/minimal.lua
@@ -158,30 +394,111 @@ paperpc convert project.pkg --output converted
 paperpc render wallpaper image.bmp --duration 10
 paperpc render bench
 paperpc render gpu image.bmp</code></pre>
-        <p><code>config validate &lt;file.lua&gt;</code> validates without applying; <code>config apply</code> applies to active state; <code>config show</code> displays it. <code>config watch</code> watches for file changes (30 seconds by default, configurable with <code>PAPERPC_WATCH_SECONDS</code>). <code>PAPERPC_CONFIG_PATH</code> selects the active-state file. Conversion requires a local RePKG installation.</p>
-      </section>
-      <section id="limits">
-        <h2>Security and limits</h2>
-        <ul>
-          <li>Lua runs in a VM with the <code>table</code> and <code>string</code> libraries, a 1 MiB file limit, a 1-million-instruction limit and a 4 MiB memory limit. APIs such as <code>io</code>, <code>os</code>, <code>package</code>, <code>debug</code>, <code>require</code>, <code>loadfile</code> and <code>dofile</code> are unavailable.</li>
-          <li>This VM constrains configuration; it is not a process or filesystem sandbox. Use trusted files only.</li>
-          <li>Lua cannot change general application settings, run React/JavaScript, install plugins, create widgets or control arbitrary features. Only the supported schema and explicitly allowed options are applied.</li>
-          <li>There is no DLL injection, hooks into other processes, silent elevation, or execution of Wallpaper Engine scenes or DXBC shaders. Supported effects are original WGSL effects.</li>
-          <li>Notchtiva and WindowsNoBarHelper use WebView2; the host is not process-isolated.</li>
-        </ul>
-      </section>
-      <section id="troubleshooting">
-        <h2>Troubleshooting</h2>
-        <ul>
-          <li><strong>A video does not play:</strong> check Windows Media Foundation codec availability; install the Media Feature Pack where applicable.</li>
-          <li><strong>An extension is missing or does not start:</strong> enable it explicitly and confirm WebView2 Runtime is installed.</li>
-          <li><strong>A Lua template will not equip:</strong> check the identifier and options, validate it with <code>paperpc config validate path.lua</code>, and read the PaperPC error message.</li>
-          <li><strong>Automatic updates are unavailable:</strong> a stable release with the Setup and version manifest must be published.</li>
-          <li><strong>The website is unavailable:</strong> configure the repository's GitHub Pages source to use GitHub Actions, then rerun the <em>Publish documentation</em> workflow.</li>
-        </ul>
-      </section>
+          </section>
+          <section class="section-block">
+            <h2 id="cli-details">Command notes</h2>
+            <ul>
+              <li><code>config validate</code> validates without applying; <code>config apply</code> updates active state.</li>
+              <li><code>config watch</code> watches for file changes for 30 seconds by default; configure it with <code>PAPERPC_WATCH_SECONDS</code>.</li>
+              <li><code>PAPERPC_CONFIG_PATH</code> selects the active-state file.</li>
+              <li><code>convert</code> requires a local RePKG installation; PaperPC does not distribute it.</li>
+            </ul>
+          </section>
+        </article>
+
+        <article class="doc-page" id="development" data-doc-page hidden>
+          <h1>Architecture and build</h1>
+          <p>The project is a Windows-oriented Rust workspace that separates the interface, configuration, rendering and platform APIs.</p>
+          <section class="section-block">
+            <h2 id="development-modules">Main modules</h2>
+            <ul class="architecture-list">
+              <li><strong><code>apps/paperpc</code></strong> — egui interface, CLI and application lifecycle.</li>
+              <li><strong><code>crates/paperpc-config</code></strong> — Lua schema, validation, active state and diagnostics.</li>
+              <li><strong><code>crates/paperpc-core</code></strong> — models and state policies without graphics dependencies.</li>
+              <li><strong><code>crates/paperpc-renderer</code></strong> and <strong><code>paperpc-renderer-gpu</code></strong> — media, frame lifecycle and WGSL overlay.</li>
+              <li><strong><code>crates/paperpc-platform-windows</code></strong> — windows, files and public Windows APIs.</li>
+              <li><strong><code>crates/notchtiva-embedded</code></strong> — shared Tauri/WebView2 host for existing extensions.</li>
+            </ul>
+          </section>
+          <section class="section-block">
+            <h2 id="development-build">Check and build</h2>
+            <pre data-language="PowerShell"><code>cargo fmt --all -- --check
+cargo test --workspace
+cargo build --release -p paperpc</code></pre>
+            <p>To create distribution packages (Setup, portable package, manifest and checksums), run <code>builder.bat</code> on Windows with Python 3.14. Building does not add plugins or widgets automatically.</p>
+          </section>
+          <aside class="callout warning"><span class="callout-label">WARNING</span><p>Supported effects are original WGSL shaders. DXBC shaders and proprietary scene runtimes are not currently supported.</p></aside>
+        </article>
+
+        <article class="doc-page" id="troubleshooting" data-doc-page hidden>
+          <h1>Troubleshooting</h1>
+          <p>Start with the message shown by the app and check the requirements for the feature you are using.</p>
+          <section class="section-block">
+            <h2 id="trouble-faq">Frequently asked questions</h2>
+            <details class="faq"><summary>A video will not play. What should I check?</summary><p>Check that Windows Media Foundation has the required codec. Some Windows editions require the Media Feature Pack.</p></details>
+            <details class="faq"><summary>An extension is missing?</summary><p>Enable it in the catalog. Extensions start disabled; also confirm that WebView2 Runtime is installed.</p></details>
+            <details class="faq"><summary>A Lua customization will not equip?</summary><p>Check the extension ID and options, run <code>paperpc config validate path.lua</code>, and read the app's error message.</p></details>
+            <details class="faq"><summary>Why are updates unavailable?</summary><p>Automatic updates require a published stable release with a compatible Setup and version manifest.</p></details>
+          </section>
+          <section class="section-block">
+            <h2 id="trouble-issues">Known issues</h2>
+            <ul>
+              <li>High-resolution video and high FPS may be limited by codecs, CPU and frame uploads to the GPU.</li>
+              <li>The overlay can cover desktop icons; it does not change the persistent Windows wallpaper.</li>
+              <li>RePKG conversion runs locally and is not sandboxed from filesystem/network access.</li>
+            </ul>
+          </section>
+          <p>To report a problem, open an issue on <a href="https://github.com/Sandbox-Duo/PaperPC/issues" target="_blank" rel="noreferrer">PaperPC on GitHub</a> with reproduction steps and the app version. Do not include personal data.</p>
+        </article>
+
+        <article class="doc-page" id="limits" data-doc-page hidden>
+          <h1>Security and limits</h1>
+          <p>PaperPC favors explicit capabilities and avoids intrusive operations. Review these limits before enabling extensions or configuring scripts.</p>
+          <section class="section-block">
+            <h2 id="limits-lua">Lua limits</h2>
+            <p>The VM provides the <code>table</code> and <code>string</code> libraries, limits files to 1 MiB, execution to 1 million instructions and heap memory to 4 MiB. APIs such as <code>io</code>, <code>os</code>, <code>package</code>, <code>debug</code>, <code>require</code>, <code>loadfile</code> and <code>dofile</code> are disabled.</p>
+            <aside class="callout danger"><span class="callout-label">DANGER</span><p>These restrictions are not a process, network or filesystem sandbox. Use trusted configuration files only.</p></aside>
+          </section>
+          <section class="section-block">
+            <h2 id="limits-extensions">Extensions and compatibility</h2>
+            <ul>
+              <li>Lua does not create plugins or widgets, execute JavaScript or control every application setting.</li>
+              <li>The embedded WebView2 host does not have its own process isolation.</li>
+              <li>There is no DLL injection, hooks into other processes or silent elevation.</li>
+              <li>Wallpaper Engine scenes, particles and DXBC shaders are not executed. Compatible projects may be converted into one renderable media file using external RePKG.</li>
+            </ul>
+          </section>
+        </article>
+
+        <nav class="article-pagination" aria-label="Article navigation">
+          <a class="page-step previous" id="previous-page" href="#overview" hidden><span>Previous page</span><strong>Introduction</strong></a>
+          <a class="page-step next" id="next-page" href="#requirements"><span>Next page</span><strong>Requirements</strong></a>
+        </nav>
+      </div>
+      <footer class="footer">
+        <span>PaperPC Documentation · Based on implemented features.</span>
+        <a href="https://github.com/Sandbox-Duo/PaperPC" target="_blank" rel="noreferrer">Source on GitHub</a>
+      </footer>
     </main>
+    <aside class="right-toc" aria-label="Article table of contents">
+      <h2>On this page</h2>
+      <nav class="toc-list" id="toc-list" aria-label="Article sections">
+        <a href="#quick-access">Quick access</a><a href="#capabilities">Explore PaperPC</a><a href="#journey">Getting started</a>
+      </nav>
+    </aside>
   </div>
-  <footer>PaperPC · Community documentation · <a href="https://github.com/Sandbox-Duo/PaperPC">Source code on GitHub</a></footer>
+
+  <dialog class="search-dialog" id="search-dialog" aria-label="Search documentation">
+    <div class="search-dialog-inner">
+      <div class="search-entry">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
+        <input id="search-input" type="search" autocomplete="off" placeholder="Search articles, options and commands…" aria-label="Search query" aria-controls="search-results">
+        <button class="icon-button" id="search-close" type="button" aria-label="Close search">×</button>
+      </div>
+      <p class="search-hint">Use arrows to navigate · Enter to open · Esc to close · Ctrl+K to search</p>
+      <div class="search-results" id="search-results" role="listbox" aria-label="Search results"></div>
+    </div>
+  </dialog>
+  <footer class="site-footer">PaperPC · Local, searchable documentation · <a href="https://github.com/Sandbox-Duo/PaperPC">GitHub</a></footer>
 </body>
 </html>

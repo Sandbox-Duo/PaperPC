@@ -30,6 +30,7 @@ status:
     - "Melhorias na aba Wallpapers: sites sugeridos em menu com botões Abrir/Fechar (`ShellExecuteW` apenas http/https), preview com badges de áudio/shaders e janela **Ampliar** com o meio principal (imagem/GIF/vídeo) em resolução maior."
     - "Som do wallpaper controlável em segundo plano: `AudioControl` atómico partilhado com o worker, item Silenciar/Reativar áudio na bandeja e botões Mute/Unmute na UI; volume da UI aplicado em tempo real sem alterar a configuração guardada."
     - "Documentação GitHub Pages em quatro idiomas; workflow Actions usa deploy-pages v5 e prepara apenas o site mais os templates Lua para publicação; READMEs apontam para o domínio do projecto."
+    - "Redesign do site de documentação estático em quatro idiomas: navegação por categorias/artigos, tema claro/escuro persistido, pesquisa local Ctrl+K, TOC com secção activa, navegação anterior/seguinte, componentes responsivos e páginas limitadas a funcionalidades verificadas."
   missing:
     - "Tradução completa pt/en de todas as páginas herdadas (catálogo/plugins/RePKG/Material Lab continuam sobretudo em português) e revisão visual manual do tema claro em todos os ecrãs."
     - "Execução de shaders `.dxs`/DXBC e runtime de cenas/partículas/animações do Wallpaper Engine; fontes SPIR-V/GLSL com licença verificada poderiam ser traduzidas offline via naga, mas não há runtime de cenas."
@@ -84,19 +85,17 @@ known_issues:
   - "As personalizações Lua abrem o template no editor associado a `.lua` (fallback Notepad); não há editor integrado. Equipar aplica apenas `widget_options['<id>']`, pelo que o resto do ficheiro é ignorado."
   - "O estado de mudo do áudio é por sessão (não persistido); ao reiniciar o wallpaper, o som volta ao valor de `wallpaper.sound`/volume. A janela ampliada descodifica o meio principal e pode demorar brevemente em ficheiros grandes."
 last_change:
-  summary: "Corrige o workflow do GitHub Pages para publicar o site e os templates Lua sem expor o resto do repositório."
+  summary: "Redesenha a experiência do site de documentação e valida navegação, pesquisa, temas e layouts responsivos."
   files:
-    - "README.md"
-    - "README.pt-BR.md"
-    - "README.en.md"
-    - "README.zh-CN.md"
-    - ".github/workflows/pages.yml"
+    - "docs/assets/site.css"
+    - "docs/assets/site.js"
+    - "docs/assets/PaperPC-32x32.ico"
     - "docs/index.html"
     - "docs/pt-BR/index.html"
     - "docs/en/index.html"
     - "docs/zh-CN/index.html"
     - "paperpc_state.yaml"
   tests: >-
-    Script Python preparou um artefacto temporário como o workflow, validou as quatro páginas, links/âncoras e os dois downloads Lua; API confirmou `deploy-pages` v5.0.1, `build_type=workflow`, URL `http://sandbox-duo.github.io/PaperPC/`, `status=null` e `https_enforced=false`.
-  limitations: "O deploy aguarda a integração em main; ainda não há publicação. O Pages API indica HTTPS não forçado; confirmar HTTPS disponível/forçado após a primeira publicação."
-  next_prompt: "Integrar em main, executar o workflow e verificar a publicação e o HTTPS em https://sandbox-duo.github.io/PaperPC/."
+    `node --check docs/assets/site.js` e `git diff --check` passaram; parser Python verificou as quatro páginas, IDs, artigos, idiomas, assets e links locais no artefacto simulado. Browser local confirmou páginas/estilos nos quatro idiomas, pesquisa para artigo, estado sem resultados com setas, Escape, tema persistido, TOC, drawer móvel, zero erros de página e ausência de overflow horizontal entre 320 e 1440 px.
+  limitations: "Validação feita localmente; o deploy público continua dependente da integração em main e da execução do workflow GitHub Pages."
+  next_prompt: "Integrar em main, executar o workflow e confirmar o site publicado em https://sandbox-duo.github.io/PaperPC/."

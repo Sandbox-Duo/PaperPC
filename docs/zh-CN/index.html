@@ -1,84 +1,199 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="PaperPC 官方文档：壁纸、扩展、Lua 配置、安装与构建。">
-  <title>PaperPC — 文档</title>
+  <meta name="description" content="PaperPC 文档：安装、壁纸、扩展、Lua 配置和 Windows 开发。">
+  <meta name="theme-color" content="#111318">
+  <meta property="og:title" content="PaperPC 文档">
+  <meta property="og:description" content="使用 PaperPC 定制、配置并掌控 Windows 体验所需的一切。">
+  <title>PaperPC 文档 — Make Windows yours</title>
+  <link rel="icon" href="../assets/PaperPC-32x32.ico">
   <link rel="stylesheet" href="../assets/site.css">
+  <script defer src="../assets/site.js"></script>
 </head>
 <body>
+  <a class="skip-link" href="#main-content">跳转到正文</a>
   <header class="topbar">
-    <a class="brand" href="../">PaperPC <span aria-hidden="true">/</span> Docs</a>
-    <nav class="languages" aria-label="语言">
+    <a class="brand" href="./" aria-label="PaperPC 文档 — 首页">
+      <img src="../assets/PaperPC-32x32.ico" alt="">
+      <span>PaperPC</span><span class="brand-divider">Documentation</span>
+    </a>
+    <nav class="header-links" aria-label="主导航">
+      <a href="#overview" aria-current="page">文档</a>
+      <a href="https://github.com/Sandbox-Duo/PaperPC" target="_blank" rel="noreferrer">GitHub</a>
+    </nav>
+    <nav class="locale-switcher" aria-label="语言">
       <a href="../">PT-PT</a>
       <a href="../pt-BR/">PT-BR</a>
-      <a href="../en/">English</a>
+      <a href="../en/">EN</a>
       <a href="./" aria-current="page">中文</a>
     </nav>
-  </header>
-  <div class="hero">
-    <div class="eyebrow">官方文档 · Windows 10/11</div>
-    <h1>自由定制桌面，同时保持掌控。</h1>
-    <p class="lead">PaperPC 可在 Windows 上管理动态壁纸、小组件和插件。本指南介绍安装方式、受支持的 Lua 配置、安全边界以及如何构建项目。</p>
-    <div class="hero-actions">
-      <a class="button primary" href="https://github.com/Sandbox-Duo/PaperPC/releases">下载发行版</a>
-      <a class="button" href="https://github.com/Sandbox-Duo/PaperPC">查看源代码</a>
+    <div class="header-actions">
+      <button class="search-trigger" id="search-trigger" type="button" aria-label="搜索文档 (Ctrl+K)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
+        <span>搜索</span><kbd>Ctrl K</kbd>
+      </button>
+      <button class="icon-button" id="theme-toggle" type="button" aria-label="切换到浅色模式" title="切换到浅色模式"></button>
+      <button class="icon-button menu-toggle" id="sidebar-toggle" type="button" aria-label="打开导航" aria-controls="docs-sidebar" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
+      </button>
     </div>
-  </div>
-  <div class="layout">
-    <nav class="toc" aria-label="本页目录">
-      <strong>本页目录</strong>
-      <a href="#overview">概览</a>
-      <a href="#install">安装与运行</a>
-      <a href="#features">使用 PaperPC</a>
-      <a href="#lua">Lua 配置</a>
-      <a href="#extensions">扩展与模板</a>
-      <a href="#cli">命令行</a>
-      <a href="#limits">安全与限制</a>
-      <a href="#troubleshooting">常见问题</a>
-    </nav>
-    <main>
-      <section id="overview">
-        <h2>概览</h2>
-        <p>PaperPC 是使用 Rust 编写的 Windows 应用。egui 界面包含本地壁纸库、按显示器控制播放、常规设置、视觉展示区和扩展目录。项目仍在开发中，升级前请查看发行说明。</p>
-        <ul>
-          <li>壁纸：BMP、PNG、JPEG、动画 GIF，以及已安装的 Windows Media Foundation 编解码器支持的视频格式。</li>
-          <li>现有扩展：插件 <code>notchtiva</code> 和小组件 <code>windows-no-bar-helper</code>；默认均为禁用状态。</li>
-          <li>Lua 是经过校验的声明式配置，并非用于控制应用全部功能的脚本 API。</li>
-        </ul>
-      </section>
-      <section id="install">
-        <h2>安装与运行</h2>
-        <h3>系统要求</h3>
-        <ul>
-          <li>Windows 10/11 x64。</li>
-          <li>Notchtiva 和 WindowsNoBarHelper 需要 WebView2 Runtime。</li>
-          <li>播放视频需要 Windows Media Foundation 编解码器；可用格式取决于已安装的编解码器。</li>
-          <li>构建需要 Rust stable 和 Cargo。只有打包工具需要 Python 3.14。</li>
-        </ul>
-        <h3>已发布版本</h3>
-        <p>从发行版页面下载 <code>PaperPC-Setup.exe</code>，并在安装向导中选择安装目录。安装程序会记住该目录。更新只替换程序文件，不会删除 <code>%APPDATA%\PaperPC</code> 中的设置和自定义内容；必须有已发布的稳定版本，并且更新前会请求确认。</p>
-        <h3>构建并启动</h3>
-        <pre><code>cargo build --release -p paperpc
-.\target\release\paperpc.exe
+  </header>
 
-# 最小化到系统托盘启动界面
-.\target\release\paperpc.exe ui --minimized</code></pre>
-        <p>在 Windows 上生成发行包，请运行 <code>builder.bat</code>。它使用 Python 3.14 并准备本地虚拟环境。</p>
-      </section>
-      <section id="features">
-        <h2>使用 PaperPC</h2>
-        <h3>壁纸</h3>
-        <p>在 Wallpapers 页面使用 <strong>Add wallpaper</strong> 或 <strong>Add folder</strong> 添加本地壁纸。可以搜索、排序和筛选；选择壁纸后可预览并设置显示器、布局、FPS、质量、GPU、声音、音量和 WGSL 效果。放大预览会播放主要媒体，包括 GIF 和视频。</p>
-        <p>可在界面或托盘中暂停、继续或停止壁纸覆盖层。壁纸库位于 <code>%APPDATA%\PaperPC\wallpapers-library.json</code>；从库中移除条目不会删除源文件。可选的 Wallpaper Engine 项目转换需要本地安装 RePKG，PaperPC 不附带该工具。</p>
-        <h3>小组件、插件和设置</h3>
-        <p>只启用需要的扩展。Notchtiva 提供布局、主题和标签页选项；WindowsNoBarHelper 是带启动器和系统快捷方式的侧边栏。常规设置包括开机启动、系统托盘、更新、语言、界面外观和硬件加速，并与 Lua 配置分开保存。</p>
-      </section>
-      <section id="lua">
-        <h2>Lua 配置</h2>
-        <p>Lua 文件必须返回包含 <code>schema_version = 1</code> 的表。无效配置会被拒绝，不会替换有效状态。使用 <code>config validate</code> 和 <code>config apply</code> 检查并应用文件。</p>
-        <pre><code>return {
+  <button class="sidebar-backdrop" id="sidebar-backdrop" type="button" aria-label="关闭导航"></button>
+  <div class="docs-layout">
+    <aside class="sidebar" id="docs-sidebar" aria-label="文档导航">
+      <p class="sidebar-title">PaperPC 指南</p>
+      <details class="nav-group" open>
+        <summary>开始使用</summary>
+        <div class="nav-items">
+          <a class="nav-link" href="#overview" data-page-link="overview" data-group="开始使用">简介</a>
+          <a class="nav-link" href="#requirements" data-page-link="requirements" data-group="开始使用">系统要求</a>
+          <a class="nav-link" href="#installation" data-page-link="installation" data-group="开始使用">安装</a>
+          <a class="nav-link" href="#quick-start" data-page-link="quick-start" data-group="开始使用">快速开始</a>
+        </div>
+      </details>
+      <details class="nav-group" open>
+        <summary>使用指南</summary>
+        <div class="nav-items">
+          <a class="nav-link" href="#wallpapers" data-page-link="wallpapers" data-group="使用指南">壁纸</a>
+          <a class="nav-link" href="#extensions" data-page-link="extensions" data-group="使用指南">小组件与插件</a>
+          <a class="nav-link" href="#settings" data-page-link="settings" data-group="使用指南">外观与设置</a>
+        </div>
+      </details>
+      <details class="nav-group" open>
+        <summary>配置</summary>
+        <div class="nav-items">
+          <a class="nav-link" href="#lua" data-page-link="lua" data-group="配置">Lua 配置</a>
+          <a class="nav-link" href="#templates" data-page-link="templates" data-group="配置">Lua 模板</a>
+          <a class="nav-link" href="#cli" data-page-link="cli" data-group="配置">命令行</a>
+        </div>
+      </details>
+      <details class="nav-group" open>
+        <summary>开发</summary>
+        <div class="nav-items"><a class="nav-link" href="#development" data-page-link="development" data-group="开发">架构与构建</a></div>
+      </details>
+      <details class="nav-group" open>
+        <summary>帮助</summary>
+        <div class="nav-items">
+          <a class="nav-link" href="#troubleshooting" data-page-link="troubleshooting" data-group="帮助">故障排除</a>
+          <a class="nav-link" href="#limits" data-page-link="limits" data-group="帮助">安全与限制</a>
+        </div>
+      </details>
+    </aside>
+
+    <main class="docs-main" id="main-content">
+      <nav class="breadcrumbs" aria-label="面包屑">
+        <a href="#overview">文档</a><span class="breadcrumb-separator" aria-hidden="true">/</span>
+        <span id="breadcrumb-group">开始使用</span><span class="breadcrumb-separator" aria-hidden="true">/</span>
+        <span class="breadcrumb-current" id="breadcrumb-page">简介</span>
+      </nav>
+      <div class="article">
+        <article class="doc-page" id="overview" data-doc-page>
+          <header class="hero">
+            <img class="hero-brand-icon" src="../assets/PaperPC-32x32.ico" alt="">
+            <div class="hero-eyebrow">官方文档 · Windows 10/11</div>
+            <h1>Make Windows yours.</h1>
+            <p class="hero-description">使用 PaperPC 定制、配置并掌控 Windows 体验所需的一切。</p>
+            <form class="hero-search-form" id="hero-search-form" role="search">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
+              <input id="hero-search-input" type="search" placeholder="查找文档内容" aria-label="搜索文档">
+              <button class="hero-search-button" type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>搜索</button>
+            </form>
+            <div class="hero-actions">
+              <a class="button primary" href="#quick-start">开始使用</a>
+              <a class="button" href="https://github.com/Sandbox-Duo/PaperPC" target="_blank" rel="noreferrer">在 GitHub 查看</a>
+            </div>
+          </header>
+
+          <section class="section-block" aria-labelledby="quick-access">
+            <h2 id="quick-access">快速入口</h2>
+            <div class="quick-grid">
+              <a class="quick-card" href="#installation"><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3"></path></svg></span><strong>安装</strong><span>安装 PaperPC，或从源代码构建。</span></a>
+              <a class="quick-card" href="#quick-start"><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 9 6-9 6z"></path></svg></span><strong>快速开始</strong><span>添加第一个壁纸并探索界面。</span></a>
+              <a class="quick-card" href="#extensions"><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="2"></rect><rect x="13" y="13" width="7" height="7" rx="2"></rect><path d="M15 4v4m-2-2h4M7.5 13v7m-3.5-3.5h7"></path></svg></span><strong>自定义</strong><span>了解目前实现的两种扩展。</span></a>
+              <a class="quick-card" href="#settings"><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="m19.4 15 .1.1 1.1 1.9-1.6 2.8-2.2-.3-.2.1-1.1 1.4h-3.2l-1.1-1.4-.2-.1-2.2.3-1.6-2.8 1.1-1.9.1-.1-.1-.2-1.1-1.9L8.8 10l2.2.3.2-.1 1.1-1.4h3.2l1.1 1.4.2.1 2.2-.3 1.6 2.8-1.1 1.9z"></path></svg></span><strong>主题与设置</strong><span>配置应用外观和行为。</span></a>
+              <a class="quick-card" href="#lua"><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-2-13-4 16"></path></svg></span><strong>配置</strong><span>校验并应用声明式 Lua 文件。</span></a>
+              <a class="quick-card" href="#templates"><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5z"></path><path d="M14 3v5h5M8 13h8m-8 4h8"></path></svg></span><strong>Lua 模板</strong><span>定制现有扩展支持的选项。</span></a>
+            </div>
+          </section>
+          <section class="section-block" aria-labelledby="capabilities">
+            <h2 id="capabilities">探索 PaperPC</h2>
+            <div class="feature-grid">
+              <a class="feature-card" href="#wallpapers"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><circle cx="8.5" cy="9" r="1.5"></circle><path d="m21 15-5-5L5 20"></path></svg></span><strong>动态壁纸</strong><p>本地壁纸库、预览、视频和按显示器控制。</p></a>
+              <a class="feature-card" href="#extensions"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8V5a2 2 0 0 1 4 0v3h3a2 2 0 1 1 0 4h-3v3a2 2 0 1 1-4 0v-3H5a2 2 0 1 1 0-4z"></path></svg></span><strong>显式启用扩展</strong><p>Notchtiva 和 WindowsNoBarHelper 仅在启用后启动。</p></a>
+              <a class="feature-card" href="#lua"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-2-13-4 16"></path></svg></span><strong>经过校验的配置</strong><p>受限 Lua schema、明确限额和错误反馈。</p></a>
+              <a class="feature-card" href="#settings"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path><circle cx="9" cy="6" r="2"></circle><circle cx="15" cy="12" r="2"></circle><circle cx="7" cy="18" r="2"></circle></svg></span><strong>应用控制</strong><p>托盘、启动、更新和外观各有独立设置。</p></a>
+            </div>
+          </section>
+          <section class="section-block" aria-labelledby="journey">
+            <h2 id="journey">开始使用</h2>
+            <ol class="steps">
+              <li><a href="#installation">安装 PaperPC</a>，或从源代码构建应用。</li>
+              <li><a href="#settings">配置环境</a>、系统托盘和启动偏好。</li>
+              <li><a href="#wallpapers">添加壁纸</a>并选择播放控制项。</li>
+              <li>使用经过校验的 Lua 模板<a href="#templates">定制扩展</a>。</li>
+            </ol>
+            <aside class="callout info"><span class="callout-label">INFO</span><p>PaperPC 仍在开发中。Lua 只能修改明确支持的选项，不能创建新插件或小组件。</p></aside>
+          </section>
+        </article>
+
+        <article class="doc-page" id="requirements" data-doc-page hidden>
+          <h1>系统要求</h1>
+          <p>安装、构建或启用扩展前，请确认以下要求。</p>
+          <section class="section-block"><h2 id="requirements-app">应用</h2><ul><li>Windows 10 或 Windows 11，x64。</li><li>Notchtiva 和 WindowsNoBarHelper 需要 WebView2 Runtime。</li><li>视频需要 Windows Media Foundation 和系统可用的编解码器；部分 Windows 版本需要 Media Feature Pack。</li></ul></section>
+          <section class="section-block"><h2 id="requirements-build">构建与打包</h2><ul><li>构建应用需要 Rust stable 和 Cargo。</li><li>只有运行 <code>builder.bat</code> 生成发行包时才需要 Python 3.14。</li><li>打包工具会在本地虚拟环境中安装 <code>requirements-setup.txt</code> 声明的依赖。</li></ul></section>
+          <aside class="callout tip"><span class="callout-label">TIP</span><p>不需要自行构建时，请从<a href="https://github.com/Sandbox-Duo/PaperPC/releases">发行版页面</a>下载 Setup。</p></aside>
+        </article>
+
+        <article class="doc-page" id="installation" data-doc-page hidden>
+          <h1>安装</h1>
+          <p>可以使用已发布的安装程序，也可以本地构建。用户偏好和自定义内容与安装目录中的程序文件分开保存。</p>
+          <section class="section-block"><h2 id="installation-setup">使用 Setup 安装</h2><ol class="steps"><li>从<a href="https://github.com/Sandbox-Duo/PaperPC/releases">发行版页面</a>下载 <code>PaperPC-Setup.exe</code>。</li><li>运行 Setup 并选择安装目录。后续更新会记住这个位置。</li><li>通过快捷方式或已安装的可执行文件启动 PaperPC。</li></ol><p>稳定版更新会在关闭和替换程序前征求确认。<code>%APPDATA%\PaperPC</code> 中的设置和自定义内容会保留。</p></section>
+          <section class="section-block"><h2 id="installation-source">从源代码构建</h2><pre data-language="PowerShell"><code>cargo build --release -p paperpc
+.\target\release\paperpc.exe</code></pre><p>Release 构建不会显示控制台。最小化到系统托盘启动界面：</p><pre data-language="PowerShell"><code>.\target\release\paperpc.exe ui --minimized</code></pre></section>
+          <aside class="callout warning"><span class="callout-label">WARNING</span><p>视频播放依赖已安装的 Windows Media Foundation 编解码器；文件扩展名受支持并不代表设备一定有对应编解码器。</p></aside>
+        </article>
+
+        <article class="doc-page" id="quick-start" data-doc-page hidden>
+          <h1>快速开始</h1>
+          <p>按以下步骤体验已实现的功能。扩展不会默认启用。</p>
+          <section class="section-block"><h2 id="quick-start-first-run">首次运行</h2><ol class="steps"><li>安装并启动 PaperPC，首次运行会打开主界面。</li><li>打开 <strong>Wallpapers</strong> 页面，选择 <strong>Add wallpaper</strong> 或 <strong>Add folder</strong>。</li><li>选择库中的壁纸并查看预览，然后设置显示器、布局、FPS、质量、GPU 或音频。</li><li>选择 <strong>Set wallpaper</strong>。可以从托盘暂停、静音、停止或重新打开界面。</li></ol></section>
+          <section class="section-block"><h2 id="quick-start-extensions">启用扩展</h2><p>打开扩展目录，选择 Notchtiva 或 WindowsNoBarHelper，只启用需要的扩展。两者默认关闭，并共享内置 WebView2 宿主。</p><p>要使用 Lua 定制扩展，请打开该扩展的 <strong>Lua</strong> 按钮并参阅<a href="#templates">模板指南</a>。</p></section>
+          <aside class="callout tip"><span class="callout-label">TIP</span><p>壁纸库和常规设置相互独立。从库中移除条目不会删除原文件。</p></aside>
+        </article>
+
+        <article class="doc-page" id="wallpapers" data-doc-page hidden>
+          <h1>壁纸</h1>
+          <p>本地壁纸库管理文件和文件夹；覆盖层显示选中的壁纸，但不会替换 Windows 持久壁纸。</p>
+          <section class="section-block"><h2 id="wallpaper-library">添加和整理壁纸库</h2><ul><li>使用 <strong>Add wallpaper</strong> 添加文件，或用 <strong>Add folder</strong> 导入文件夹。</li><li>按名称搜索，按最近/名称/大小排序，并按文件夹筛选。</li><li>选择条目查看缩略图、元数据和放大预览；GIF 和视频会在预览中播放。</li><li>库文件位于 <code>%APPDATA%\PaperPC\wallpapers-library.json</code>。移除条目不会删除源文件；转换副本另存于 <code>%LOCALAPPDATA%\PaperPC\library\imports</code>。</li></ul></section>
+          <section class="section-block"><h2 id="wallpaper-media">格式与控制</h2><p>覆盖层支持 BMP/PNG/JPEG 图片、动画 GIF 和 Windows Media Foundation 可解码的视频。控制面板可设置显示器、布局、FPS、质量、GPU、声音、音量和自有 WGSL 效果。</p><p>布局包括 <code>fill</code>、<code>fit</code>、<code>stretch</code>、<code>center</code>、<code>span</code>；FPS 为 0–240（0 表示不设定上限）；质量为 <code>optimized</code>、<code>high</code> 或 <code>low</code>；GPU 为 <code>auto</code>、<code>integrated</code> 或 <code>dedicated</code>。</p></section>
+          <section class="section-block"><h2 id="wallpaper-lifecycle">播放、暂停与移除</h2><p><strong>Set wallpaper</strong> 启动覆盖层；<strong>Pause</strong> 暂停或继续；<strong>Stop</strong> 停止播放；<strong>Remove from library</strong> 只移除库条目。托盘可以暂停、静音、停止、打开界面或退出。</p></section>
+          <aside class="callout warning"><span class="callout-label">WARNING</span><p><code>.pkg</code>/<code>.tex</code> 项目可使用外部 RePKG 在本地转换。PaperPC 只选择一种可渲染媒体，不执行 Wallpaper Engine 场景、粒子或 DXBC 着色器。</p></aside>
+        </article>
+
+        <article class="doc-page" id="extensions" data-doc-page hidden>
+          <h1>小组件与插件</h1>
+          <p>目录中只列出已实现运行时的扩展。扩展默认关闭，只有显式启用后才会启动。</p>
+          <section class="section-block"><h2 id="extension-notchtiva">Notchtiva 插件</h2><p>Notchtiva 运行于共享的 Tauri/WebView2 宿主，提供音乐、网页、通知、小组件、剪贴板、控制、启动器和语音标签页。Voice to Text 使用 Windows 语音识别，需要麦克风和已安装的语音语言包。</p><p>Lua 支持缩放、对齐、偏移、可见标签页和顺序、栏样式及主题选项。取值请参阅 <a href="#templates">Lua 模板</a>。</p></section>
+          <section class="section-block"><h2 id="extension-nobar">WindowsNoBarHelper 小组件</h2><p>此小组件提供侧边面板、启动器、图标和 Windows 支持的文件操作，包括回收站和最近截图。可配置边栏、尺寸、字体、边缘触发区域和启动器条目。</p></section>
+          <section class="section-block"><h2 id="extension-scope">不属于扩展的功能</h2><p>Lua 标识符不会安装代码。PaperPC 不加载任意插件、不提供创建新小组件的公共 API，也不支持对第三方进程进行 hook 或注入。</p></section>
+          <aside class="callout info"><span class="callout-label">INFO</span><p>两个扩展共享内置 WebView2 宿主；宿主本身没有进程隔离。</p></aside>
+        </article>
+
+        <article class="doc-page" id="settings" data-doc-page hidden>
+          <h1>外观与设置</h1>
+          <p>应用偏好与声明式 Lua 配置分开保存在 <code>%APPDATA%\PaperPC\settings.json</code>。</p>
+          <section class="section-block"><h2 id="settings-options">可用设置</h2><div class="table-wrap"><table><thead><tr><th>设置</th><th>用途</th></tr></thead><tbody><tr><td>Auto Run</td><td>随当前 Windows 用户启动。</td></tr><tr><td>System Tray</td><td>控制关闭窗口时隐藏到托盘还是退出应用。</td></tr><tr><td>Start Minimized</td><td>应用启动时将界面最小化。</td></tr><tr><td>Hardware Acceleration</td><td>选择支持的图形加速路径和回退方式。</td></tr><tr><td>Auto Update</td><td>检查稳定版，并在关闭、更新和重启前征求同意。</td></tr><tr><td>Language &amp; Theme</td><td>设置应用界面的语言和外观。</td></tr><tr><td>Reset Settings</td><td>确认后重置偏好并停止活动组件。</td></tr></tbody></table></div></section>
+          <section class="section-block"><h2 id="settings-theme">文档主题与应用主题</h2><p>本文档页眉中的主题按钮可切换浅色和深色模式，并在浏览器本地保存选择。PaperPC 应用界面主题独立设置，支持系统、浅色和深色。</p></section>
+          <aside class="callout warning"><span class="callout-label">WARNING</span><p>Auto Run 只修改当前 Windows 用户的 Run 注册表项，不会请求提权。</p></aside>
+        </article>
+
+        <article class="doc-page" id="lua" data-doc-page hidden>
+          <h1>Lua 配置</h1>
+          <p>Lua 描述 PaperPC 认可的选项。文件必须返回包含 <code>schema_version = 1</code> 的表；无效配置不会替换有效状态。</p>
+          <section class="section-block"><h2 id="lua-example">最小壁纸示例</h2><pre data-language="Lua"><code>return {
   schema_version = 1,
   theme = { mode = "system" },
   image = { fit = "cover" },
@@ -95,54 +210,30 @@
   },
   widgets = {},
   plugins = {}
-}</code></pre>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>字段</th><th>取值与行为</th></tr></thead>
-            <tbody>
-              <tr><td><code>theme.mode</code></td><td><code>system</code>、<code>light</code> 或 <code>dark</code>。</td></tr>
-              <tr><td><code>image.fit</code></td><td><code>cover</code> 或 <code>contain</code>。</td></tr>
-              <tr><td><code>wallpaper.path</code></td><td>受支持的本地媒体路径；省略时不配置壁纸。</td></tr>
-              <tr><td><code>wallpaper.display</code></td><td><code>all</code> 或 1 到 16 的显示器编号。</td></tr>
-              <tr><td><code>wallpaper.placement</code></td><td><code>fill</code>、<code>fit</code>、<code>stretch</code>、<code>center</code> 或 <code>span</code>。</td></tr>
-              <tr><td><code>wallpaper.fps</code></td><td>0 到 240 的整数；<code>0</code> 表示不设置帧率上限。</td></tr>
-              <tr><td><code>wallpaper.quality</code></td><td><code>optimized</code>、<code>high</code> 或 <code>low</code>。</td></tr>
-              <tr><td><code>wallpaper.gpu</code></td><td><code>auto</code>、<code>integrated</code> 或 <code>dedicated</code>。</td></tr>
-              <tr><td><code>wallpaper.sound</code> / <code>volume</code></td><td>声音开关为布尔值；音量为 0 到 100 的整数。</td></tr>
-              <tr><td><code>wallpaper.effect</code></td><td><code>none</code>、<code>aurora</code>、<code>plasma</code>、<code>wave</code>、<code>ripple</code>、<code>kaleidoscope</code>、<code>crt</code>、<code>noir</code>、<code>neon</code>、<code>pixelate</code>、<code>vignette</code>、<code>mirror</code>、<code>chroma</code>、<code>drift</code>、<code>zoom</code>、<code>twilight</code>、<code>vhs</code>、<code>holo</code>、<code>dream</code> 或 <code>frost</code>。</td></tr>
-              <tr><td><code>widgets</code> / <code>plugins</code></td><td>已启用扩展标识符列表；不会安装或创建扩展。</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p>自定义扩展时，在 <code>widget_options["id"]</code> 中声明选项。只接受下文列出的键和值；未知值会导致校验失败。启用自定义项时，只应用对应扩展标识符的选项。</p>
-      </section>
-      <section id="extensions">
-        <h2>扩展与 Lua 模板</h2>
-        <div class="cards">
-          <article class="card">
-            <h3>Notchtiva 插件</h3>
-            <p>缩放 50–200%；对齐方式 <code>left</code>、<code>center</code> 或 <code>right</code>；<code>offset_x</code> -2000–2000；<code>offset_y</code> 0–4000。<code>bar_style</code> 可选 wave、pixels、comet、shape、simple 或 hearts。<code>theme</code> 可选 obsidian、graphite、liquid-glass、rose、lavender、peach 或 sakura。<code>hidden_tabs</code> 和 <code>tab_order</code> 接受以逗号分隔的 music、web、notifications、widgets、shelf、clipboard、controls、launcher、calls、agents、transcribe。</p>
-            <a href="../examples/lua-templates/notchtiva-customization.lua" download>下载 Notchtiva 模板</a>
-          </article>
-          <article class="card">
-            <h3>WindowsNoBarHelper 小组件</h3>
-            <p><code>side</code>：left/right；宽度 140–480；高度 180–1400；字体大小 9–32；<code>require_fullscreen</code>：布尔值；边缘触发区域 4–80 px。<code>apps</code> 使用以 <code>|</code> 分隔的 <code>id=名称=目标</code>；内置目标为 <code>builtin:trash</code> 和 <code>builtin:last_screenshot</code>。<code>icons</code> 使用以 <code>|</code> 分隔的 <code>id=图标</code>。</p>
-            <a href="../examples/lua-templates/windows-no-bar-helper-customization.lua" download>下载 WindowsNoBarHelper 模板</a>
-          </article>
-        </div>
-        <h3>加载并启用模板</h3>
-        <ol>
-          <li>下载对应扩展的模板。</li>
-          <li>在扩展目录中打开 <strong>Lua</strong>，选择 <strong>New Lua customization</strong> 创建自定义目录；随后关闭自动打开的编辑器。</li>
-          <li>将模板复制到 <code>%APPDATA%\PaperPC\customizations\notchtiva\</code> 或 <code>%APPDATA%\PaperPC\customizations\windows-no-bar-helper\</code>，并保留 <code>.lua</code> 扩展名。</li>
-          <li>在该扩展的 Lua 窗口中选择 <strong>Equip</strong>。PaperPC 会校验并应用文件，同时保持扩展启用。每个扩展一次只能启用一个自定义项。</li>
-        </ol>
-        <p>也可以编辑应用生成的模板。自定义文件位于 <code>%APPDATA%\PaperPC\customizations\</code>；启用状态单独保存在 <code>customizations.json</code> 中。</p>
-      </section>
-      <section id="cli">
-        <h2>命令行</h2>
-        <p>在项目目录运行命令，或使用可执行文件的完整路径。Release 构建会输出结果和退出代码；不带参数时打开界面。</p>
-        <pre><code>paperpc --help
+}</code></pre></section>
+          <section class="section-block"><h2 id="lua-fields">字段与可用值</h2><div class="table-wrap"><table><thead><tr><th>字段</th><th>可用值</th></tr></thead><tbody><tr><td><code>theme.mode</code></td><td><code>system</code>、<code>light</code>、<code>dark</code>。</td></tr><tr><td><code>image.fit</code></td><td><code>cover</code>、<code>contain</code>。</td></tr><tr><td><code>wallpaper.path</code></td><td>受支持媒体的本地路径；不配置播放时省略 <code>wallpaper</code>。</td></tr><tr><td><code>wallpaper.display</code></td><td><code>all</code> 或显示器 1–16。</td></tr><tr><td><code>wallpaper.placement</code></td><td><code>fill</code>、<code>fit</code>、<code>stretch</code>、<code>center</code>、<code>span</code>。</td></tr><tr><td><code>wallpaper.fps</code></td><td>整数 0–240；0 表示不设上限。</td></tr><tr><td><code>wallpaper.quality</code></td><td><code>optimized</code>、<code>high</code>、<code>low</code>。</td></tr><tr><td><code>wallpaper.gpu</code></td><td><code>auto</code>、<code>integrated</code>、<code>dedicated</code>。</td></tr><tr><td><code>wallpaper.sound</code>、<code>volume</code></td><td>布尔值及整数 0–100。</td></tr><tr><td><code>wallpaper.effect</code></td><td><code>none</code>、<code>aurora</code>、<code>plasma</code>、<code>wave</code>、<code>ripple</code>、<code>kaleidoscope</code>、<code>crt</code>、<code>noir</code>、<code>neon</code>、<code>pixelate</code>、<code>vignette</code>、<code>mirror</code>、<code>chroma</code>、<code>drift</code>、<code>zoom</code>、<code>twilight</code>、<code>vhs</code>、<code>holo</code>、<code>dream</code>、<code>frost</code>。</td></tr><tr><td><code>widgets</code>、<code>plugins</code></td><td>活动标识符列表；不会安装扩展。</td></tr></tbody></table></div></section>
+          <section class="section-block"><h2 id="lua-apply">校验并应用</h2><pre data-language="PowerShell"><code>.\target\release\paperpc.exe config validate examples/minimal.lua
+.\target\release\paperpc.exe config apply examples/minimal.lua
+.\target\release\paperpc.exe config show</code></pre><p>校验采用严格规则：未知键、类型错误和超出范围的值都会被拒绝。扩展选项使用 <code>widget_options["identifier"]</code>；只应用该扩展明确支持的选项。</p></section>
+          <aside class="callout danger"><span class="callout-label">DANGER</span><p>Lua 不是运行任意脚本的 API。虚拟机限制库、内存和指令，但不构成进程或文件系统沙箱。</p></aside>
+        </article>
+
+        <article class="doc-page" id="templates" data-doc-page hidden>
+          <h1>Lua 模板</h1>
+          <p>模板用于定制两种现有运行时支持的选项，不会创建新扩展或加载 React/JavaScript 代码。</p>
+          <section class="section-block"><h2 id="templates-download">下载并启用</h2><div class="quick-grid">
+            <a class="quick-card" href="../examples/lua-templates/notchtiva-customization.lua" download><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3"></path></svg></span><strong>Notchtiva 模板</strong><span>位置、缩放、标签页、样式和主题。</span></a>
+            <a class="quick-card" href="../examples/lua-templates/windows-no-bar-helper-customization.lua" download><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9h8M8 13h5"></path></svg></span><strong>WindowsNoBarHelper 模板</strong><span>位置、尺寸、启动器和图标。</span></a>
+          </div><ol class="steps"><li>打开扩展的 <strong>Lua</strong> 选项，选择 <strong>New Lua customization</strong> 创建自定义目录。</li><li>将模板复制到 <code>%APPDATA%\PaperPC\customizations\notchtiva\</code> 或 <code>%APPDATA%\PaperPC\customizations\windows-no-bar-helper\</code>。</li><li>在 Lua 窗口选择 <strong>Equip</strong>。PaperPC 会校验并只应用该扩展的选项，同时保持扩展启用。</li></ol><p>每个扩展可以保存多个文件，但同一时间只能启用一个。自定义文件保存在 <code>%APPDATA%\PaperPC\customizations\</code>。</p></section>
+          <section class="section-block"><h2 id="templates-notchtiva">Notchtiva 选项</h2><ul><li><code>scale_percent</code>：50–200；<code>alignment</code>：left、center 或 right。</li><li><code>offset_x</code>：-2000–2000；<code>offset_y</code>：0–4000。</li><li><code>bar_style</code>：wave、pixels、comet、shape、simple 或 hearts。</li><li><code>theme</code>：obsidian、graphite、liquid-glass、rose、lavender、peach 或 sakura。</li><li><code>hidden_tabs</code> 和 <code>tab_order</code>：用逗号分隔 music、web、notifications、widgets、shelf、clipboard、controls、launcher、calls、agents、transcribe。</li></ul></section>
+          <section class="section-block"><h2 id="templates-nobar">WindowsNoBarHelper 选项</h2><ul><li><code>side</code>：left/right；<code>width</code>：140–480；<code>height</code>：180–1400。</li><li><code>font_family</code>：文本；<code>font_size</code>：9–32；<code>require_fullscreen</code>：布尔值；<code>edge_trigger_px</code>：4–80。</li><li><code>apps</code>：以 <code>|</code> 分隔的 <code>id=name=target</code>；内置目标包括 <code>builtin:trash</code>、<code>builtin:last_screenshot</code>。</li><li><code>icons</code>：以 <code>|</code> 分隔的 <code>id=icon</code>。</li></ul></section>
+          <aside class="callout info"><span class="callout-label">INFO</span><p>PaperPC 会生成有效模板并使用系统关联的 Lua 编辑器打开。目前没有内置 Lua 编辑器。</p></aside>
+        </article>
+
+        <article class="doc-page" id="cli" data-doc-page hidden>
+          <h1>命令行</h1>
+          <p>不带参数时会打开图形界面。CLI 可以校验和应用配置、输出诊断，并提供预览和转换工具。</p>
+          <section class="section-block"><h2 id="cli-commands">可用命令</h2><pre data-language="PowerShell"><code>paperpc --help
 paperpc --version
 paperpc ui --minimized
 paperpc config validate examples/minimal.lua
@@ -157,31 +248,56 @@ paperpc image preview image.bmp
 paperpc convert project.pkg --output converted
 paperpc render wallpaper image.bmp --duration 10
 paperpc render bench
-paperpc render gpu image.bmp</code></pre>
-        <p><code>config validate &lt;file.lua&gt;</code> 只校验，不应用；<code>config apply</code> 应用到当前状态；<code>config show</code> 显示当前状态。<code>config watch</code> 监视文件变化（默认 30 秒，可通过 <code>PAPERPC_WATCH_SECONDS</code> 设置）。<code>PAPERPC_CONFIG_PATH</code> 可指定当前状态文件。转换功能需要本地安装 RePKG。</p>
-      </section>
-      <section id="limits">
-        <h2>安全与限制</h2>
-        <ul>
-          <li>Lua 在仅启用 <code>table</code> 和 <code>string</code> 库的虚拟机中运行；文件上限为 1 MiB，指令上限为 100 万条，内存上限为 4 MiB。<code>io</code>、<code>os</code>、<code>package</code>、<code>debug</code>、<code>require</code>、<code>loadfile</code> 和 <code>dofile</code> 等 API 不可用。</li>
-          <li>该虚拟机用于限制配置行为，但不是进程或文件系统沙箱。只使用可信文件。</li>
-          <li>Lua 不能修改应用常规设置、运行 React/JavaScript、安装插件、创建小组件或控制任意功能。只应用受支持的 schema 和明确允许的选项。</li>
-          <li>不使用 DLL 注入、对其他进程的钩子或静默提权，也不执行 Wallpaper Engine 场景或 DXBC 着色器。支持的是项目自有 WGSL 效果。</li>
-          <li>Notchtiva 和 WindowsNoBarHelper 使用 WebView2；宿主没有进程隔离。</li>
-        </ul>
-      </section>
-      <section id="troubleshooting">
-        <h2>常见问题</h2>
-        <ul>
-          <li><strong>视频无法播放：</strong>检查 Windows Media Foundation 是否有对应编解码器；必要时安装 Media Feature Pack。</li>
-          <li><strong>扩展未显示或无法启动：</strong>先显式启用扩展，并确认已安装 WebView2 Runtime。</li>
-          <li><strong>Lua 模板无法启用：</strong>检查标识符和选项，使用 <code>paperpc config validate path.lua</code> 校验，并查看 PaperPC 错误提示。</li>
-          <li><strong>没有自动更新：</strong>需要先发布包含 Setup 和版本清单的稳定发行版。</li>
-          <li><strong>网站未显示：</strong>在仓库设置中将 GitHub Pages 来源设为 GitHub Actions，然后重新运行 <em>Publish documentation</em> 工作流。</li>
-        </ul>
-      </section>
+paperpc render gpu image.bmp</code></pre></section>
+          <section class="section-block"><h2 id="cli-details">命令说明</h2><ul><li><code>config validate</code> 只校验，不应用；<code>config apply</code> 更新活动状态。</li><li><code>config watch</code> 默认监视文件 30 秒，可通过 <code>PAPERPC_WATCH_SECONDS</code> 配置。</li><li><code>PAPERPC_CONFIG_PATH</code> 指定活动状态文件。</li><li><code>convert</code> 需要本地安装 RePKG；PaperPC 不附带该工具。</li></ul></section>
+        </article>
+
+        <article class="doc-page" id="development" data-doc-page hidden>
+          <h1>架构与构建</h1>
+          <p>这是一个面向 Windows 的 Rust workspace，将界面、配置、渲染和平台 API 分开管理。</p>
+          <section class="section-block"><h2 id="development-modules">主要模块</h2><ul class="architecture-list"><li><strong><code>apps/paperpc</code></strong> — egui 界面、CLI 和应用生命周期。</li><li><strong><code>crates/paperpc-config</code></strong> — Lua schema、校验、活动状态和诊断。</li><li><strong><code>crates/paperpc-core</code></strong> — 不依赖图形组件的模型和状态策略。</li><li><strong><code>crates/paperpc-renderer</code></strong> 与 <strong><code>paperpc-renderer-gpu</code></strong> — 媒体、帧生命周期和 WGSL 覆盖层。</li><li><strong><code>crates/paperpc-platform-windows</code></strong> — 窗口、文件和 Windows 公共 API 集成。</li><li><strong><code>crates/notchtiva-embedded</code></strong> — 现有扩展共用的 Tauri/WebView2 宿主。</li></ul></section>
+          <section class="section-block"><h2 id="development-build">检查与构建</h2><pre data-language="PowerShell"><code>cargo fmt --all -- --check
+cargo test --workspace
+cargo build --release -p paperpc</code></pre><p>在安装 Python 3.14 的 Windows 上运行 <code>builder.bat</code> 可生成安装程序、便携包、清单和校验和。构建不会自动添加插件或小组件。</p></section>
+          <aside class="callout warning"><span class="callout-label">WARNING</span><p>当前支持的是项目自有 WGSL 效果；不支持 DXBC 着色器或专有场景运行时。</p></aside>
+        </article>
+
+        <article class="doc-page" id="troubleshooting" data-doc-page hidden>
+          <h1>故障排除</h1>
+          <p>先查看应用显示的错误消息，并确认相关功能的系统要求。</p>
+          <section class="section-block"><h2 id="trouble-faq">常见问题</h2>
+            <details class="faq"><summary>视频无法播放，应该检查什么？</summary><p>检查 Windows Media Foundation 是否有对应编解码器；部分 Windows 版本需要 Media Feature Pack。</p></details>
+            <details class="faq"><summary>扩展没有显示？</summary><p>在目录中启用扩展。扩展默认关闭；同时确认已安装 WebView2 Runtime。</p></details>
+            <details class="faq"><summary>Lua 自定义项无法启用？</summary><p>检查扩展 ID 和选项，运行 <code>paperpc config validate path.lua</code> 并查看应用中的错误消息。</p></details>
+            <details class="faq"><summary>为什么没有自动更新？</summary><p>自动更新需要已发布的稳定版本，并包含兼容的 Setup 和版本清单。</p></details>
+          </section>
+          <section class="section-block"><h2 id="trouble-issues">已知问题</h2><ul><li>高分辨率视频和高 FPS 可能受编解码器、CPU 和帧上传 GPU 的影响。</li><li>壁纸覆盖层可能遮挡桌面图标，但不会更改 Windows 持久壁纸。</li><li>RePKG 转换在本地运行，没有文件系统/网络沙箱。</li></ul></section>
+          <p>报告问题时，请在 <a href="https://github.com/Sandbox-Duo/PaperPC/issues" target="_blank" rel="noreferrer">PaperPC GitHub</a> 提供复现步骤和应用版本，不要包含个人数据。</p>
+        </article>
+
+        <article class="doc-page" id="limits" data-doc-page hidden>
+          <h1>安全与限制</h1>
+          <p>PaperPC 优先采用显式能力，并避免侵入性操作。启用扩展或编辑脚本前，请了解这些限制。</p>
+          <section class="section-block"><h2 id="limits-lua">Lua 限制</h2><p>Lua 虚拟机只提供 <code>table</code> 和 <code>string</code> 库；单文件上限为 1 MiB，执行上限为 100 万条指令，堆内存上限为 4 MiB。<code>io</code>、<code>os</code>、<code>package</code>、<code>debug</code>、<code>require</code>、<code>loadfile</code> 和 <code>dofile</code> 等 API 已禁用。</p><aside class="callout danger"><span class="callout-label">DANGER</span><p>这些限制不等于进程、网络或文件系统沙箱。只使用可信配置文件。</p></aside></section>
+          <section class="section-block"><h2 id="limits-extensions">扩展与兼容性</h2><ul><li>Lua 不会创建插件或小组件、执行 JavaScript，也不能控制所有应用设置。</li><li>内置 WebView2 宿主没有独立的进程隔离。</li><li>没有 DLL 注入、其他进程钩子或静默提权。</li><li>不执行 Wallpaper Engine 场景、粒子或 DXBC 着色器。兼容项目可以使用外部 RePKG 转换为一种可渲染媒体。</li></ul></section>
+        </article>
+
+        <nav class="article-pagination" aria-label="文章导航">
+          <a class="page-step previous" id="previous-page" href="#overview" hidden><span>上一页</span><strong>简介</strong></a>
+          <a class="page-step next" id="next-page" href="#requirements"><span>下一页</span><strong>系统要求</strong></a>
+        </nav>
+      </div>
+      <footer class="footer"><span>PaperPC Documentation · 内容基于已实现功能。</span><a href="https://github.com/Sandbox-Duo/PaperPC" target="_blank" rel="noreferrer">GitHub 源代码</a></footer>
     </main>
+    <aside class="right-toc" aria-label="文章目录">
+      <h2>本页目录</h2>
+      <nav class="toc-list" id="toc-list" aria-label="文章章节"><a href="#quick-access">快速入口</a><a href="#capabilities">探索 PaperPC</a><a href="#journey">开始使用</a></nav>
+    </aside>
   </div>
-  <footer>PaperPC · 社区文档 · <a href="https://github.com/Sandbox-Duo/PaperPC">GitHub 源代码</a></footer>
+
+  <dialog class="search-dialog" id="search-dialog" aria-label="搜索文档">
+    <div class="search-dialog-inner"><div class="search-entry"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg><input id="search-input" type="search" autocomplete="off" placeholder="搜索文章、选项和命令…" aria-label="搜索内容" aria-controls="search-results"><button class="icon-button" id="search-close" type="button" aria-label="关闭搜索">×</button></div><p class="search-hint">使用方向键浏览 · Enter 打开 · Esc 关闭 · Ctrl+K 搜索</p><div class="search-results" id="search-results" role="listbox" aria-label="搜索结果"></div></div>
+  </dialog>
+  <footer class="site-footer">PaperPC · 本地可搜索文档 · <a href="https://github.com/Sandbox-Duo/PaperPC">GitHub</a></footer>
 </body>
 </html>
