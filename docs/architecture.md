@@ -6,7 +6,7 @@ Manter o início pequeno. Separar módulos quando houver uma fronteira funcional
 
 ```text
 apps/
-  paperpc/                 CLI/arranque; sem lógica de domínio
+  paperpc/                 CLI, primeira UI e arranque; sem lógica de domínio
 crates/
   paperpc-core/            tipos e regras independentes do sistema operativo
   paperpc-platform-windows/ isolamento de processos com Job Objects; sem lógica de domínio
@@ -34,10 +34,12 @@ apps/paperpc -> paperpc-config -> mlua (Lua 5.4 vendored)
 ```
 
 - O core não importa APIs Windows, UI, renderizadores, rede ou runtimes de plugins.
+- A UI desktop usa `eframe`/`egui` com backend `glow`; `tray-icon` mantém a aplicação na bandeja quando a janela é fechada. Não inicia automaticamente com o Windows.
+- O estilo é liquid-inspired (camadas, cantos arredondados e paleta escura); LiquidRust, `wgpu`, transparência e blur nativos ainda não estão integrados.
 - Adaptadores convertem eventos do sistema em tipos do core; não expõem handles nativos para toda a aplicação.
 - Preferir mensagens/eventos explícitos em vez de estado global partilhado.
 - Introduzir IPC apenas quando processos separados forem necessários para isolamento, ciclo de vida ou privilégios.
-- Não introduzir daemon, WebView2, Tokio, `wgpu` ou Wasmtime até um protótipo provar a necessidade. Lua entrou apenas em `paperpc-config` para a fatia de validação; ver ADR 0002.
+- Não introduzir WebView2, Tokio ou Wasmtime até um protótipo provar a necessidade. O protótipo de UI usa eframe/egui; o renderer do branch `wallpapers-gpu-system` permanece separado.
 
 ## Ciclo de configuração proposto
 
@@ -66,7 +68,7 @@ Começar por imagem estática e lifecycle observável antes de vídeo, web, shad
 ## Decisões ainda abertas
 
 - Próximo caminho vertical: wallpaper, widget/overlay ou aplicação de configuração.
-- UI e rendering Windows, backend gráfico, Lua para aplicação/hot reload versus configuração declarativa.
+- Expansão da UI, rendering Windows, backend gráfico, Lua para aplicação/hot reload versus configuração declarativa.
 - Modelo de processos/permissões, instalação e atualização.
 - Alcance realista e suportado da personalização da taskbar.
 

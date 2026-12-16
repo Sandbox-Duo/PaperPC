@@ -12,10 +12,14 @@ use paperpc_platform_windows::image::{Fit, StaticImage};
 use paperpc_platform_windows::window::Window;
 use paperpc_platform_windows::{run_isolated, ProcessLimits};
 
+mod extension_catalog;
+mod ui;
+
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
     Help,
     Version,
+    Ui,
     Validate(PathBuf),
     Apply(PathBuf),
     Show,
@@ -44,6 +48,13 @@ fn main() -> ExitCode {
             println!("{PRODUCT_NAME} {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
+        Ok(Command::Ui) => match ui::run(store_path()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("Não foi possível iniciar a interface: {error}");
+                ExitCode::FAILURE
+            }
+        },
         Ok(Command::Validate(path)) => {
             let argument = match path.to_str() {
                 Some(path) => path,
@@ -405,13 +416,18 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> Result<Command, Stri
     let command = args.next();
 
     match command.as_deref() {
-        None | Some("--help") | Some("-h") => {
+        None => Ok(Command::Ui),
+        Some("--help") | Some("-h") => {
             reject_extra(args)?;
             Ok(Command::Help)
         }
         Some("--version") | Some("-V") => {
             reject_extra(args)?;
             Ok(Command::Version)
+        }
+        Some("ui") => {
+            reject_extra(args)?;
+            Ok(Command::Ui)
         }
         Some("config") => {
             let action = args.next().ok_or_else(|| {
@@ -523,11 +539,13 @@ fn reject_extra(mut args: impl Iterator<Item = String>) -> Result<(), String> {
 fn print_help() {
     println!("{PRODUCT_NAME} — personalização segura do Windows");
     println!();
-    println!("Uso: paperpc [OPÇÃO | config <COMANDO> | image preview <ficheiro.bmp>]");
+    println!("Uso: paperpc [OPÇÃO | ui | config <COMANDO> | image preview <ficheiro.bmp>]");
+    println!("Sem argumentos, abre a interface gráfica.");
     println!();
     println!("Opções:");
     println!("  -h, --help          Mostra esta ajuda");
     println!("  -V, --version       Mostra a versão");
+    println!("  ui                  Abre as definições; fechar esconde para a bandeja");
     println!();
     println!("Comandos de configuração:");
     println!("  validate <ficheiro.lua>  Valida sem aplicar");
@@ -560,13 +578,20 @@ mod tests {
     }
 
     #[test]
-    fn defaults_to_help() {
-        assert_eq!(parse(&[]), Ok(Command::Help));
+    fn defaults_to_ui() {
+        assert_eq!(parse(&[]), Ok(Command::Ui));
+        assert_eq!(parse(&["--help"]), Ok(Command::Help));
     }
 
     #[test]
     fn accepts_version_flag() {
         assert_eq!(parse(&["--version"]), Ok(Command::Version));
+    }
+
+    #[test]
+    fn parses_ui_command_without_extra_arguments() {
+        assert_eq!(parse(&["ui"]), Ok(Command::Ui));
+        assert_eq!(parse(&["ui", "extra"]), Err("extra".to_owned()));
     }
 
     #[test]

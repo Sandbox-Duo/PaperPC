@@ -1,12 +1,14 @@
 # Comandos CLI e configuração
 
-Referência rápida do que existe hoje no branch `personalizacao`. Qualquer adição deve atualizar este documento e os testes de parser.
+Referência rápida dos comandos existentes. Qualquer adição deve actualizar este documento e os testes do parser.
 
 ## Comandos
 
 ```text
+paperpc
 paperpc --help
 paperpc --version
+paperpc ui
 
 paperpc config validate <ficheiro.lua>
 paperpc config apply <ficheiro.lua>
@@ -23,6 +25,8 @@ paperpc image preview <ficheiro.bmp>
 
 | Comando | Efeito | Código de saída |
 |---|---|---|
+| `paperpc` | Abre a UI (equivalente a `paperpc ui`) | `0`, ou `1` se a UI não iniciar |
+| `ui` | Abre configurações; fechar esconde na bandeja, cujo menu permite reabrir ou sair | `0`, ou `1` se a UI não iniciar |
 | `config validate` | Valida num worker isolado; não grava nada | `0` válida, `1` inválida |
 | `config apply` | Valida num worker isolado e substitui o estado ativo se válida | `0` aplicada, `1` rejeitada |
 | `config show` | Lê o estado ativo, incluindo `image.fit`, widgets e plugins | `0`, ou `1` se o estado estiver corrompido |
@@ -34,6 +38,8 @@ paperpc image preview <ficheiro.bmp>
 | `image preview` | Abre uma janela GDI 640×360 durante 2 s | `0`, ou `1` em falha |
 
 Nota: `config watch` e `config apply` passam pelo worker isolado (`__validate-worker`/`__apply-worker`), que não aparece em `--help`.
+
+A UI altera o estado activo, não o ficheiro Lua original. Sem estado activo, permite criar uma configuração mínima com listas `widgets`/`plugins` vazias. O catálogo identifica Clock, Calendar, Weather, System Monitor, Battery/Power, Volume Mixer, Media Controls, Theme Engine, Liquid Glass Effects, Taskbar Customization e Hotkeys/Gestures. Cada entrada apresenta valores base sugeridos, que são apenas informativos: não são persistidos, executados nem concedem capacidades. Declarar um ID guarda apenas a sua presença na lista activa; todos ficam desactivados por omissão. IDs fora do catálogo podem ser desactivados, mas não declarados pela UI.
 
 ## Variáveis de ambiente
 
@@ -56,7 +62,7 @@ return {
 }
 ```
 
-`widgets` e `plugins` são listas opcionais: quando omitidas, ficam vazias. Só as declarar para activar extensões explicitamente escolhidas. Identificadores: minúsculas, dígitos, `-` e `_`, até 64 caracteres; cada lista tem de ser contínua, sem duplicados ou chaves nomeadas, e aceita até 256 ids.
+`widgets` e `plugins` são listas opcionais de IDs: quando omitidas, ficam vazias. O schema v1 não guarda definições individuais por extensão. Só declarar IDs para extensões explicitamente escolhidas. Identificadores: minúsculas, dígitos, `-` e `_`, até 64 caracteres; cada lista tem de ser contínua, sem duplicados ou chaves nomeadas, e aceita até 256 ids.
 
 Regras:
 
@@ -81,4 +87,4 @@ plugin=theme-engine
 
 `image.fit`, `widget` e `plugin` são opcionais ao ler estados antigos (assumem `cover` e listas vazias). O formato é interno e sem promessa de compatibilidade entre versões.
 
-O único widget declarativo implementado é o Clock (`id = "clock"`, capacidade `clock`, manifesto em `paperpc_core::widget::clock_manifest`). Num estado com `widget=clock`, `config widgets` mostra `widget clock (falhado: ...)` porque a CLI ainda não tem permissões concedidas; não ativa nem assume outros widgets.
+O único manifesto e regra de ciclo declarativos no core continuam a ser do Clock (`id = "clock"`, capacidade `clock`, manifesto em `paperpc_core::widget::clock_manifest`). As restantes entradas do catálogo são identificações e propostas de configuração base na UI, sem runtime nem concessão de permissões. Num estado com `widget=clock`, `config widgets` mostra `widget clock (falhado: ...)` porque a CLI ainda não tem permissões concedidas.

@@ -23,7 +23,7 @@ Este documento é o índice de orientação para humanos e agentes. Diz **onde e
 | `crates/paperpc-core` | Tipos e regras puras, independentes da plataforma (`visibility`, `widget`) | Importar APIs Windows, UI, renderização ou Lua |
 | `crates/paperpc-config` | Validação Lua, estado ativo, hot reload, diagnóstico | Aplicar efeitos no sistema |
 | `crates/paperpc-platform-windows` | Job Objects, lock/substituição atómica, GDI/janela e factos de visibilidade | Conter lógica de domínio de configuração |
-| `apps/paperpc` | CLI fina: parse de argumentos e orquestração | Conter regras de negócio |
+| `apps/paperpc` | CLI, primeira UI `egui` e orquestração | Conter regras de domínio ou executar extensões |
 
 ## Estado por área
 
@@ -38,9 +38,10 @@ Este documento é o índice de orientação para humanos e agentes. Diz **onde e
 | Visibilidade/energia | Feito na política e recolha Windows; monitores múltiplos | `paperpc-core::visibility`, `paperpc-platform-windows::window` |
 | Imagem estática GDI | Protótipo: BMP, Blit, Cover/Contain, janela 640×360 2 s | `paperpc-platform-windows::{image,window}` |
 | Widgets (modelo) | Feito: id, capacidades, permissões, falha contida, gate de desenho | `paperpc-core::widget` |
-| Widgets (UI/rendering) | Não iniciado | — |
+| UI de configurações | Protótipo: editar estado activo, listar/desactivar extensões declaradas, bandeja | `apps/paperpc/src/ui.rs` |
+| Catálogo de widgets/plugins | Feito: 7 widgets e 4 plugins identificados com valores base informativos; sem persistência individual, runtime ou concessão de permissões | `apps/paperpc/src/extension_catalog.rs`, `apps/paperpc/src/ui.rs` |
 | Renderização/wallpapers GPU | Em trabalho noutro branch | `wallpapers-gpu-system` |
-| Efeitos no sistema, UI, widgets, plugins, taskbar | Não iniciado | — |
+| Runtime de wallpaper/widgets/plugins, efeitos no sistema e taskbar | Não iniciado | — |
 
 ## Decisões (ADRs)
 

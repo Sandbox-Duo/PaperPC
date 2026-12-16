@@ -1,39 +1,45 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 21
-branch: personalizacao
+current_turn: 26
+branch: settings-ui
 
 status:
   implemented:
-    - "CLI de configuração: validate/apply/show/watch/doctor/tree/enable/disable/widgets."
+    - "Sem argumentos abre a UI; CLI de configuração: validate/apply/show/watch/doctor/tree/enable/disable/widgets."
     - "Lua validada em worker isolado; estado activo com lock, escrita atómica e recuperação lógica."
     - "Política de visibilidade/energia, protótipo GDI BMP e modelos declarativos de widgets."
-    - "Clock declarado sem rendering; widgets/plugins ficam vazios até activação explícita."
+    - "Clock declarado sem rendering; extensões permanecem desactivadas até escolha explícita."
+    - "Catálogo informativo: 7 widgets e 4 plugins com IDs estáveis e valores base conservadores, não persistidos."
+    - "UI egui liquid-inspired: navegação lateral, cartões em camadas, catálogo e declaração de IDs conhecidos."
+    - "Fechar a janela esconde para a bandeja; menu reabre ou termina. Sem auto-arranque."
   missing:
-    - "UI gráfica, runtime de wallpaper/widgets/plugins, instalação e personalização da taskbar."
-    - "Catálogo/runtime de plugins e concessão de capacidades segura."
+    - "Editor do Lua, runtime de wallpaper/widgets/plugins, instalação e personalização da taskbar."
+    - "Persistência de definições por extensão, runtime de extensões e concessão segura de capacidades."
     - "Integração da branch de rendering GPU por PR quando o protótipo estiver disponível."
 
 branches:
-  personalizacao: "Configuração, CLI e integração; sem rendering GPU."
+  main: "Configuração/CLI integrada e estável; ainda sem o renderer do colega."
+  settings-ui: "UI liquid-inspired e catálogo informativo de widgets/plugins; sem runtime."
   wallpapers-gpu-system: "Rendering/wallpapers GPU; integrar por PR."
   windows-gpu-system: "Branch remota da frente de rendering."
 
 decisions:
   - "Sem DLL injection, hooks alheios ou elevação silenciosa."
-  - "Sem catálogo/configuração padrão completa; activar apenas extensões escolhidas."
+  - "Catálogo de 7 widgets e 4 plugins é informativo; valores base não são persistidos e listas activas ficam vazias por omissão."
   - "Permissões declarativas não provam isolamento em runtime."
+  - "UI usa egui com estilo liquid-inspired; não usa LiquidRust nem efeito real de blur/transparência."
   - "Histórico detalhado mantido em commits e ADRs, não duplicado neste ficheiro."
 
 known_issues:
-  - "Sem UI, rendering de wallpapers/widgets, plugin host ou taskbar."
+  - "Sem runtime de wallpapers/widgets, plugins, efeitos, taskbar ou atalhos globais."
+  - "Valores base do catálogo não são persistidos; declarar um ID não executa código."
   - "Job Object não bloqueia acesso a ficheiros/rede; Lua tem APIs removidas."
-  - "Clock ainda não tem rendering; a CLI não concede capacidades."
+  - "Clock ainda não tem rendering; a UI não concede capacidades."
 
 last_change:
-  summary: "Exemplos e documentação agora deixam claro que widgets/plugins não são activados por omissão."
-  files: ["examples/dark-contain.lua", "crates/paperpc-config/src/lib.rs", "docs/commands.md"]
-  tests: "`cargo test -p paperpc-config example_configs_in_repository_are_valid` passou; `cargo fmt --all -- --check` passou."
-  limitations: "Não altera capacidades nem runtime."
+  summary: "Catálogo informativo de sete widgets e quatro plugins, com IDs estáveis e valores base seguros."
+  files: ["apps/paperpc/src/extension_catalog.rs", "apps/paperpc/src/ui.rs", "apps/paperpc/src/main.rs", "examples/dark-contain.lua", "docs/commands.md", "docs/project-map.md", "README.md", "paperpc_state.yaml"]
+  tests: "cargo fmt --all -- --check, cargo test --workspace (76 testes) e cargo build --target-dir target\\settings-ui-catalog-final -p paperpc passaram; exemplos Lua validados pela suite."
+  limitations: "Valores base são informativos, não persistidos nem executados; falta runtime/capacidades. Catálogo visto em Widgets/Plugins, mas interacção foi interrompida pelo utilizador."
 
-next_prompt: "Definir o mecanismo mínimo e seguro para conceder capacidades; não criar catálogo ou configuração completa por omissão."
+next_prompt: "Avaliar com o utilizador se deve existir schema Lua versionado para persistir opções por extensão; só implementar runtime após definir isolamento e capacidades demonstráveis."
