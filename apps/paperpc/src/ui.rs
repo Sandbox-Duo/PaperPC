@@ -71,6 +71,26 @@ enum CatalogScope {
     Plugins,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UiIcon {
+    Home,
+    Grid,
+    Plugins,
+    Settings,
+    Search,
+    Filter,
+    List,
+    GridLayout,
+    Mods,
+    Star,
+    Version,
+    Author,
+    Scope,
+    Users,
+    Info,
+    Trash,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MaterialPreset {
     Regular,
@@ -196,6 +216,7 @@ struct SettingsApp {
     library_job: Option<mpsc::Receiver<Result<LibraryReport, String>>>,
     search_query: String,
     catalog_filter: CatalogFilter,
+    filter_open: bool,
     list_view: bool,
     details: Option<(ExtensionKind, &'static str)>,
     notice: Option<String>,
@@ -228,6 +249,7 @@ impl SettingsApp {
             library_job: None,
             search_query: String::new(),
             catalog_filter: CatalogFilter::All,
+            filter_open: false,
             list_view: false,
             details: None,
             notice: None,
@@ -411,54 +433,45 @@ impl SettingsApp {
     }
 
     fn show_navigation(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal_centered(|ui| {
-            egui::Frame::new()
-                .fill(Color32::from_rgb(44, 44, 44))
-                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(76, 76, 76)))
-                .corner_radius(CornerRadius::same(9))
-                .inner_margin(egui::Margin::symmetric(10, 7))
-                .show(ui, |ui| {
-                    ui.label(
-                        RichText::new("P")
-                            .size(22.0)
-                            .strong()
-                            .color(Color32::from_rgb(246, 246, 246)),
-                    );
-                });
-            ui.add_space(5.0);
+        let row_size = Vec2::new(ui.available_width(), 40.0);
+        ui.allocate_ui_with_layout(row_size, Layout::left_to_right(Align::Center), |ui| {
+            let (logo_rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), egui::Sense::hover());
+            ui.painter().rect(
+                logo_rect,
+                CornerRadius::same(8),
+                Color32::from_rgb(42, 42, 42),
+                Stroke::new(1.0_f32, Color32::from_rgb(72, 72, 72)),
+                egui::StrokeKind::Inside,
+            );
+            ui.painter().text(
+                logo_rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "P",
+                egui::FontId::proportional(22.0),
+                Color32::from_rgb(246, 246, 246),
+            );
+            ui.add_space(10.0);
             ui.label(
                 RichText::new("PaperPC")
-                    .size(24.0)
+                    .size(23.0)
                     .strong()
                     .color(Color32::from_rgb(244, 244, 244)),
             );
             let tabs = [
-                (Page::Home, ("⌂", "Início")),
-                (Page::Widgets, ("▦", "Widgets")),
-                (Page::Plugins, ("⬡", "Plugins")),
-                (Page::Settings, ("⚙", "Configuração")),
+                (Page::Home, UiIcon::Home, "Início"),
+                (Page::Widgets, UiIcon::Grid, "Widgets"),
+                (Page::Plugins, UiIcon::Plugins, "Plugins"),
+                (Page::Settings, UiIcon::Settings, "Configuração"),
             ];
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                for &(page, label) in tabs.iter().rev() {
+                for &(page, icon, label) in tabs.iter().rev() {
                     let selected = self.page == page;
-                    let button = egui::Button::new(
-                        RichText::new(format!("{}  {}", label.0, label.1)).size(13.0),
-                    )
-                    .fill(if selected {
-                        Color32::from_rgb(30, 64, 112)
+                    let width = if label == "Configuração" {
+                        132.0
                     } else {
-                        Color32::from_rgb(26, 26, 26)
-                    })
-                    .stroke(Stroke::new(
-                        1.0_f32,
-                        if selected {
-                            Color32::from_rgb(59, 130, 246)
-                        } else {
-                            Color32::from_rgb(48, 48, 48)
-                        },
-                    ))
-                    .corner_radius(CornerRadius::same(6));
-                    if ui.add_sized([112.0, 34.0], button).clicked() {
+                        106.0
+                    };
+                    if painted_button(ui, icon, Some(label), width, 34.0, selected).clicked() {
                         self.page = page;
                     }
                 }
@@ -914,56 +927,86 @@ impl SettingsApp {
         ui.horizontal(|ui| {
             let button_size = 34.0_f32;
             let search_width = (ui.available_width() - button_size * 2.0 - 14.0).max(140.0);
-            egui::Frame::new()
-                .fill(Color32::from_rgb(25, 25, 25))
-                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(52, 52, 52)))
-                .corner_radius(CornerRadius::same(6))
-                .inner_margin(egui::Margin::symmetric(8, 4))
-                .show(ui, |ui| {
-                    ui.set_width(search_width - 18.0);
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new("⌕")
-                                .size(16.0)
-                                .color(Color32::from_rgb(145, 145, 145)),
-                        );
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.search_query)
-                                .frame(false)
-                                .hint_text("Pesquisar itens…")
-                                .desired_width(f32::INFINITY),
-                        );
+            let (search_rect, _) =
+                ui.allocate_exact_size(Vec2::new(search_width, 32.0), egui::Sense::hover());
+            ui.painter().rect(
+                search_rect,
+                CornerRadius::same(6),
+                Color32::from_rgb(24, 24, 24),
+                Stroke::new(1.0_f32, Color32::from_rgb(52, 52, 52)),
+                egui::StrokeKind::Inside,
+            );
+            let icon_rect = egui::Rect::from_center_size(
+                egui::pos2(search_rect.left() + 17.0, search_rect.center().y),
+                Vec2::splat(15.0),
+            );
+            paint_ui_icon(
+                ui.painter(),
+                icon_rect,
+                UiIcon::Search,
+                Color32::from_rgb(150, 153, 160),
+            );
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(search_rect.shrink2(Vec2::new(29.0, 4.0)))
+                    .layout(Layout::left_to_right(Align::Center)),
+            );
+            child.add(
+                egui::TextEdit::singleline(&mut self.search_query)
+                    .frame(false)
+                    .hint_text("Pesquisar itens…")
+                    .desired_width(f32::INFINITY),
+            );
+            let filter_button = painted_button(
+                ui,
+                UiIcon::Filter,
+                None,
+                button_size,
+                32.0,
+                self.catalog_filter != CatalogFilter::All,
+            );
+            if filter_button.clicked() {
+                self.filter_open = !self.filter_open;
+            }
+            if self.filter_open {
+                let popup_pos =
+                    egui::pos2(filter_button.rect.left(), filter_button.rect.bottom() + 4.0);
+                egui::Area::new(egui::Id::new("paperpc-filter-popup"))
+                    .order(egui::Order::Foreground)
+                    .fixed_pos(popup_pos)
+                    .show(ui.ctx(), |ui| {
+                        egui::Frame::new()
+                            .fill(Color32::from_rgb(28, 28, 28))
+                            .stroke(Stroke::new(1.0_f32, Color32::from_rgb(62, 62, 62)))
+                            .corner_radius(CornerRadius::same(6))
+                            .inner_margin(8.0)
+                            .show(ui, |ui| {
+                                ui.set_min_width(132.0);
+                                for filter in [
+                                    CatalogFilter::All,
+                                    CatalogFilter::Active,
+                                    CatalogFilter::Inactive,
+                                ] {
+                                    if ui
+                                        .selectable_label(
+                                            self.catalog_filter == filter,
+                                            filter.label(),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.catalog_filter = filter;
+                                        self.filter_open = false;
+                                    }
+                                }
+                            });
                     });
-                });
-            let filter_label = self.catalog_filter.label();
-            let filter = ui.menu_button("▼", |ui| {
-                for filter in [
-                    CatalogFilter::All,
-                    CatalogFilter::Active,
-                    CatalogFilter::Inactive,
-                ] {
-                    if ui
-                        .selectable_label(self.catalog_filter == filter, filter.label())
-                        .clicked()
-                    {
-                        self.catalog_filter = filter;
-                        ui.close_menu();
-                    }
-                }
-            });
-            filter
-                .response
-                .on_hover_text(format!("Filtro: {filter_label}"));
-            let layout_icon = if self.list_view { "☰" } else { "▦" };
-            if ui
-                .add_sized([button_size, 32.0], egui::Button::new(layout_icon))
-                .on_hover_text(if self.list_view {
-                    "Mudar para grelha de 2 colunas"
-                } else {
-                    "Mudar para lista vertical compacta"
-                })
-                .clicked()
-            {
+            }
+            let layout_icon = if self.list_view {
+                UiIcon::List
+            } else {
+                UiIcon::GridLayout
+            };
+            if painted_button(ui, layout_icon, None, button_size, 32.0, false).clicked() {
                 self.list_view = !self.list_view;
             }
         });
@@ -988,10 +1031,10 @@ impl SettingsApp {
                         if toggle_switch(ui, &mut on).clicked() {
                             self.change_extension(kind, entry.id, !enabled);
                         }
-                        if ui.small_button("Remover").clicked() {
+                        if action_button(ui, UiIcon::Trash, "Remover").clicked() {
                             self.change_extension(kind, entry.id, false);
                         }
-                        if ui.small_button("Detalhes").clicked() {
+                        if action_button(ui, UiIcon::Info, "Detalhes").clicked() {
                             self.details = Some((kind, entry.id));
                         }
                     });
@@ -1007,10 +1050,10 @@ impl SettingsApp {
             );
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                if ui.small_button("Detalhes").clicked() {
+                if action_button(ui, UiIcon::Info, "Detalhes").clicked() {
                     self.details = Some((kind, entry.id));
                 }
-                if ui.small_button("Remover").clicked() {
+                if action_button(ui, UiIcon::Trash, "Remover").clicked() {
                     self.change_extension(kind, entry.id, false);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1032,14 +1075,21 @@ impl SettingsApp {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.label(RichText::new(entry.name).size(14.0).strong());
-                        ui.label(
-                            RichText::new(format!(
-                                "◈ {version}   ◉ {author}   ▦ {}",
-                                truncate_with_ellipsis(&scope, 26)
-                            ))
-                            .size(10.0)
-                            .color(Color32::from_rgb(145, 149, 158)),
-                        );
+                        ui.horizontal(|ui| {
+                            metadata_item(ui, UiIcon::Version, version);
+                            ui.label(
+                                RichText::new("|")
+                                    .size(10.0)
+                                    .color(Color32::from_rgb(90, 90, 90)),
+                            );
+                            metadata_item(ui, UiIcon::Author, author);
+                            ui.label(
+                                RichText::new("|")
+                                    .size(10.0)
+                                    .color(Color32::from_rgb(90, 90, 90)),
+                            );
+                            metadata_item(ui, UiIcon::Scope, &truncate_with_ellipsis(&scope, 22));
+                        });
                         ui.label(
                             RichText::new(truncate_with_ellipsis(entry.summary, 74))
                                 .size(11.0)
@@ -1048,12 +1098,22 @@ impl SettingsApp {
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         rating_stars(ui);
-                        ui.label(
-                            RichText::new(format!("{users} utilizadores"))
-                                .size(10.0)
-                                .color(Color32::from_rgb(145, 149, 158)),
-                        );
-                        if ui.small_button("Detalhes").clicked() {
+                        ui.horizontal(|ui| {
+                            let (rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
+                            paint_ui_icon(
+                                ui.painter(),
+                                rect,
+                                UiIcon::Users,
+                                Color32::from_rgb(145, 149, 158),
+                            );
+                            ui.label(
+                                RichText::new(format!("{users} utilizadores"))
+                                    .size(10.0)
+                                    .color(Color32::from_rgb(145, 149, 158)),
+                            );
+                        });
+                        if action_button(ui, UiIcon::Info, "Detalhes").clicked() {
                             self.details = Some((kind, entry.id));
                         }
                     });
@@ -1061,15 +1121,22 @@ impl SettingsApp {
                 return;
             }
             ui.label(RichText::new(entry.name).size(15.0).strong());
-            ui.add_space(3.0);
-            ui.label(
-                RichText::new(format!(
-                    "◈ {version}   ◉ {author}   ▦ {}",
-                    truncate_with_ellipsis(&scope, 28)
-                ))
-                .size(10.0)
-                .color(Color32::from_rgb(145, 149, 158)),
-            );
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                metadata_item(ui, UiIcon::Version, version);
+                ui.label(
+                    RichText::new("|")
+                        .size(10.0)
+                        .color(Color32::from_rgb(90, 90, 90)),
+                );
+                metadata_item(ui, UiIcon::Author, author);
+                ui.label(
+                    RichText::new("|")
+                        .size(10.0)
+                        .color(Color32::from_rgb(90, 90, 90)),
+                );
+                metadata_item(ui, UiIcon::Scope, &truncate_with_ellipsis(&scope, 24));
+            });
             ui.add_space(6.0);
             ui.label(
                 RichText::new(truncate_with_ellipsis(entry.summary, 118))
@@ -1078,16 +1145,26 @@ impl SettingsApp {
             );
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                if ui.small_button("Detalhes").clicked() {
+                if action_button(ui, UiIcon::Info, "Detalhes").clicked() {
                     self.details = Some((kind, entry.id));
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     rating_stars(ui);
-                    ui.label(
-                        RichText::new(format!("{users} utilizadores"))
-                            .size(10.0)
-                            .color(Color32::from_rgb(145, 149, 158)),
-                    );
+                    ui.horizontal(|ui| {
+                        let (rect, _) =
+                            ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
+                        paint_ui_icon(
+                            ui.painter(),
+                            rect,
+                            UiIcon::Users,
+                            Color32::from_rgb(145, 149, 158),
+                        );
+                        ui.label(
+                            RichText::new(format!("{users} utilizadores"))
+                                .size(10.0)
+                                .color(Color32::from_rgb(145, 149, 158)),
+                        );
+                    });
                 });
             });
         });
@@ -1123,7 +1200,7 @@ impl SettingsApp {
             );
         }
 
-        section_title(ui, "▣", "Itens ativos / instalados");
+        section_title(ui, UiIcon::Mods, "Itens ativos / instalados");
         ui.add_space(8.0);
         self.catalog_toolbar(ui);
         ui.add_space(10.0);
@@ -1155,7 +1232,7 @@ impl SettingsApp {
         }
 
         ui.add_space(20.0);
-        section_title(ui, "★", "Itens em destaque / catálogo");
+        section_title(ui, UiIcon::Star, "Itens em destaque / catálogo");
         ui.add_space(10.0);
         if catalog.is_empty() {
             egui::Frame::new()
@@ -1469,14 +1546,275 @@ fn page_heading(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: &str, s
     });
 }
 
-fn section_title(ui: &mut egui::Ui, icon: &str, title: &str) {
+fn paint_ui_icon(painter: &egui::Painter, rect: egui::Rect, icon: UiIcon, color: Color32) {
+    let p = |x: f32, y: f32| {
+        egui::pos2(
+            rect.left() + x * rect.width(),
+            rect.top() + y * rect.height(),
+        )
+    };
+    let unit = rect.width().min(rect.height());
+    let stroke = Stroke::new((unit * 0.10).max(1.2), color);
+    let line = |points: Vec<egui::Pos2>| {
+        painter.add(egui::Shape::line(points, stroke));
+    };
+    let circle = |center: egui::Pos2, radius: f32| {
+        painter.circle_stroke(center, radius, stroke);
+    };
+    match icon {
+        UiIcon::Home => {
+            line(vec![p(0.08, 0.46), p(0.5, 0.08), p(0.92, 0.46)]);
+            line(vec![
+                p(0.20, 0.42),
+                p(0.20, 0.88),
+                p(0.80, 0.88),
+                p(0.80, 0.42),
+            ]);
+            line(vec![p(0.42, 0.88), p(0.42, 0.60), p(0.58, 0.60)]);
+        }
+        UiIcon::Grid | UiIcon::GridLayout => {
+            let r = CornerRadius::same(1);
+            for (x1, y1, x2, y2) in [
+                (0.12, 0.12, 0.45, 0.45),
+                (0.55, 0.12, 0.88, 0.45),
+                (0.12, 0.55, 0.45, 0.88),
+                (0.55, 0.55, 0.88, 0.88),
+            ] {
+                painter.rect_stroke(
+                    egui::Rect::from_min_max(p(x1, y1), p(x2, y2)),
+                    r,
+                    stroke,
+                    egui::StrokeKind::Inside,
+                );
+            }
+        }
+        UiIcon::Plugins => {
+            let points = vec![
+                p(0.5, 0.06),
+                p(0.92, 0.28),
+                p(0.92, 0.72),
+                p(0.5, 0.94),
+                p(0.08, 0.72),
+                p(0.08, 0.28),
+                p(0.5, 0.06),
+            ];
+            line(points);
+            painter.circle_filled(p(0.5, 0.5), unit * 0.11, color);
+        }
+        UiIcon::Settings => {
+            circle(p(0.5, 0.5), unit * 0.22);
+            for i in 0..8 {
+                let angle = i as f32 * std::f32::consts::TAU / 8.0;
+                let inner = unit * 0.32;
+                let outer = unit * 0.46;
+                line(vec![
+                    p(
+                        0.5 + angle.cos() * inner / unit,
+                        0.5 + angle.sin() * inner / unit,
+                    ),
+                    p(
+                        0.5 + angle.cos() * outer / unit,
+                        0.5 + angle.sin() * outer / unit,
+                    ),
+                ]);
+            }
+        }
+        UiIcon::Search => {
+            circle(p(0.42, 0.42), unit * 0.27);
+            line(vec![p(0.62, 0.62), p(0.92, 0.92)]);
+        }
+        UiIcon::Filter => {
+            line(vec![
+                p(0.10, 0.16),
+                p(0.90, 0.16),
+                p(0.58, 0.54),
+                p(0.58, 0.88),
+                p(0.42, 0.78),
+                p(0.42, 0.54),
+                p(0.10, 0.16),
+            ]);
+        }
+        UiIcon::List => {
+            for y in [0.25, 0.5, 0.75] {
+                painter.circle_filled(p(0.16, y), unit * 0.055, color);
+                line(vec![p(0.32, y), p(0.90, y)]);
+            }
+        }
+        UiIcon::Mods => {
+            painter.rect_stroke(
+                egui::Rect::from_min_max(p(0.10, 0.14), p(0.90, 0.86)),
+                CornerRadius::same(2),
+                stroke,
+                egui::StrokeKind::Inside,
+            );
+            line(vec![p(0.10, 0.38), p(0.90, 0.38)]);
+            line(vec![p(0.38, 0.38), p(0.38, 0.86)]);
+        }
+        UiIcon::Star => paint_star(painter, rect, color),
+        UiIcon::Version => {
+            line(vec![
+                p(0.10, 0.20),
+                p(0.56, 0.20),
+                p(0.92, 0.50),
+                p(0.56, 0.80),
+                p(0.10, 0.80),
+                p(0.10, 0.20),
+            ]);
+            painter.circle_filled(p(0.30, 0.50), unit * 0.06, color);
+        }
+        UiIcon::Author => {
+            circle(p(0.50, 0.30), unit * 0.16);
+            line(vec![
+                p(0.20, 0.88),
+                p(0.30, 0.58),
+                p(0.70, 0.58),
+                p(0.80, 0.88),
+            ]);
+        }
+        UiIcon::Scope => {
+            circle(p(0.50, 0.50), unit * 0.32);
+            painter.circle_filled(p(0.50, 0.50), unit * 0.07, color);
+            line(vec![p(0.50, 0.02), p(0.50, 0.22)]);
+            line(vec![p(0.50, 0.78), p(0.50, 0.98)]);
+            line(vec![p(0.02, 0.50), p(0.22, 0.50)]);
+            line(vec![p(0.78, 0.50), p(0.98, 0.50)]);
+        }
+        UiIcon::Users => {
+            circle(p(0.38, 0.34), unit * 0.14);
+            line(vec![
+                p(0.10, 0.84),
+                p(0.18, 0.58),
+                p(0.58, 0.58),
+                p(0.66, 0.84),
+            ]);
+            circle(p(0.70, 0.42), unit * 0.10);
+            line(vec![p(0.70, 0.60), p(0.82, 0.72), p(0.86, 0.84)]);
+        }
+        UiIcon::Info => {
+            circle(p(0.50, 0.50), unit * 0.38);
+            line(vec![p(0.50, 0.46), p(0.50, 0.72)]);
+            painter.circle_filled(p(0.50, 0.30), unit * 0.055, color);
+        }
+        UiIcon::Trash => {
+            line(vec![p(0.16, 0.26), p(0.84, 0.26)]);
+            line(vec![p(0.38, 0.16), p(0.62, 0.16)]);
+            line(vec![
+                p(0.24, 0.26),
+                p(0.30, 0.88),
+                p(0.70, 0.88),
+                p(0.76, 0.26),
+            ]);
+            line(vec![p(0.42, 0.40), p(0.44, 0.74)]);
+            line(vec![p(0.58, 0.40), p(0.56, 0.74)]);
+        }
+    }
+}
+
+fn paint_star(painter: &egui::Painter, rect: egui::Rect, color: Color32) {
+    let center = rect.center();
+    let outer = rect.width().min(rect.height()) * 0.48;
+    let inner = outer * 0.42;
+    let mut points = Vec::with_capacity(10);
+    for index in 0..10 {
+        let angle = -std::f32::consts::FRAC_PI_2 + index as f32 * std::f32::consts::PI / 5.0;
+        let radius = if index % 2 == 0 { outer } else { inner };
+        points.push(egui::pos2(
+            center.x + angle.cos() * radius,
+            center.y + angle.sin() * radius,
+        ));
+    }
+    for index in 0..10 {
+        painter.add(egui::Shape::convex_polygon(
+            vec![center, points[index], points[(index + 1) % 10]],
+            color,
+            Stroke::NONE,
+        ));
+    }
+}
+
+fn painted_button(
+    ui: &mut egui::Ui,
+    icon: UiIcon,
+    label: Option<&str>,
+    width: f32,
+    height: f32,
+    selected: bool,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::click());
+    let hovered = response.hovered();
+    let bg = if selected {
+        Color32::from_rgb(27, 50, 84)
+    } else if hovered {
+        Color32::from_rgb(37, 37, 37)
+    } else {
+        Color32::from_rgb(27, 27, 27)
+    };
+    let border = if selected {
+        Color32::from_rgb(59, 130, 246)
+    } else if hovered {
+        Color32::from_rgb(72, 72, 72)
+    } else {
+        Color32::from_rgb(48, 48, 48)
+    };
+    let icon_color = if selected {
+        Color32::from_rgb(79, 143, 247)
+    } else {
+        Color32::from_rgb(180, 183, 190)
+    };
+    let text_color = if selected {
+        Color32::from_rgb(126, 178, 255)
+    } else {
+        Color32::from_rgb(208, 210, 215)
+    };
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(6),
+        bg,
+        Stroke::new(1.0_f32, border),
+        egui::StrokeKind::Inside,
+    );
+    match label {
+        Some(label) => {
+            let icon_rect = egui::Rect::from_center_size(
+                egui::pos2(rect.left() + 19.0, rect.center().y),
+                Vec2::splat(14.0),
+            );
+            paint_ui_icon(ui.painter(), icon_rect, icon, icon_color);
+            ui.painter().text(
+                egui::pos2(rect.left() + 33.0, rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                label,
+                egui::FontId::proportional(12.5),
+                text_color,
+            );
+        }
+        None => {
+            let icon_rect = egui::Rect::from_center_size(rect.center(), Vec2::splat(16.0));
+            paint_ui_icon(ui.painter(), icon_rect, icon, icon_color);
+        }
+    }
+    response
+}
+
+fn action_button(ui: &mut egui::Ui, icon: UiIcon, label: &str) -> egui::Response {
+    let width = 34.0 + label.chars().count() as f32 * 6.7;
+    painted_button(ui, icon, Some(label), width, 26.0, false)
+}
+
+fn metadata_item(ui: &mut egui::Ui, icon: UiIcon, text: &str) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
+    paint_ui_icon(ui.painter(), rect, icon, Color32::from_rgb(145, 149, 158));
+    ui.label(
+        RichText::new(text)
+            .size(10.0)
+            .color(Color32::from_rgb(145, 149, 158)),
+    );
+}
+
+fn section_title(ui: &mut egui::Ui, icon: UiIcon, title: &str) {
     ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(icon)
-                .size(16.0)
-                .strong()
-                .color(Color32::from_rgb(226, 228, 232)),
-        );
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(18.0), egui::Sense::hover());
+        paint_ui_icon(ui.painter(), rect, icon, Color32::from_rgb(226, 228, 232));
         ui.label(RichText::new(title).size(18.0).strong());
     });
 }
@@ -1517,11 +1855,14 @@ fn catalog_users(_id: &str) -> u32 {
 }
 
 fn rating_stars(ui: &mut egui::Ui) {
-    ui.label(
-        RichText::new("★★★★★")
-            .size(12.0)
-            .color(Color32::from_rgb(250, 204, 21)),
-    );
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        for _ in 0..5 {
+            let (rect, _) = ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
+            let expanded = egui::Rect::from_center_size(rect.center(), Vec2::splat(12.5));
+            paint_star(ui.painter(), expanded, Color32::from_rgb(250, 204, 21));
+        }
+    });
 }
 
 fn toggle_switch(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
@@ -1899,6 +2240,18 @@ impl eframe::App for SettingsApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
 
+        egui::TopBottomPanel::top("paperpc_nav_panel")
+            .exact_height(64.0)
+            .resizable(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(Color32::from_rgb(22, 22, 22))
+                    .inner_margin(egui::Margin::symmetric(22, 12)),
+            )
+            .show(ctx, |ui| {
+                ui.set_min_width(ui.available_width());
+                self.show_navigation(ui);
+            });
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
@@ -1906,22 +2259,17 @@ impl eframe::App for SettingsApp {
                     .inner_margin(0.0),
             )
             .show(ctx, |ui| {
-                paint_liquid_backdrop(ui.painter(), ui.max_rect());
-                egui::Frame::new()
-                    .fill(Color32::from_rgb(22, 22, 22))
-                    .inner_margin(egui::Margin::symmetric(20, 10))
-                    .show(ui, |ui| {
-                        ui.set_min_width(ui.available_width());
-                        self.show_navigation(ui);
-                    });
-                ui.separator();
                 egui::Frame::new()
                     .inner_margin(egui::Margin::symmetric(22, 16))
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
+                        let content_height = ui.available_height();
+                        ui.set_min_height(content_height);
                         egui::ScrollArea::vertical()
                             .auto_shrink([false, false])
+                            .max_height(content_height)
                             .show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
                                 match self.page {
                                     Page::Home => self.show_home(ui),
                                     Page::Widgets => self.show_widgets(ui),
