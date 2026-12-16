@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashMap};
+use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -24,17 +25,7 @@ use paperpc_config::{
     WallpaperPlacement, WallpaperQuality, WALLPAPER_EFFECTS,
 };
 use paperpc_platform_windows::window::monitors;
-use tray_icon::{
-    menu::{Menu, MenuEvent, MenuItem},
-    Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
-};
-
-const OPEN_MENU_ID: &str = "paperpc-open";
-const QUIT_MENU_ID: &str = "paperpc-quit";
-const STATUS_MENU_ID: &str = "paperpc-wallpaper-status";
-const PAUSE_MENU_ID: &str = "paperpc-wallpaper-pause";
-const STOP_MENU_ID: &str = "paperpc-wallpaper-stop";
-const MUTE_MENU_ID: &str = "paperpc-wallpaper-mute";
+use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 const WALLPAPER_SITES: [(&str, &str); 3] = [
     ("Moewalls", "https://moewalls.com/"),
@@ -46,16 +37,10 @@ static UI_DARK: AtomicBool = AtomicBool::new(true);
 
 #[derive(Clone, Copy)]
 enum TrayCommand {
+    ShowPanel,
     TogglePause,
     ToggleMute,
     Stop,
-}
-
-struct TrayMenu {
-    status: MenuItem,
-    pause: MenuItem,
-    mute: MenuItem,
-    stop: MenuItem,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -248,6 +233,7 @@ struct SettingsApp {
     hide_on_start: bool,
     state: ConfigState,
     page: Page,
+    brand_icon: egui::TextureHandle,
     theme: ThemeMode,
     image_fit: ImageFit,
     material: LiquidMaterial,
@@ -277,10 +263,10 @@ struct SettingsApp {
     customization_notice: Option<String>,
     notice: Option<String>,
     tray: TrayIcon,
-    tray_menu: TrayMenu,
     tray_command: Arc<Mutex<Option<TrayCommand>>>,
     quit_requested: Arc<AtomicBool>,
-    menu_handler_installed: bool,
+    tray_handler_installed: bool,
+    tray_panel: bool,
 }
 
 impl SettingsApp {
@@ -288,7 +274,7 @@ impl SettingsApp {
         store_path: PathBuf,
         settings_path: PathBuf,
         tray: TrayIcon,
-        tray_menu: TrayMenu,
+        brand_icon: egui::TextureHandle,
         hide_on_start: bool,
     ) -> Self {
         let mut wallpaper = WallpaperHost::new();
@@ -311,6 +297,7 @@ impl SettingsApp {
             hide_on_start,
             state: ConfigState::Missing,
             page: Page::Home,
+            brand_icon,
             theme: ThemeMode::System,
             image_fit: ImageFit::Cover,
             material: LiquidMaterial::default(),
@@ -340,10 +327,10 @@ impl SettingsApp {
             customization_notice: None,
             notice: None,
             tray,
-            tray_menu,
             tray_command: Arc::new(Mutex::new(None)),
             quit_requested: Arc::new(AtomicBool::new(false)),
-            menu_handler_installed: false,
+            tray_handler_installed: false,
+            tray_panel: false,
         };
         app.reload();
         app.select_active_library_entry();
@@ -698,42 +685,13 @@ impl SettingsApp {
         }
     }
 
-    fn install_menu_handler(&mut self, ctx: &egui::Context) {
-        if self.menu_handler_installed {
+    fn install_tray_handler(&mut self, ctx: &egui::Context) {
+        if self.tray_handler_installed {
             return;
         }
 
-        let context = ctx.clone();
-        let quit_requested = Arc::clone(&self.quit_requested);
-        let tray_command = Arc::clone(&self.tray_command);
-        MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
-            let id = event.id();
-            if id.as_ref() == OPEN_MENU_ID {
-                context.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                context.send_viewport_cmd(egui::ViewportCommand::Focus);
-                context.request_repaint();
-            } else if id.as_ref() == QUIT_MENU_ID {
-                quit_requested.store(true, Ordering::Release);
-                context.send_viewport_cmd(egui::ViewportCommand::Close);
-                context.request_repaint();
-            } else if id.as_ref() == PAUSE_MENU_ID
-                || id.as_ref() == MUTE_MENU_ID
-                || id.as_ref() == STOP_MENU_ID
-            {
-                let command = if id.as_ref() == PAUSE_MENU_ID {
-                    TrayCommand::TogglePause
-                } else if id.as_ref() == MUTE_MENU_ID {
-                    TrayCommand::ToggleMute
-                } else {
-                    TrayCommand::Stop
-                };
-                *tray_command
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner()) = Some(command);
-                context.request_repaint();
-            }
-        }));
         let tray_context = ctx.clone();
+        let tray_command = Arc::clone(&self.tray_command);
         TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
             let show = matches!(
                 event,
@@ -744,24 +702,30 @@ impl SettingsApp {
                 } | TrayIconEvent::DoubleClick {
                     button: MouseButton::Left,
                     ..
+                } | TrayIconEvent::Click {
+                    button: MouseButton::Right,
+                    button_state: MouseButtonState::Up,
+                    ..
                 }
             );
             if show {
-                tray_context.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                tray_context.send_viewport_cmd(egui::ViewportCommand::Focus);
+                *tray_command
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner()) = Some(TrayCommand::ShowPanel);
                 tray_context.request_repaint();
             }
         }));
-        self.menu_handler_installed = true;
+        self.tray_handler_installed = true;
     }
 
-    fn drain_tray_commands(&mut self) {
+    fn drain_tray_commands(&mut self, ctx: &egui::Context) {
         let command = self
             .tray_command
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .take();
         match command {
+            Some(TrayCommand::ShowPanel) => self.set_tray_panel(ctx, true),
             Some(TrayCommand::TogglePause) => {
                 if self.wallpaper_status.active() {
                     self.wallpaper.toggle_pause();
@@ -788,28 +752,178 @@ impl SettingsApp {
         }
     }
 
-    fn sync_tray(&self, status: &WallpaperStatus) {
-        let active = status.active();
-        let label = wallpaper_status_label(status, self.settings.is_english());
-        self.tray_menu
-            .status
-            .set_text(format!("Wallpaper: {label}"));
-        self.tray_menu.pause.set_text(if status.paused {
-            "Retomar wallpaper"
+    fn set_tray_panel(&mut self, ctx: &egui::Context, show: bool) {
+        self.tray_panel = show;
+        if show {
+            ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(Vec2::new(340.0, 400.0)));
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(380.0, 450.0)));
         } else {
-            "Pausar wallpaper"
-        });
-        self.tray_menu.pause.set_enabled(active);
+            ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(Vec2::new(900.0, 640.0)));
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(1180.0, 760.0)));
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        ctx.request_repaint();
+    }
+
+    fn queue_tray_command(&self, command: TrayCommand) {
+        *self
+            .tray_command
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(command);
+    }
+
+    fn show_tray_panel(&mut self, ctx: &egui::Context) {
+        let dark = self.ui_dark(ctx);
+        let active = self.wallpaper_status.active();
+        let paused = self.wallpaper_status.paused;
         let muted = self.wallpaper.is_muted();
-        self.tray_menu
-            .mute
-            .set_enabled(active && self.wallpaper_config.sound && self.wallpaper_config.volume > 0);
-        self.tray_menu.mute.set_text(if muted {
-            self.tr("Reativar áudio", "Unmute audio")
+        let can_mute = active && self.wallpaper_config.sound && self.wallpaper_config.volume > 0;
+        let en = self.settings.is_english();
+        let status = wallpaper_status_label(&self.wallpaper_status, en);
+        let pause_label = match (paused, en) {
+            (true, false) => "Retomar wallpaper",
+            (true, true) => "Resume wallpaper",
+            (false, false) => "Pausar wallpaper",
+            (false, true) => "Pause wallpaper",
+        };
+        let mute_label = match (muted, en) {
+            (true, false) => "Reativar áudio",
+            (true, true) => "Unmute audio",
+            (false, false) => "Silenciar áudio",
+            (false, true) => "Mute audio",
+        };
+        let subtitle = self.tr(
+            "Controlos rápidos em segundo plano",
+            "Quick background controls",
+        );
+        let wallpaper_title = self.tr("Wallpaper", "Wallpaper");
+        let stop_label = self.tr("Parar wallpaper", "Stop wallpaper");
+        let open_label = self.tr("Abrir interface", "Open interface");
+        let quit_label = self.tr("Fechar aplicação", "Quit application");
+        let unavailable = self.tr("Não há wallpaper activo", "No wallpaper is active");
+        let fill = if dark {
+            Color32::from_rgb(18, 21, 28)
         } else {
-            self.tr("Silenciar áudio", "Mute audio")
-        });
-        self.tray_menu.stop.set_enabled(active);
+            Color32::from_rgb(242, 245, 250)
+        };
+        let card_fill = if dark {
+            Color32::from_rgb(29, 34, 43)
+        } else {
+            Color32::WHITE
+        };
+        let text = if dark {
+            Color32::from_rgb(239, 242, 248)
+        } else {
+            Color32::from_rgb(31, 39, 51)
+        };
+
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(fill)
+                    .inner_margin(egui::Margin::same(18)),
+            )
+            .show(ctx, |ui| {
+                ui.vertical(|ui| {
+                    ui.heading(RichText::new("PaperPC").size(23.0).strong().color(text));
+                    ui.label(RichText::new(subtitle).color(if dark {
+                        Color32::from_rgb(164, 174, 190)
+                    } else {
+                        Color32::from_rgb(100, 111, 128)
+                    }));
+                    ui.add_space(13.0);
+
+                    egui::Frame::new()
+                        .fill(card_fill)
+                        .stroke(Stroke::new(
+                            1.0_f32,
+                            if dark {
+                                Color32::from_rgb(53, 62, 76)
+                            } else {
+                                Color32::from_rgb(222, 228, 237)
+                            },
+                        ))
+                        .corner_radius(CornerRadius::same(11))
+                        .inner_margin(12.0)
+                        .show(ui, |ui| {
+                            ui.label(RichText::new(wallpaper_title).strong().color(text));
+                            ui.add_space(3.0);
+                            ui.label(if active {
+                                status
+                            } else {
+                                unavailable.to_owned()
+                            });
+                        });
+
+                    ui.add_space(12.0);
+                    let button_width = ((ui.available_width() - 8.0) / 2.0).max(0.0);
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(
+                                active,
+                                egui::Button::new(pause_label)
+                                    .min_size(Vec2::new(button_width, 36.0)),
+                            )
+                            .clicked()
+                        {
+                            self.queue_tray_command(TrayCommand::TogglePause);
+                            ctx.request_repaint();
+                        }
+                        if ui
+                            .add_enabled(
+                                can_mute,
+                                egui::Button::new(mute_label)
+                                    .min_size(Vec2::new(button_width, 36.0)),
+                            )
+                            .clicked()
+                        {
+                            self.queue_tray_command(TrayCommand::ToggleMute);
+                            ctx.request_repaint();
+                        }
+                    });
+                    ui.add_space(7.0);
+                    if ui
+                        .add_enabled(
+                            active,
+                            egui::Button::new(stop_label)
+                                .min_size(Vec2::new(ui.available_width(), 36.0)),
+                        )
+                        .clicked()
+                    {
+                        self.queue_tray_command(TrayCommand::Stop);
+                        ctx.request_repaint();
+                    }
+
+                    ui.add_space(10.0);
+                    if ui
+                        .add_sized(
+                            Vec2::new(ui.available_width(), 40.0),
+                            egui::Button::new(RichText::new(open_label).strong())
+                                .fill(Color32::from_rgb(38, 111, 206)),
+                        )
+                        .clicked()
+                    {
+                        self.set_tray_panel(ctx, false);
+                    }
+                    ui.add_space(5.0);
+                    if ui
+                        .add_sized(
+                            Vec2::new(ui.available_width(), 34.0),
+                            egui::Button::new(quit_label),
+                        )
+                        .clicked()
+                    {
+                        self.quit_requested.store(true, Ordering::Release);
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                });
+            });
+    }
+
+    fn sync_tray(&self, status: &WallpaperStatus) {
+        let label = wallpaper_status_label(status, self.settings.is_english());
+        let muted = self.wallpaper.is_muted();
         let _ = self.tray.set_tooltip(Some(format!(
             "PaperPC — {label}{}",
             if muted {
@@ -913,12 +1027,11 @@ impl SettingsApp {
                 Stroke::new(1.0_f32, Color32::from_rgb(72, 72, 72)),
                 egui::StrokeKind::Inside,
             );
-            ui.painter().text(
-                logo_rect.center(),
-                egui::Align2::CENTER_CENTER,
-                "P",
-                egui::FontId::proportional(22.0),
-                Color32::from_rgb(246, 246, 246),
+            ui.painter().image(
+                self.brand_icon.id(),
+                logo_rect.shrink(4.0),
+                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                Color32::WHITE,
             );
             ui.add_space(10.0);
             ui.label(
@@ -4096,7 +4209,7 @@ fn material_slider(ui: &mut egui::Ui, label: &str, value: &mut f32) {
 impl eframe::App for SettingsApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let _keep_tray_alive = &self.tray;
-        self.install_menu_handler(ctx);
+        self.install_tray_handler(ctx);
         if self.hide_on_start {
             self.hide_on_start = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
@@ -4104,7 +4217,7 @@ impl eframe::App for SettingsApp {
         let dark = self.ui_dark(ctx);
         apply_liquid_style(ctx, self.material.tint, dark);
         self.wallpaper_status = self.wallpaper.poll();
-        self.drain_tray_commands();
+        self.drain_tray_commands(ctx);
         self.wallpaper_status = self.wallpaper.poll();
         self.sync_tray(&self.wallpaper_status);
         if self.wallpaper_status.active() {
@@ -4118,6 +4231,11 @@ impl eframe::App for SettingsApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         } else if ctx.input(|input| input.viewport().close_requested()) {
             self.quit_requested.store(true, Ordering::Release);
+        }
+
+        if self.tray_panel {
+            self.show_tray_panel(ctx);
+            return;
         }
 
         let nav_fill = if dark {
@@ -4228,11 +4346,17 @@ fn install_unicode_fallback_fonts(ctx: &egui::Context) {
 }
 
 pub fn run(store_path: PathBuf, minimized: bool, settings_path: PathBuf) -> Result<(), String> {
+    let (icon_rgba, icon_width, icon_height) = official_icon_rgba()?;
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size(Vec2::new(1180.0, 760.0))
             .with_min_inner_size(Vec2::new(900.0, 640.0))
             .with_title("PaperPC")
+            .with_icon(egui::IconData {
+                rgba: icon_rgba.clone(),
+                width: icon_width,
+                height: icon_height,
+            })
             .with_visible(!minimized),
         ..Default::default()
     };
@@ -4242,13 +4366,22 @@ pub fn run(store_path: PathBuf, minimized: bool, settings_path: PathBuf) -> Resu
         options,
         Box::new(move |creation| {
             install_unicode_fallback_fonts(&creation.egui_ctx);
-            let (tray, tray_menu) = build_tray()
+            let icon_image = egui::ColorImage::from_rgba_unmultiplied(
+                [icon_width as usize, icon_height as usize],
+                &icon_rgba,
+            );
+            let brand_icon = creation.egui_ctx.load_texture(
+                "paperpc-brand-icon",
+                icon_image,
+                egui::TextureOptions::LINEAR,
+            );
+            let tray = build_tray(icon_rgba.clone(), icon_width, icon_height)
                 .map_err(|error| std::io::Error::new(std::io::ErrorKind::Other, error))?;
             Ok(Box::new(SettingsApp::new(
                 store_path,
                 settings_path,
                 tray,
-                tray_menu,
+                brand_icon,
                 minimized,
             )))
         }),
@@ -4404,50 +4537,30 @@ fn wallpaper_status_label(status: &WallpaperStatus, en: bool) -> String {
     }
 }
 
-fn build_tray() -> Result<(TrayIcon, TrayMenu), String> {
-    let open = MenuItem::with_id(OPEN_MENU_ID, "Abrir PaperPC", true, None);
-    let status = MenuItem::with_id(STATUS_MENU_ID, "Wallpaper: parado", false, None);
-    let pause = MenuItem::with_id(PAUSE_MENU_ID, "Pausar wallpaper", false, None);
-    let mute = MenuItem::with_id(MUTE_MENU_ID, "Silenciar áudio", false, None);
-    let stop = MenuItem::with_id(STOP_MENU_ID, "Parar wallpaper", false, None);
-    let quit = MenuItem::with_id(QUIT_MENU_ID, "Sair", true, None);
-    let menu = Menu::with_items(&[&open, &status, &pause, &mute, &stop, &quit])
-        .map_err(|error| error.to_string())?;
-    let icon = Icon::from_rgba(tray_icon_pixels(), 16, 16).map_err(|error| error.to_string())?;
+fn build_tray(icon_rgba: Vec<u8>, icon_width: u32, icon_height: u32) -> Result<TrayIcon, String> {
+    let icon =
+        Icon::from_rgba(icon_rgba, icon_width, icon_height).map_err(|error| error.to_string())?;
 
     let tray = TrayIconBuilder::new()
-        .with_menu(Box::new(menu))
-        .with_menu_on_left_click(false)
         .with_icon(icon)
         .with_tooltip("PaperPC")
         .build()
         .map_err(|error| error.to_string())?;
-    Ok((
-        tray,
-        TrayMenu {
-            status,
-            pause,
-            mute,
-            stop,
-        },
-    ))
+    Ok(tray)
 }
 
-fn tray_icon_pixels() -> Vec<u8> {
-    let mut pixels = Vec::with_capacity(16 * 16 * 4);
-    for y in 0..16 {
-        for x in 0..16 {
-            let dx = x as i32 - 7;
-            let dy = y as i32 - 7;
-            let inside = dx * dx + dy * dy <= 40;
-            pixels.extend_from_slice(if inside {
-                &[102, 166, 255, 255]
-            } else {
-                &[0, 0, 0, 0]
-            });
-        }
-    }
-    pixels
+fn official_icon_rgba() -> Result<(Vec<u8>, u32, u32), String> {
+    let icon = ico::IconDir::read(Cursor::new(include_bytes!("../../../PaperPC-32x32.ico")))
+        .map_err(|error| format!("não foi possível ler o ícone PaperPC: {error}"))?;
+    let entry = icon
+        .entries()
+        .iter()
+        .max_by_key(|entry| entry.width() * entry.height())
+        .ok_or_else(|| "PaperPC-32x32.ico não contém imagens".to_owned())?;
+    let image = entry
+        .decode()
+        .map_err(|error| format!("não foi possível descodificar o ícone PaperPC: {error}"))?;
+    Ok((image.rgba_data().to_vec(), image.width(), image.height()))
 }
 
 fn apply_liquid_style(ctx: &egui::Context, _tint: f32, dark: bool) {
@@ -4614,6 +4727,13 @@ fn minimal_config() -> Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn official_icon_decodes_for_window_and_tray() {
+        let (rgba, width, height) = official_icon_rgba().expect("official icon should decode");
+        assert_eq!((width, height), (32, 32));
+        assert_eq!(rgba.len(), width as usize * height as usize * 4);
+    }
 
     #[test]
     fn minimal_ui_config_does_not_activate_extensions() {

@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 52
+current_turn: 53
 branch: liquid-glass-ui
 
 status:
@@ -8,7 +8,7 @@ status:
     - "CLI de configuração: validação Lua isolada, estado ativo, hot reload, diagnóstico, gestão declarativa de widgets/plugins; build release com subsistema GUI (sem consola) e `ui [--minimized]`."
     - "UI egui com barra superior/abas estilo Windhawk, tema sistema/claro/escuro, idioma pt/en nas superfícies principais (navegação, definições gerais, wallpaper/estados) e catálogo limpo com extensões reais (plugin `notchtiva` e widget `windows-no-bar-helper`)."
     - "Definições gerais da aplicação em `%APPDATA%\\PaperPC\\settings.json` e na página Configuração: Auto Run (`HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run` com `--minimized` quando Start Minimized), System Tray (fechar esconde ou sai), Start Minimized, Hardware Acceleration (fallback GPU ao desligar), Auto Update (persistido; sem feed ainda), Language & Theme e Reset Settings (confirmação, remove auto-arranque, para wallpaper/host e repõe configuração mínima)."
-    - "Arranjos: bandeja usa `request_repaint()` ao abrir/sair, clique esquerdo reabre a janela e menu fica no botão direito; fechar esconde com System Tray ativo e sai quando desativado (testado); WindowsNoBarHelper mostra-se na borda mesmo com janelas à frente (`require_fullscreen=false` por omissão), reafirma HWND_TOPMOST periodicamente, aumenta hitbox para 24px (4–80, reduzida em fullscreen), estilo React glass renovado e arrastar ficheiros para a lixeira validado em release (ficheiro movido). WebView2 usa `noRedirectionBitmap`/`backgroundColor` transparente e CSS inicial para evitar artefactos de arranque."
+    - "Ícone oficial `PaperPC-32x32.ico` incorporado no recurso Windows da build e usado na janela, cabeçalho egui e bandeja. Clique esquerdo/direito na bandeja abre painel egui compacto, sem menu nativo branco, com estado do wallpaper e acções Abrir interface, Fechar aplicação, Pausar/Retomar, Silenciar/Reativar e Parar; botões encaminhados para os lifecycle/AudioControl existentes. Fechar a janela continua a esconder com System Tray ativo e a sair quando desactivado. WindowsNoBarHelper mostra-se na borda mesmo com janelas à frente (`require_fullscreen=false` por omissão), reafirma HWND_TOPMOST periodicamente, aumenta hitbox para 24px (4–80, reduzida em fullscreen), estilo React glass renovado e arrastar ficheiros para a lixeira validado em release (ficheiro movido). WebView2 usa `noRedirectionBitmap`/`backgroundColor` transparente e CSS inicial para evitar artefactos de arranque."
     - "Host Tauri/WebView2 embutido único/partilhado no processo PaperPC (`crates/notchtiva-embedded`) com Notchtiva (`main`) e WindowsNoBarHelper (`nobar`); configuração aplicada em execução; Notchtiva com Voice to Text nativo e opções Lua."
     - "Plugin Notchtiva embutido: teclado no overlay corrigido, aba Voice to Text (`SpeechRecognizer`, toggle/hold-to-talk, parcial/final, copiar/limpar) e personalização Lua de escala/alinhamento/offset/separadores/estilo/tema."
     - "Widget WindowsNoBarHelper em React: painel lateral configurável (lado, tamanho, fonte), lançadores/ícones configuráveis, `ShellExecuteW`, lixeira por arrastar com `SHFileOperationW`/`FOF_ALLOWUNDO`, abrir/esvaziar lixeira (`SHEmptyRecycleBinW` com confirmação) e última captura de ecrã."
@@ -65,7 +65,7 @@ decisions:
 known_issues:
   - "O overlay de wallpaper pode cobrir ícones; não usa WorkerW/Progman e não altera o wallpaper persistente do Windows."
   - "A UI/bandeja controla o overlay em processo; fechar esconde na bandeja quando System Tray está ativo. Não há hot-plug de monitores adicionados depois do início nem validação física multi-monitor/1440p/4K."
-  - "A UI/bandeja será validada manualmente em toda a interação de menus/bandeja; o fecho com System Tray on/off, --minimized, clique na borda do NoBar, drag-drop para lixeira e arranque automático de wallpaper MP4+efeito foram testados em release; clique esquerdo/abrir e Sair da bandeja não foram clicados manualmente nesta sessão."
+  - "O painel e o ícone oficial foram compilados/testados, mas a interação física dos cliques esquerdo/direito, abrir interface, pause/mute/stop e sair pela bandeja ainda requer validação manual; o fecho com System Tray on/off, --minimized, clique na borda do NoBar, drag-drop para lixeira e arranque automático de wallpaper MP4+efeito têm validação anterior."
   - "O artefacto descrito como 'tela do Windows 7' ao carregar React não foi reproduzido; foram aplicados noRedirectionBitmap, backgroundColor transparente e HTML/CSS inicial sem transparência no NoBar para eliminar flashes/artefactos — falta confirmação visual do utilizador."
   - "A descodificação MP4 usa CPU/Media Foundation e cópia por frame para a textura; FPS ilimitado/120 pode ser limitado pelo decode/upload e pela política de pausa. O áudio usa MediaPlayer WinRT e pode não estar perfeitamente sincronizado com o vídeo; depende do codec/Media Feature Pack do Windows."
   - "Auto Update não instala atualizações porque não existe feed/artefactos de release configurados; a opção é persistida e a UI avisa."
@@ -79,19 +79,13 @@ known_issues:
   - "As personalizações Lua abrem o template no editor associado a `.lua` (fallback Notepad); não há editor integrado. Equipar aplica apenas `widget_options['<id>']`, pelo que o resto do ficheiro é ignorado."
   - "O estado de mudo do áudio é por sessão (não persistido); ao reiniciar o wallpaper, o som volta ao valor de `wallpaper.sound`/volume. A janela ampliada descodifica o meio principal e pode demorar brevemente em ficheiros grandes."
 last_change:
-  summary: "Adiciona personalizações Lua por plugin/widget com template `.lua` e uma equipada por extensão, menu de sites sugeridos com Abrir/Fechar, badges de áudio/shaders e preview ampliado na aba Wallpapers, e controlo de mute/volume em segundo plano via bandeja/UI; documentação e ADR 0027."
+  summary: "Integra o ícone oficial PaperPC na build, janela, cabeçalho e bandeja; substitui o menu branco por painel compacto com estado e acções reais de segundo plano; mantém a interface completa e o menu não nativo."
   files:
-    - "apps/paperpc/src/customizations.rs"
     - "apps/paperpc/src/ui.rs"
-    - "apps/paperpc/src/wallpaper.rs"
-    - "apps/paperpc/src/main.rs"
-    - "crates/paperpc-platform-windows/src/audio.rs"
-    - "crates/paperpc-platform-windows/src/system.rs"
-    - "docs/decisions/0027-lua-customizations-and-wallpaper-preview.md"
-    - "docs/commands.md"
+    - "apps/paperpc/Cargo.toml"
+    - "crates/notchtiva-embedded/tauri.conf.json"
     - "PaperPC.md"
-    - "README.md"
     - "paperpc_state.yaml"
-  tests: "cargo fmt --all -- --check e cargo test --workspace verdes (48 testes paperpc, 33 platform-windows, restantes crates; 2/1 ignorados). Smoke release: botão Lua abriu modal para Notchtiva, criar gerou/abriu `custom-01.lua` válido, Equipar aplicou `widget-option.notchtiva.*` e ativou o plugin, modal mostrou badge EQUIPADA; Abrir/Ampliar e menu de sites abriram corretamente."
-  limitations: "Editor Lua externo (associação `.lua` ou Notepad); os sites apenas abrem URLs http/https fixos sem download automático; mudo por sessão e preview ampliado pode demorar em meios grandes. Sem branches/ficheiros removidos nesta fatia."
-  next_prompt: "Confirmar manualmente mute/volume pela bandeja com vídeo a tocar e o menu de sites no utilizador; opcionalmente tornar o mute persistente por configuração e adicionar editor Lua integrado; anexar dist/github a uma release e manter builds release/builder."
+  tests: "cargo fmt --all -- --check e cargo test --workspace verdes (49 testes PaperPC, 33 platform-windows, restantes crates; três ignorados). Teste dedicado valida descodificação 32x32 do ícone. `cargo build --release -p paperpc --target-dir target\\release-validation` compilou o executável final e o recurso oficial. Build no destino habitual não pôde substituir `target/release/paperpc.exe` porque a instância aberta durante o smoke visual ainda o mantém bloqueado."
+  limitations: "Os cliques esquerdo/direito e as acções do painel necessitam validação manual; foi observada a UI, mas o executável final alternativo não foi aberto para interagir com a bandeja. Sem branches/ficheiros removidos nesta fatia."
+  next_prompt: "Validar manualmente os cliques esquerdo/direito e os botões Abrir, Fechar, Pausar/Retomar, Silenciar/reativar e Parar; regenerar `target/release/paperpc.exe`/pacotes depois de terminar a instância que o mantém aberto."

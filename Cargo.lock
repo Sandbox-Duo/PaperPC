@@ -3661,6 +3661,7 @@ name = "paperpc"
 version = "0.1.0"
 dependencies = [
  "eframe",
+ "ico",
  "notchtiva-embedded",
  "paperpc-config",
  "paperpc-core",
