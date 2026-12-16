@@ -4,6 +4,7 @@ members = [
     "crates/paperpc-config",
     "crates/paperpc-core",
     "crates/paperpc-platform-windows",
+    "crates/paperpc-renderer",
 ]
 resolver = "2"
 

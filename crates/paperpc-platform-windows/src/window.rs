@@ -4,7 +4,10 @@ use std::io;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use paperpc_core::visibility::{decide, PowerState, Presence, RenderingState, VisibilityInput};
+use paperpc_core::visibility::{decide, PowerState, Presence, VisibilityInput};
+use paperpc_renderer::frame_loop::RenderLoop;
+pub use paperpc_renderer::stats::FrameStats;
+use paperpc_renderer::surface::Surface;
 use windows_sys::core::PCWSTR;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -158,6 +161,14 @@ fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+fn client_width(rect: &RECT) -> u32 {
+    (rect.right - rect.left).max(0) as u32
+}
+
+fn client_height(rect: &RECT) -> u32 {
+    (rect.bottom - rect.top).max(0) as u32
+}
+
 unsafe extern "system" fn window_proc(
     hwnd: HWND,
     message: u32,
@@ -308,15 +319,43 @@ impl Window {
         duration: Duration,
         fit: Fit,
     ) -> Result<(), String> {
-        self.run_with(duration, collect_visibility, || self.paint_with(image, fit))
+        let stats = self.run_with_report(image, duration, fit)?;
+        match stats.last_error {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
     }
 
-    /// Mesmo loop, com factos e desenho injectados para testes determinísticos.
-    fn run_with<F, P>(&self, duration: Duration, facts: F, mut paint: P) -> Result<(), String>
+    /// Mesma pré-visualização, mas devolve contadores e tempos do ciclo.
+    pub fn run_with_report(
+        &self,
+        image: &StaticImage,
+        duration: Duration,
+        fit: Fit,
+    ) -> Result<FrameStats, String> {
+        self.run_report_with(duration, collect_visibility, || self.paint_with(image, fit))
+    }
+
+    /// Ciclo com superfície observável. Falhas de desenho ficam registadas e
+    /// não impedem os ticks seguintes.
+    fn run_report_with<F, P>(
+        &self,
+        duration: Duration,
+        facts: F,
+        mut paint: P,
+    ) -> Result<FrameStats, String>
     where
         F: Fn(HWND) -> VisibilityInput,
         P: FnMut() -> Result<(), String>,
     {
+        let mut client = RECT::default();
+        if unsafe { GetClientRect(self.hwnd, &mut client) } == 0 {
+            return Err("GetClientRect falhou ao criar a superfície".to_owned());
+        }
+        let surface = Surface::new(client_width(&client), client_height(&client))
+            .ok_or_else(|| "área de cliente inválida".to_owned())?;
+        let mut cycle = RenderLoop::new(surface);
+
         let deadline = Instant::now() + duration;
         let mut message = windows_sys::Win32::UI::WindowsAndMessaging::MSG::default();
 
@@ -324,7 +363,7 @@ impl Window {
             while unsafe { PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) } != 0
             {
                 if message.message == WM_QUIT {
-                    return Ok(());
+                    return Ok(cycle.into_stats(duration));
                 }
                 unsafe {
                     TranslateMessage(&message);
@@ -332,16 +371,19 @@ impl Window {
                 }
             }
 
-            if Instant::now() >= deadline {
-                return Ok(());
+            let now = Instant::now();
+            if now >= deadline {
+                return Ok(cycle.into_stats(duration));
             }
 
-            if matches!(
-                decide(facts(self.hwnd)),
-                RenderingState::Active | RenderingState::Reduced
-            ) {
-                paint()?;
+            if unsafe { GetClientRect(self.hwnd, &mut client) } != 0 {
+                let _ = cycle
+                    .surface_mut()
+                    .resize(client_width(&client), client_height(&client));
             }
+
+            let state = decide(facts(self.hwnd));
+            let _ = cycle.tick(state, now, || paint());
             thread::sleep(Duration::from_millis(16));
         }
     }
@@ -441,23 +483,18 @@ mod tests {
     fn run_with_presence(presence: Presence) -> usize {
         let window =
             Window::new(64, 48, "PaperPC pausa", false).expect("janela oculta deve existir");
-        let draws = Arc::new(AtomicUsize::new(0));
-        let counter = Arc::clone(&draws);
-        window
-            .run_with(
+        let stats = window
+            .run_report_with(
                 Duration::from_millis(80),
                 move |_| VisibilityInput {
                     presence,
                     power: PowerState::Normal,
                     user_paused: false,
                 },
-                move || {
-                    counter.fetch_add(1, Ordering::SeqCst);
-                    Ok(())
-                },
+                || Ok(()),
             )
             .expect("loop deve terminar sem erro");
-        draws.load(Ordering::SeqCst)
+        stats.frames_drawn as usize
     }
 
     #[test]
@@ -473,5 +510,54 @@ mod tests {
     #[test]
     fn visible_window_paints() {
         assert!(run_with_presence(Presence::Visible) > 0);
+    }
+
+    #[test]
+    fn reduced_state_records_limited_frames() {
+        let window =
+            Window::new(64, 48, "PaperPC reduzido", false).expect("janela oculta deve existir");
+        let stats = window
+            .run_report_with(
+                Duration::from_millis(260),
+                |_| VisibilityInput {
+                    presence: Presence::Visible,
+                    power: PowerState::LowPower,
+                    user_paused: false,
+                },
+                || Ok(()),
+            )
+            .expect("loop reduzido deve terminar");
+
+        assert!(stats.frames_drawn >= 1);
+        assert_eq!(stats.reduced_draws, stats.frames_drawn);
+        assert!(stats.throttled_skips > 0);
+        assert_eq!(stats.paused_skips, 0);
+        assert!(stats.fps() > 0.0);
+    }
+
+    #[test]
+    fn paint_failure_is_contained_and_reported() {
+        let window =
+            Window::new(64, 48, "PaperPC falha", false).expect("janela oculta deve existir");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&calls);
+        let stats = window
+            .run_report_with(
+                Duration::from_millis(80),
+                |_| VisibilityInput {
+                    presence: Presence::Visible,
+                    power: PowerState::Normal,
+                    user_paused: false,
+                },
+                move || {
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    Err("falha injectada".to_owned())
+                },
+            )
+            .expect("uma falha de desenho não deve abortar o ciclo");
+
+        assert!(calls.load(Ordering::SeqCst) > 1);
+        assert_eq!(stats.failed_draws, calls.load(Ordering::SeqCst) as u64);
+        assert_eq!(stats.last_error.as_deref(), Some("falha injectada"));
     }
 }

@@ -144,6 +144,7 @@ dependencies = [
  "paperpc-config",
  "paperpc-core",
  "paperpc-platform-windows",
+ "paperpc-renderer",
 ]
 
 [[package]]
@@ -162,7 +163,15 @@ name = "paperpc-platform-windows"
 version = "0.1.0"
 dependencies = [
  "paperpc-core",
+ "paperpc-renderer",
  "windows-sys",
+]
+
+[[package]]
+name = "paperpc-renderer"
+version = "0.1.0"
+dependencies = [
+ "paperpc-core",
 ]
 
 [[package]]

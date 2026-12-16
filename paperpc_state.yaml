@@ -1,6 +1,7 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 11
+current_turn: 12
+branch: wallpapers-gpu-system
 completed:
   - "Inspecionadas as referências públicas e corrigida a atribuição de Lua ao Hyprland."
   - "Organizado o inventário de requisitos em backlog por domínio."
@@ -18,11 +19,18 @@ completed:
   - "Adicionados EnumDisplayMonitors, MonitorFromWindow e fullscreen por monitor, com testes para dois monitores e listagem real."
   - "Adicionados Fit::{Cover, Contain}, funções puras fit_cover/fit_contain e StretchBlt com HALFTONE; janela de pré-visualização 640x360 sem distorção. ADR 0007."
   - "Adicionado `image.fit` opcional ao schema Lua (cover por omissão), ao estado ativo e à pré-visualização; sem bump de schema. ADR 0008."
-  - "Testes: 7 na CLI, 18 em paperpc-config, 4 em paperpc-core e 14 em paperpc-platform-windows; `cargo test --workspace` e `cargo fmt --all -- --check` passam."
-  - "Validação manual: config apply/show/validate, help/version e `image preview` com BMP de teste (janela fecha após 2 s, saída 0)."
-  - "Atualizados PaperPC.md, README.md, docs/architecture.md e ADRs 0002-0008."
+  - "Escolhida a branch `wallpapers-gpu-system` (a documentada) após confusão com `windows-gpu-system`; checkout local a partir de origin/wallpapers-gpu-system no commit inicial a795f4e."
+  - "Criado `crates/paperpc-renderer` com Surface, RenderLoop, FrameStats e FrameOutcome; `RenderingState` reutilizado do core; 10 testes puros."
+  - "Janela GDI passou a usar RenderLoop, com `run_with_report` e superfície redimensionada por GetClientRect; falhas de desenho ficam contidas em `last_error`."
+  - "Adicionado `paperpc render bench` (32 ticks: ativo/reduzido com limite/pausado) com contagens, fps e tempos; `--help` atualizado, comandos `config` intactos."
+  - "Confirmado wgpu 31.0.1 (MIT/Apache-2.0, DX12/Vulkan Windows, MSRV 1.87, ~29 k SLoC e 445 KiB) e registada a decisão de adiar em ADR 0011."
+  - "Testes: 8 na CLI, 18 em paperpc-config, 4 em paperpc-core, 16 em paperpc-platform-windows e 10 em paperpc-renderer; `cargo fmt --all -- --check` e `cargo test --workspace` passam."
+  - "Validação manual: `--help`, `--version`, `render bench`, `config validate` e `config show`."
+  - "Atualizados PaperPC.md, docs/architecture.md e ADR 0011."
 pending:
-  - "Definir hot reload com watcher, concorrência entre applies e rollback de efeitos no sistema."
+  - "Definir hot reload com watcher, concorrência entre applies e rollback de efeitos no sistema (trabalho da branch `personalizacao`)."
+  - "Fatia GPU: escolher backend (wgpu 31 com MSRV 1.87 ou 26 com MSRV 1.84) quando houver uma operação que GDI não satisfaz e hardware de referência."
+  - "Integrar por PR com `personalizacao`: esta branch tocou Cargo.toml raiz, apps/paperpc/src/main.rs, os Cargo.toml de paperpc e paperpc-platform-windows e window.rs."
   - "Mais tarde: overlay/widgets, plugins com capacidades e taskbar dentro de APIs suportadas."
 decisions:
   - "Começar com apps/paperpc e crates/paperpc-core; extrair crates quando houver fronteira real."
@@ -35,12 +43,19 @@ decisions:
   - "Protótipo gráfico usa GDI via windows-sys; janela normal com StretchBlt e ajuste Cover por omissão."
   - "image.fit é opcional e retrocompatível; não houve bump de schema_version."
   - "Regra acrescentada: cada alteração concluída deve ser commitada e enviada para o GitHub."
+  - "Branch de renderização é `wallpapers-gpu-system`; `windows-gpu-system` foi um nome confundido e não é usado."
+  - "Superfície, ciclo e medições antes de backend GPU; `RenderingState` do core é a única política."
+  - "Active desenha sempre, Reduced no máximo a cada 100 ms e Paused nunca desenha; falhas de desenho são contidas e registadas."
+  - "wgpu é adiado: MSRV 1.87 superior ao 1.85 do workspace e sem requisito verificável; versão, licença, suporte e custo no ADR 0011."
 known_issues:
   - "Job Object não nega ficheiros/rede; a contenção de acesso depende da remoção de APIs Lua."
   - "Substituição do ficheiro de estado não é atómica (remove + rename); usar MoveFileExW com MOVEFILE_REPLACE_EXISTING no futuro."
-  - "Sem watcher/hot reload, concorrência de applies, migração de schema nem efeitos no sistema."
+  - "Sem watcher/hot reload, concorrência de applies, migração de schema nem efeitos no sistema nesta branch."
   - "Protótipo GDI suporta apenas BMP; Cover pode cortar conteúdo e Contain não é escolhível por UI."
   - "Testes de pausa usam factos injectados, não uma janela real minimizada; janela não é Send/Sync."
-  - "Não existe repositório Git nem remote configurado; é necessário pedido/URL explícitos para inicializar ou configurar."
-  - "A construção exige compilador C e Windows; ainda não existe wallpaper, overlay, widgets, plugins ou taskbar."
-next_prompt: "Definir hot reload com watcher e rollback de efeitos, mantendo a última configuração válida e diagnosticando reloads concorrentes."
+  - "Ainda sem aceleração GPU: preview continua GDI, não é wallpaper nem overlay."
+  - "`render bench` usa uma ação de desenho vazia; mede o ciclo, não o custo do backend nem FPS de ecrã."
+  - "Validação local usou toolchain GNU do rustup e `dlltool` do WinLibs porque o MSVC instalado não tem `link.exe`; nenhuma configuração de toolchain foi acrescentada ao repositório."
+  - "Esta branch partiu do commit inicial e não contém config watch/doctor/file_lock; a integração é feita por PR."
+  - "A construção exige Windows; ainda não existe wallpaper, overlay, widgets, plugins ou taskbar."
+next_prompt: "Escolher o backend GPU com base em medição (wgpu 31 com MSRV 1.87 ou 26 com 1.84) e integrar esta fatia por PR com `personalizacao`."

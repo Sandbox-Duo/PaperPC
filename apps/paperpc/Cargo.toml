@@ -8,3 +8,4 @@ rust-version.workspace = true
 paperpc-config = { path = "../../crates/paperpc-config" }
 paperpc-core = { path = "../../crates/paperpc-core" }
 paperpc-platform-windows = { path = "../../crates/paperpc-platform-windows" }
+paperpc-renderer = { path = "../../crates/paperpc-renderer" }

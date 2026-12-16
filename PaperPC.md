@@ -21,9 +21,10 @@ Esta entrega prepara o repositório, um workspace Rust mínimo e o ciclo inicial
 
 Estrutura executável atual:
 
-- `apps/paperpc`: CLI com `--help`, `--version`, `config validate|apply|show` e `image preview`.
+- `apps/paperpc`: CLI com `--help`, `--version`, `config validate|apply|show`, `image preview` e `render bench`.
 - `crates/paperpc-core`: constantes e tipos independentes da plataforma.
 - `crates/paperpc-config`: leitura, validação e estado ativo de configuração Lua, com rollback.
+- `crates/paperpc-renderer`: superfície lógica, ciclo de frames com estados observáveis e medições; sem dependência de backend ou de APIs Windows.
 - `crates/paperpc-platform-windows`: isolamento de processos com Job Objects e protótipo GDI de imagem estática; o resto do workspace não depende de APIs Windows.
 - As integrações Windows de renderização e plugins só serão extraídas para crates quando uma fatia concreta o justificar.
 
@@ -31,9 +32,9 @@ Estrutura executável atual:
 
 - Lua é uma opção de configuração do PaperPC, não uma característica herdada do Hyprland. A validação usa limites na VM (ADR 0002), corre num Job Object (ADR 0003), a aplicação mantém a última válida (ADR 0004) e o ajuste de imagem é opcional e retrocompatível (ADR 0008); hot reload e efeitos no sistema continuam por definir.
 - A API de mods do PaperPC será própria. Windhawk serve de referência funcional, não de base para copiar hooks, injection ou compatibilidade binária.
-- `wgpu` e LiquidRust são candidatos, não dependências já aprovadas. Confirmar versões, suporte Windows, licenças e custo antes de os adicionar.
+- `wgpu` e LiquidRust são candidatos, não dependências aprovadas. `wgpu` 31.0.1 tem licença MIT/Apache-2.0, suporte Windows de primeira classe em DX12/Vulkan e MSRV 1.87 (acima do 1.85 do workspace); a decisão de o adiar até haver requisito verificável e hardware de referência está no ADR 0011.
 - A personalização da taskbar depende do que as APIs públicas e suportadas do Windows permitem; apresentar limites ao utilizador em vez de prometer qualquer alteração.
-- Os objetivos de CPU, memória, latência e FPS são provisórios até haver protótipo, hardware de referência e medições repetíveis.
+- Os objetivos de CPU, memória, latência e FPS são provisórios até haver protótipo, hardware de referência e medições repetíveis; `render bench` mede o ciclo, não o custo do backend.
 
 ## Contexto por tarefa
 

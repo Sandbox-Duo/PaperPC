@@ -1,13 +1,16 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use paperpc_config::store::ConfigStore;
 use paperpc_config::ImageFit;
+use paperpc_core::visibility::{decide, PowerState, Presence, VisibilityInput};
 use paperpc_core::PRODUCT_NAME;
 use paperpc_platform_windows::image::{Fit, StaticImage};
 use paperpc_platform_windows::window::Window;
 use paperpc_platform_windows::{run_isolated, ProcessLimits};
+use paperpc_renderer::frame_loop::RenderLoop;
+use paperpc_renderer::surface::Surface;
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -17,6 +20,7 @@ enum Command {
     Apply(PathBuf),
     Show,
     Preview(PathBuf),
+    RenderBench,
     /// Comandos internos usados apenas pelo processo isolado; não aparecem em `--help`.
     ValidateWorker(PathBuf),
     ApplyWorker {
@@ -56,6 +60,7 @@ fn main() -> ExitCode {
         }
         Ok(Command::Show) => show_config(),
         Ok(Command::Preview(path)) => preview_image(&path),
+        Ok(Command::RenderBench) => render_bench(),
         Ok(Command::ValidateWorker(path)) => validate_and_report(&path),
         Ok(Command::ApplyWorker { file, store }) => apply_and_report(&file, &store),
         Err(argument) => {
@@ -177,6 +182,52 @@ fn preview_image(path: &Path) -> ExitCode {
     }
 }
 
+/// Exercita o ciclo com os três estados, sem janela nem configuração.
+/// É uma medida do ciclo de rendering, não do custo do backend gráfico.
+fn render_bench() -> ExitCode {
+    let surface = match Surface::new(640, 360) {
+        Some(surface) => surface,
+        None => return ExitCode::FAILURE,
+    };
+    let mut cycle = RenderLoop::new(surface);
+    let inputs = [
+        VisibilityInput {
+            presence: Presence::Visible,
+            power: PowerState::Normal,
+            user_paused: false,
+        },
+        VisibilityInput {
+            presence: Presence::Visible,
+            power: PowerState::LowPower,
+            user_paused: false,
+        },
+        VisibilityInput {
+            presence: Presence::Visible,
+            power: PowerState::LowPower,
+            user_paused: false,
+        },
+        VisibilityInput {
+            presence: Presence::Hidden,
+            power: PowerState::Normal,
+            user_paused: false,
+        },
+    ];
+
+    let tick_interval = Duration::from_millis(50);
+    let ticks = 32u32;
+    let start = Instant::now();
+    for index in 0..ticks {
+        let state = decide(inputs[(index % 4) as usize]);
+        let now = start + tick_interval * (index + 1);
+        let _ = cycle.tick(state, now, || Ok(()));
+    }
+
+    let stats = cycle.into_stats(tick_interval * ticks);
+    println!("Ciclo de rendering — {ticks} ticks com ativo/reduzido (limitado)/pausado");
+    println!("{}", stats.summary());
+    ExitCode::SUCCESS
+}
+
 fn run_isolated_worker(args: &[&str]) -> ExitCode {
     let program = match std::env::current_exe() {
         Ok(program) => program,
@@ -263,6 +314,16 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> Result<Command, Stri
             reject_extra(args)?;
             Ok(Command::Preview(PathBuf::from(path)))
         }
+        Some("render") => {
+            let action = args
+                .next()
+                .ok_or_else(|| "uso: paperpc render bench".to_owned())?;
+            if action != "bench" {
+                return Err(format!("ação desconhecida em 'render': {action}"));
+            }
+            reject_extra(args)?;
+            Ok(Command::RenderBench)
+        }
         Some("__validate-worker") => {
             let path = args
                 .next()
@@ -300,7 +361,9 @@ fn reject_extra(mut args: impl Iterator<Item = String>) -> Result<(), String> {
 fn print_help() {
     println!("{PRODUCT_NAME} — personalização segura do Windows");
     println!();
-    println!("Uso: paperpc [OPÇÃO | config <COMANDO> | image preview <ficheiro.bmp>]");
+    println!(
+        "Uso: paperpc [OPÇÃO | config <COMANDO> | image preview <ficheiro.bmp> | render bench]"
+    );
     println!();
     println!("Opções:");
     println!("  -h, --help          Mostra esta ajuda");
@@ -313,6 +376,11 @@ fn print_help() {
     println!();
     println!("Imagem:");
     println!("  preview <ficheiro.bmp>   Abre uma janela por 2 s com a imagem estática");
+    println!();
+    println!("Rendering:");
+    println!(
+        "  bench                   Mostra contadores e tempos do ciclo (ativo/reduzido/pausado)"
+    );
     println!();
     println!("PAPERPC_CONFIG_PATH permite escolher o ficheiro de estado ativo.");
 }
@@ -378,6 +446,14 @@ mod tests {
         assert!(parse(&["image"]).is_err());
         assert!(parse(&["image", "show", "image.bmp"]).is_err());
         assert!(parse(&["image", "preview"]).is_err());
+    }
+
+    #[test]
+    fn parses_render_bench() {
+        assert_eq!(parse(&["render", "bench"]), Ok(Command::RenderBench));
+        assert!(parse(&["render"]).is_err());
+        assert!(parse(&["render", "show"]).is_err());
+        assert!(parse(&["render", "bench", "extra"]).is_err());
     }
 
     #[test]
