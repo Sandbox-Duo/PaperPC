@@ -21,6 +21,7 @@ use paperpc_renderer::uv;
 use paperpc_renderer_gpu::GpuRenderer;
 
 mod app_settings;
+mod customizations;
 mod extension_catalog;
 mod gif;
 mod library;

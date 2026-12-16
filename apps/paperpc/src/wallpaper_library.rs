@@ -841,15 +841,13 @@ impl WallpaperLibrary {
     }
 }
 
-/// Gera uma imagem de pré-visualização redimensionada para a UI.
-pub fn preview_image(
-    entry: &WallpaperEntry,
+/// Descodifica um meio de pré-visualização (imagem, GIF ou primeiro frame de
+/// vídeo) e ajusta-o mantendo o enquadramento cover.
+fn preview_image_source(
+    source: &Path,
     max_width: u32,
     max_height: u32,
 ) -> Result<RgbaImage, String> {
-    let source = entry
-        .preview_source()
-        .ok_or_else(|| "wallpaper sem pré-visualização disponível".to_owned())?;
     let image = if is_video_path(source) {
         let mut decoder = Mp4Decoder::open(source)?;
         decoder.next_frame()?
@@ -873,6 +871,38 @@ pub fn preview_image(
         paperpc_renderer::image::ImageFit::Cover,
         [0, 0, 0, 255],
     )
+}
+
+/// Gera uma imagem de pré-visualização redimensionada para a UI (miniaturas),
+/// preferindo `preview_path` quando existe.
+pub fn preview_image(
+    entry: &WallpaperEntry,
+    max_width: u32,
+    max_height: u32,
+) -> Result<RgbaImage, String> {
+    let source = entry
+        .preview_source()
+        .ok_or_else(|| "wallpaper sem pré-visualização disponível".to_owned())?;
+    preview_image_source(source, max_width, max_height)
+}
+
+/// Pré-visualização ampliada: usa o meio principal renderizável (imagem/GIF
+/// grande ou primeiro frame do vídeo) para evitar ampliar `preview.gif`
+/// minúsculos; recorre à pré-visualização do projeto se o meio principal falhar.
+pub fn large_preview_image(
+    entry: &WallpaperEntry,
+    max_width: u32,
+    max_height: u32,
+) -> Result<RgbaImage, String> {
+    if entry.render_path.is_file() {
+        if let Ok(image) = preview_image_source(&entry.render_path, max_width, max_height) {
+            return Ok(image);
+        }
+    }
+    let source = entry
+        .preview_source()
+        .ok_or_else(|| "wallpaper sem pré-visualização disponível".to_owned())?;
+    preview_image_source(source, max_width, max_height)
 }
 
 #[cfg(test)]

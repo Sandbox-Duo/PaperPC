@@ -265,7 +265,96 @@ pub fn pick_folder_dialog(title: &str) -> Option<std::path::PathBuf> {
     )))
 }
 
+#[cfg(windows)]
+fn shell_execute(operation: &str, target: &str, parameters: Option<&str>) -> Result<(), String> {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let operation = wide(operation);
+    let target_wide = wide(target);
+    let parameters: Option<Vec<u16>> = parameters.map(wide);
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            operation.as_ptr(),
+            target_wide.as_ptr(),
+            parameters
+                .as_ref()
+                .map_or(std::ptr::null(), |value| value.as_ptr()),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    } as isize;
+    if result > 32 {
+        Ok(())
+    } else {
+        Err(format!(
+            "ShellExecuteW falhou (código {result}) para '{target}'"
+        ))
+    }
+}
+
+fn valid_web_url(url: &str) -> bool {
+    let url = url.trim();
+    (url.starts_with("https://") || url.starts_with("http://"))
+        && url.len() <= 2048
+        && !url.chars().any(char::is_control)
+}
+
+/// Abre um URL http/https no navegador predefinido do utilizador.
+#[cfg(windows)]
+pub fn open_url(url: &str) -> Result<(), String> {
+    let url = url.trim();
+    if !valid_web_url(url) {
+        return Err(
+            "apenas URLs http/https válidos são permitidos (máx. 2048 caracteres)".to_owned(),
+        );
+    }
+    shell_execute("open", url, None)
+}
+
+/// Abre um ficheiro local com a aplicação predefinida; para `.lua` tenta o
+/// editor associado e recorre ao Notepad se não houver associação.
+#[cfg(windows)]
+pub fn open_file(path: &std::path::Path) -> Result<(), String> {
+    if !path.is_file() {
+        return Err(format!("ficheiro inexistente: '{}'", path.display()));
+    }
+    let text = path
+        .to_str()
+        .ok_or_else(|| "o caminho do ficheiro não é UTF-8 válido".to_owned())?;
+    if shell_execute("open", text, None).is_ok() {
+        return Ok(());
+    }
+    let quoted = format!("\"{}\"", text.replace('"', "\\\""));
+    shell_execute("open", "notepad.exe", Some(&quoted))
+}
+
+#[cfg(not(windows))]
+pub fn open_url(_url: &str) -> Result<(), String> {
+    Err("abrir URLs requer Windows".to_owned())
+}
+
+#[cfg(not(windows))]
+pub fn open_file(_path: &std::path::Path) -> Result<(), String> {
+    Err("abrir ficheiros requer Windows".to_owned())
+}
+
 #[cfg(not(windows))]
 pub fn attach_parent_console() -> bool {
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_web_url;
+
+    #[test]
+    fn web_url_validation_rejects_unsafe_schemes() {
+        assert!(valid_web_url("https://moewalls.com/"));
+        assert!(valid_web_url("http://motionbgs.com"));
+        assert!(!valid_web_url("javascript:alert(1)"));
+        assert!(!valid_web_url("file:///C:/Windows/System32/calc.exe"));
+        assert!(!valid_web_url("https://example.com/\nmalicious"));
+        assert!(!valid_web_url(""));
+    }
 }

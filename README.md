@@ -10,11 +10,12 @@ Aplicação open source em Rust para personalização segura do Windows: wallpap
 
 ## Funcionalidades principais
 
-- **Wallpapers**: aba dedicada com biblioteca local (Add wallpaper/Add folder, pesquisa, ordenação, filtro por pasta, miniaturas, pré-visualização e painel do wallpaper selecionado com Display, Placement, FPS, Quality, GPU, Sound/Volume, efeito WGSL, Set wallpaper/Remove/Pause/Stop/Remove from library e metadados). Aceita BMP/PNG/JPEG, GIF animado e vídeo (MP4/M4V/MOV/WMV/AVI/MKV/WebM/MPG/MPEG/TS/M2TS conforme os codecs do Windows Media Foundation); opções Lua `wallpaper = { ... }` equivalentes. O overlay mantém-se visível em fullscreen/"Mostrar área de trabalho" (Win+D) sem usar WorkerW/Progman.
+- **Wallpapers**: aba dedicada com biblioteca local (Add wallpaper/Add folder, pesquisa, ordenação, filtro por pasta, miniaturas, pré-visualização e painel do wallpaper selecionado com Display, Placement, FPS, Quality, GPU, Sound/Volume, efeito WGSL, Set wallpaper/Remove/Pause/Stop/Remove from library e metadados). Aceita BMP/PNG/JPEG, GIF animado e vídeo (MP4/M4V/MOV/WMV/AVI/MKV/WebM/MPG/MPEG/TS/M2TS conforme os codecs do Windows Media Foundation); opções Lua `wallpaper = { ... }` equivalentes. O preview mostra badges de áudio e shaders e tem botão **Ampliar** para uma janela de pré-visualização maior; o botão de sites sugeridos abre um menu com botões **Abrir** por site e **Fechar**. O overlay mantém-se visível em fullscreen/"Mostrar área de trabalho" (Win+D) sem usar WorkerW/Progman.
 - **Notchtiva**: plugin embutido no host Tauri/WebView2 partilhado, com Voice to Text nativo (`SpeechRecognizer`), opções Lua de escala/alinhamento/offset/separadores/estilo/tema e teclado corrigido.
 - **WindowsNoBarHelper**: widget React na borda do ecrã (topmost, hitbox configurável), lançadores/ícones, arrastar ficheiros para a lixeira, esvaziar lixeira com confirmação e abrir a última captura.
 - **Definições gerais**: Auto Run (registo HKCU do utilizador), System Tray, Start Minimized, Hardware Acceleration, Auto Update (preferência; sem feed configurado), Language & Theme e Reset Settings.
 - **RePKG opcional**: conversão local de `.pkg`/`.tex` e análise em lote de bibliotecas; ao adicionar um projeto Wallpaper Engine à biblioteca, escolhe um único meio renderizável (vídeo > imagem/GIF grande > pré-visualização), preserva shaders/fontes como metadados e usa RePKG externo local.
+- **Personalizações Lua por plugin/widget**: botão **Lua** junto de cada item do catálogo (e em Detalhes) para gerir várias personalizações `.lua` por extensão; apenas uma pode ficar equipada. Criar gera e abre um template `.lua` validado; equipar valida na VM Lua isolada, aplica apenas `widget_options["<id>"]` ao estado ativo e mantém o item ativo.
 
 ## Requisitos
 
@@ -74,4 +75,5 @@ Opções: `builder.bat --skip-tests --skip-build` reutiliza o executável releas
 - RePKG é externo, local e opcional, sem sandbox de ficheiros/rede. A importação da biblioteca corre na thread da UI e pode demorar alguns segundos por projeto.
 - Auto Update persiste a preferência mas ainda não existe feed/instalador automático configurado.
 - Tradução pt/en e tema claro cobrem as superfícies principais; restantes textos herdados continuam em português.
+- As personalizações Lua ficam em `%APPDATA%\PaperPC\customizations\<id>\*.lua` com o estado equipado em `%APPDATA%\PaperPC\customizations.json`; o template abre no editor associado a `.lua` (fallback Notepad) e não há editor integrado.
 - A biblioteca fica em `%APPDATA%\PaperPC\wallpapers-library.json`; as cópias convertidas ficam em `%LOCALAPPDATA%\PaperPC\library\imports`. Não há ainda reprodução de cenas/partículas nem execução de `.dxs`.

@@ -1,21 +1,70 @@
-//! Reprodução de áudio de vídeos MP4 com o MediaPlayer WinRT do Windows.
+//! Reprodução de áudio de vídeos com o MediaPlayer WinRT do Windows.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use windows::core::HSTRING;
 use windows::Media::Core::MediaSource;
 use windows::Media::Playback::MediaPlayer;
 use windows::Storage::StorageFile;
 
-pub struct VideoAudio {
-    player: MediaPlayer,
+/// Controlo partilhado com a thread da UI/bandeja: mudo e volume em tempo real.
+#[derive(Debug, Default)]
+pub struct AudioControl {
+    muted: AtomicBool,
+    volume: AtomicBool,
 }
 
-// O player só é usado a partir da thread do worker de wallpaper.
+impl AudioControl {
+    pub fn new(volume_percent: u8, muted: bool) -> Self {
+        let control = Self::default();
+        control.set_volume(volume_percent);
+        control.set_muted(muted);
+        control
+    }
+
+    pub fn is_muted(&self) -> bool {
+        self.muted.load(Ordering::Acquire)
+    }
+
+    pub fn set_muted(&self, muted: bool) {
+        self.muted.store(muted, Ordering::Release);
+    }
+
+    pub fn toggle_muted(&self) -> bool {
+        let previous = self.is_muted();
+        self.set_muted(!previous);
+        !previous
+    }
+
+    pub fn volume(&self) -> u8 {
+        u8::from(self.volume.load(Ordering::Acquire))
+    }
+
+    pub fn set_volume(&self, volume_percent: u8) {
+        self.volume
+            .store(volume_percent.min(100) > 0, Ordering::Release);
+    }
+}
+
+pub struct VideoAudio {
+    player: MediaPlayer,
+    control: Arc<AudioControl>,
+    paused: bool,
+}
+
+// O player só é usado a partir da thread do worker de wallpaper. O controlo
+// partilhado usa apenas atómicos e pode ser usado pela thread da UI/bandeja.
 unsafe impl Send for VideoAudio {}
 
 impl VideoAudio {
-    pub fn start(path: &Path, volume_percent: u8, enabled: bool) -> Result<Option<Self>, String> {
+    pub fn start(
+        path: &Path,
+        volume_percent: u8,
+        enabled: bool,
+        control: Arc<AudioControl>,
+    ) -> Result<Option<Self>, String> {
         if !enabled {
             return Ok(None);
         }
@@ -45,7 +94,7 @@ impl VideoAudio {
             .SetVolume(f64::from(volume_percent.min(100)) / 100.0)
             .map_err(|error| format!("SetVolume falhou: {error}"))?;
         player
-            .SetIsMuted(false)
+            .SetIsMuted(control.is_muted())
             .map_err(|error| format!("SetIsMuted falhou: {error}"))?;
         player
             .SetSource(&source)
@@ -53,7 +102,20 @@ impl VideoAudio {
         player
             .Play()
             .map_err(|error| format!("Play falhou: {error}"))?;
-        Ok(Some(Self { player }))
+        Ok(Some(Self {
+            player,
+            control,
+            paused: false,
+        }))
+    }
+
+    /// Aplica mudo/volume e pausa vindos da thread da UI/bandeja.
+    pub fn apply_state(&mut self, paused: bool) {
+        let muted = self.control.is_muted();
+        let _ = self.player.SetIsMuted(muted || paused);
+        if self.paused != paused {
+            self.paused = paused;
+        }
     }
 
     pub fn set_paused(&self, paused: bool) {
@@ -84,7 +146,20 @@ mod tests {
 
     #[test]
     fn disabled_audio_does_not_create_player() {
-        let result = VideoAudio::start(Path::new("missing.mp4"), 50, false).unwrap();
+        let control = Arc::new(AudioControl::new(50, false));
+        let result = VideoAudio::start(Path::new("missing.mp4"), 50, false, control).unwrap();
         assert!(result.is_none());
+    }
+
+    #[test]
+    fn audio_control_toggles_mute_without_losing_volume_level() {
+        let control = AudioControl::new(65, false);
+        assert!(!control.is_muted());
+        assert!(control.toggle_muted());
+        assert!(control.is_muted());
+        assert!(!control.toggle_muted());
+        assert!(!control.is_muted());
+        control.set_volume(80);
+        assert!(!control.is_muted());
     }
 }

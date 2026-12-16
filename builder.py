@@ -231,7 +231,10 @@ Branch: `{git.get('branch') or 'desconhecida'}` · commit `{git.get('short_commi
 ## Destaques
 - Host WebView2/Tauri unico no processo PaperPC para Notchtiva (Voice to Text) e WindowsNoBarHelper (borda, topmost, lixeira, captura).
 - Wallpaper GPU por monitor com BMP/PNG/JPEG e MP4 (Media Foundation) + audio opcional, placement fill/fit/stretch/center/span, FPS/qualidade/GPU/som e 20 efeitos WGSL proprios.
-- Aba **Wallpapers** dedicada, opcoes Lua `wallpaper = {{ ... }}`, definicoes gerais (Auto Run, System Tray, Start Minimized, Hardware Acceleration, Auto Update, Language & Theme, Reset Settings).
+- Aba **Wallpapers** com biblioteca local (Add wallpaper/Add folder, previews, pesquisa/ordem/filtro), GIF animado, conversao de projetos `.pkg` com RePKG, sites sugeridos e preview ampliado com badges de audio/shaders; opcoes Lua `wallpaper = {{ ... }}`.
+- Personalizacoes Lua por plugin/widget: varios `.lua` por extensao, apenas um equipado, template gerado/aberto e validado na VM Lua isolada.
+- Som do wallpaper silenciado/reativado em segundo plano pela bandeja ou UI; volume aplicado em tempo real.
+- Definicoes gerais (Auto Run, System Tray, Start Minimized, Hardware Acceleration, Auto Update, Language & Theme, Reset Settings).
 - Bandeja corrigida (abrir/sair/clique), release sem consola e wallpaper mantem-se visivel em "Mostrar area de trabalho" (Win+D).
 - Wallpaper permanece por cima do desktop enquanto o desktop estiver em primeiro plano e volta para tras das janelas quando outra aplicacao e ativada.
 

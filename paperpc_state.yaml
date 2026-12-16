@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 51
+current_turn: 52
 branch: liquid-glass-ui
 
 status:
@@ -23,6 +23,9 @@ status:
     - "Biblioteca local de wallpapers na aba **Wallpapers**: Add wallpaper/Add folder com diálogos nativos (`GetOpenFileNameW`/`SHBrowseForFolderW`), persistência em `%APPDATA%\\PaperPC\\wallpapers-library.json`, importação de imagens/GIF/vídeo/`.pkg`/`.tex`/pastas de projeto com RePKG, escolha validada de um único meio por projeto (vídeo > imagem/GIF grande não-máscara > preview fallback), metadados (dimensões/duração/FPS/códice/tamanho/tipo/shaders) e cópias em `%LOCALAPPDATA%\\PaperPC\\library\\imports\\<id>`."
     - "UI Wallpapers tipo WallpaperLive: pesquisa, ordenação (recentes/nome/tamanho), filtro por pasta, grelha paginada de 24 itens com miniaturas em cache e badge Ativo, painel direito com pré-visualização, metadados, Display/Placement/FPS/Quality/GPU/Sound/Volume/efeito WGSL e botões Set wallpaper/Remove/Pause/Stop/Remove from library; status bar; fallback de fontes do sistema para nomes CJK/emojis."
     - "Suporte total de media no overlay/Lua/UI: BMP/PNG/JPEG + GIF animado (descodificador GIF87a/89a próprio com LZW, transparência, interlace e disposal 0-3) + vídeo Media Foundation (MP4/M4V/MOV/WMV/AVI/MKV/WebM/MPG/MPEG/TS/M2TS; metadados `probe_video`); deteção por assinatura antes da extensão (corrige PNGs extraídos que são GIFs)."
+    - "Personalizações Lua por plugin/widget: botão Lua no catálogo/Detalhes, vários ficheiros `.lua` por extensão em `%APPDATA%\\PaperPC\\customizations\\<id>\\` com no máximo uma equipada (`customizations.json`), template gerado/aberto no editor externo, validação na VM Lua isolada e aplicação apenas de `widget_options['<id>']` ao estado ativo (ADR 0027)."
+    - "Melhorias na aba Wallpapers: sites sugeridos em menu com botões Abrir/Fechar (`ShellExecuteW` apenas http/https), preview com badges de áudio/shaders e janela **Ampliar** com o meio principal (imagem/GIF/vídeo) em resolução maior."
+    - "Som do wallpaper controlável em segundo plano: `AudioControl` atómico partilhado com o worker, item Silenciar/Reativar áudio na bandeja e botões Mute/Unmute na UI; volume da UI aplicado em tempo real sem alterar a configuração guardada."
   missing:
     - "Auto Update completo: falta feed/URL de releases, verificação de versão/assinatura e instalação/substituição automática do executável; por agora só persiste a preferência e informa o limite."
     - "Tradução completa pt/en de todas as páginas herdadas (catálogo/plugins/RePKG/Material Lab continuam sobretudo em português) e revisão visual manual do tema claro em todos os ecrãs."
@@ -73,22 +76,22 @@ known_issues:
 
   - "A biblioteca guarda cópias convertidas em `%LOCALAPPDATA%\\PaperPC\\library\\imports\\<id>`; remover uma entrada da biblioteca não apaga automaticamente essas cópias nem as pastas de origem. Projetos convertidos usam apenas um meio (vídeo/imagem/GIF/preview), sem fidelidade total a cenas/shader `.dxs`."
   - "Os diálogos nativos de ficheiro/pasta e os botões Add wallpaper/Add folder/Set wallpaper foram validados por compilação e pelo smoke de importação; a interação física completa com os diálogos e a validação multi-monitor/tema claro continuam a exigir confirmação manual do utilizador."
+  - "As personalizações Lua abrem o template no editor associado a `.lua` (fallback Notepad); não há editor integrado. Equipar aplica apenas `widget_options['<id>']`, pelo que o resto do ficheiro é ignorado."
+  - "O estado de mudo do áudio é por sessão (não persistido); ao reiniciar o wallpaper, o som volta ao valor de `wallpaper.sound`/volume. A janela ampliada descodifica o meio principal e pode demorar brevemente em ficheiros grandes."
 last_change:
-  summary: "Adiciona biblioteca local de wallpapers na aba Wallpapers (Add wallpaper/Add folder, importação de imagens/vídeo/GIF/pkg/projetos com RePKG e escolha de um único meio, miniaturas/pré-visualização, pesquisa/ordenação/filtro, painel completo e metadados), suporte a GIF animado no overlay/Lua/UI, deteção de formato por assinatura, `probe_video`, diálogos nativos, fallback de fontes Unicode e documentação/ADR 0026."
+  summary: "Adiciona personalizações Lua por plugin/widget com template `.lua` e uma equipada por extensão, menu de sites sugeridos com Abrir/Fechar, badges de áudio/shaders e preview ampliado na aba Wallpapers, e controlo de mute/volume em segundo plano via bandeja/UI; documentação e ADR 0027."
   files:
-    - "apps/paperpc/src/wallpaper_library.rs"
-    - "apps/paperpc/src/gif.rs"
-    - "apps/paperpc/src/wallpaper.rs"
+    - "apps/paperpc/src/customizations.rs"
     - "apps/paperpc/src/ui.rs"
+    - "apps/paperpc/src/wallpaper.rs"
     - "apps/paperpc/src/main.rs"
-    - "crates/paperpc-platform-windows/src/video.rs"
+    - "crates/paperpc-platform-windows/src/audio.rs"
     - "crates/paperpc-platform-windows/src/system.rs"
-    - "crates/paperpc-platform-windows/Cargo.toml"
-    - "docs/decisions/0026-wallpaper-library-and-gif.md"
+    - "docs/decisions/0027-lua-customizations-and-wallpaper-preview.md"
     - "docs/commands.md"
     - "PaperPC.md"
     - "README.md"
     - "paperpc_state.yaml"
-  tests: "cargo fmt --all -- --check e cargo test --workspace verdes (45 testes paperpc + restantes crates; 2/1 ignorados conforme crate). Smoke manual de importação da pasta `C:\\Users\\zeman\\Downloads\\wallpapers` com 3 projetos (1 vídeo H.264 3840x2160 + 2 imagens, previews GIF e contagem de shaders/fontes); CLI release `render wallpaper` com vídeo MP4 importado (exit 0, 0 falhas) e GIF em loop (exit 0, 0 falhas); UI release capturada com biblioteca, miniaturas, seleção de tile e nomes CJK, painel de controlos; builder.bat concluído e pacotes dist/github regenerados (portátil/source/PaperPC.exe/notas/latest.json/SHA256SUMS)."
-  limitations: "A importação RePKG corre na thread da UI e é sequencial; remover da biblioteca não limpa cópias em `%LOCALAPPDATA%\\PaperPC\\library\\imports`. JSON de biblioteca/estado pode ser alterado concorrentemente por outra instância/CLI (sem lock próprio nesta fatia). Continua sem Auto Update completo, `.dxs`/runtime de cenas, tradução/tema claro totais; a validação física dos diálogos nativos e multi-monitor fica para confirmação do utilizador."
-  next_prompt: "Confirmar manualmente os diálogos Add wallpaper/Add folder, Set wallpaper/Pause/Stop/Remove no ambiente do utilizador (incluindo multi-monitor e tema claro); opcionalmente mover a importação de pastas para background com progresso/cancelamento e limpar cópias de imports ao remover; anexar dist/github a uma release GitHub e manter builds release/builder."
+  tests: "cargo fmt --all -- --check e cargo test --workspace verdes (48 testes paperpc, 33 platform-windows, restantes crates; 2/1 ignorados). Smoke release: botão Lua abriu modal para Notchtiva, criar gerou/abriu `custom-01.lua` válido, Equipar aplicou `widget-option.notchtiva.*` e ativou o plugin, modal mostrou badge EQUIPADA; Abrir/Ampliar e menu de sites abriram corretamente."
+  limitations: "Editor Lua externo (associação `.lua` ou Notepad); os sites apenas abrem URLs http/https fixos sem download automático; mudo por sessão e preview ampliado pode demorar em meios grandes. Sem branches/ficheiros removidos nesta fatia."
+  next_prompt: "Confirmar manualmente mute/volume pela bandeja com vídeo a tocar e o menu de sites no utilizador; opcionalmente tornar o mute persistente por configuração e adicionar editor Lua integrado; anexar dist/github a uma release e manter builds release/builder."

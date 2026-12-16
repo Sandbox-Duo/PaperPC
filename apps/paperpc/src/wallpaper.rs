@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use paperpc_config::{
     WallpaperConfig, WallpaperGpu, WallpaperPlacement, WallpaperQuality, WALLPAPER_EFFECTS,
 };
-use paperpc_platform_windows::audio::VideoAudio;
+use paperpc_platform_windows::audio::{AudioControl, VideoAudio};
 use paperpc_platform_windows::video::Mp4Decoder;
 use paperpc_platform_windows::window::{
     collect_visibility_with_pause, monitor_rect_from_handle, monitors, rect_dimensions,
@@ -428,6 +428,7 @@ fn spawn_monitor_worker(
     union: Option<Rect>,
     duration: Option<Duration>,
     paused: Arc<AtomicBool>,
+    audio_control: Arc<AudioControl>,
     announce: bool,
     finished_sender: mpsc::Sender<WorkerOutput>,
 ) -> Result<(SpawnedWorker, (u32, u32)), String> {
@@ -447,6 +448,7 @@ fn spawn_monitor_worker(
                 union,
                 duration,
                 paused,
+                audio_control,
                 announce,
                 worker_hwnd,
                 ready_sender,
@@ -520,6 +522,7 @@ fn run_wallpaper_monitor(
     union: Option<Rect>,
     duration: Option<Duration>,
     paused: Arc<AtomicBool>,
+    audio_control: Arc<AudioControl>,
     announce: bool,
     hwnd_slot: Arc<Mutex<Option<usize>>>,
     ready_sender: mpsc::SyncSender<Result<(u32, u32), String>>,
@@ -580,10 +583,11 @@ fn run_wallpaper_monitor(
             return;
         }
     };
-    let audio = match VideoAudio::start(
+    let mut audio = match VideoAudio::start(
         &options.path,
         options.volume,
         is_video_path(&options.path) && options.sound,
+        Arc::clone(&audio_control),
     ) {
         Ok(audio) => audio,
         Err(error) => {
@@ -599,8 +603,8 @@ fn run_wallpaper_monitor(
     let state = std::cell::RefCell::new((renderer, source));
     let current_rect = std::cell::Cell::new(rect);
     let mut prepare = || -> Result<bool, String> {
-        if let Some(audio) = &audio {
-            audio.set_paused(paused.load(Ordering::Acquire));
+        if let Some(audio) = &mut audio {
+            audio.apply_state(paused.load(Ordering::Acquire));
         }
         if !window.take_geometry_change() {
             return Ok(true);
@@ -725,6 +729,7 @@ pub fn run_cli(path: &Path, contain: bool, duration: Option<Duration>) -> ExitCo
             union,
             duration,
             Arc::clone(&paused),
+            Arc::new(AudioControl::new(options.volume, false)),
             true,
             finished_sender.clone(),
         ) {
@@ -846,6 +851,7 @@ impl WallpaperStatus {
 
 struct WallpaperSession {
     paused: Arc<AtomicBool>,
+    audio_control: Arc<AudioControl>,
     workers: Vec<SpawnedWorker>,
     finished_receiver: mpsc::Receiver<WorkerOutput>,
     finished_count: usize,
@@ -892,6 +898,7 @@ impl WallpaperHost {
         let union = union_rect(&selected);
         let options = Arc::new(options.clone());
         let paused = Arc::new(AtomicBool::new(false));
+        let audio_control = Arc::new(AudioControl::new(options.volume, false));
         let (finished_sender, finished_receiver) = mpsc::channel();
         let mut workers = Vec::with_capacity(selected.len());
         for (index, monitor) in selected.iter().enumerate() {
@@ -910,6 +917,7 @@ impl WallpaperHost {
                 union,
                 None,
                 Arc::clone(&paused),
+                Arc::clone(&audio_control),
                 false,
                 finished_sender.clone(),
             ) {
@@ -925,6 +933,7 @@ impl WallpaperHost {
         self.last_error = None;
         self.session = Some(WallpaperSession {
             paused,
+            audio_control,
             workers,
             finished_receiver,
             finished_count: 0,
@@ -957,6 +966,26 @@ impl WallpaperHost {
             next
         } else {
             false
+        }
+    }
+
+    /// Mudo global em tempo real, disponível para a bandeja mesmo com a janela
+    /// principal em segundo plano. Não altera `wallpaper.sound`/volume guardados.
+    pub fn toggle_mute(&self) -> Option<bool> {
+        self.session
+            .as_ref()
+            .map(|session| session.audio_control.toggle_muted())
+    }
+
+    pub fn is_muted(&self) -> bool {
+        self.session
+            .as_ref()
+            .is_some_and(|session| session.audio_control.is_muted())
+    }
+
+    pub fn set_volume(&self, volume: u8) {
+        if let Some(session) = &self.session {
+            session.audio_control.set_volume(volume);
         }
     }
 

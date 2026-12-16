@@ -7,13 +7,16 @@ use std::sync::{
 use std::time::Duration;
 
 use crate::app_settings::AppSettings;
+use crate::customizations;
 use crate::extension_catalog::{CatalogEntry, PLUGINS, WIDGETS};
 use crate::plugin::{
     extension_requires_host, NotchtivaPlugin, NotchtivaRuntimeState, NOTCHTIVA_PLUGIN_ID,
     WINDOWS_NO_BAR_HELPER_ID,
 };
 use crate::wallpaper::{WallpaperHost, WallpaperOptions, WallpaperStatus};
-use crate::wallpaper_library::{preview_image, WallpaperEntry, WallpaperLibrary};
+use crate::wallpaper_library::{
+    large_preview_image, preview_image, WallpaperEntry, WallpaperLibrary,
+};
 use eframe::egui::{self, Align, Color32, CornerRadius, Layout, RichText, Stroke, Vec2, Visuals};
 use paperpc_config::{
     store::{ConfigStore, ExtensionKind},
@@ -31,18 +34,27 @@ const QUIT_MENU_ID: &str = "paperpc-quit";
 const STATUS_MENU_ID: &str = "paperpc-wallpaper-status";
 const PAUSE_MENU_ID: &str = "paperpc-wallpaper-pause";
 const STOP_MENU_ID: &str = "paperpc-wallpaper-stop";
+const MUTE_MENU_ID: &str = "paperpc-wallpaper-mute";
+
+const WALLPAPER_SITES: [(&str, &str); 3] = [
+    ("Moewalls", "https://moewalls.com/"),
+    ("MotionBGs", "https://motionbgs.com/"),
+    ("DesktopHut", "https://www.desktophut.com/"),
+];
 
 static UI_DARK: AtomicBool = AtomicBool::new(true);
 
 #[derive(Clone, Copy)]
 enum TrayCommand {
     TogglePause,
+    ToggleMute,
     Stop,
 }
 
 struct TrayMenu {
     status: MenuItem,
     pause: MenuItem,
+    mute: MenuItem,
     stop: MenuItem,
 }
 
@@ -118,6 +130,7 @@ enum UiIcon {
     Users,
     Info,
     Trash,
+    Code,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -253,11 +266,15 @@ struct SettingsApp {
     wallpaper_textures: HashMap<String, egui::TextureHandle>,
     wallpaper_preview_errors: HashMap<String, String>,
     show_wallpaper_sites: bool,
+    wallpaper_preview_enlarged: bool,
     search_query: String,
     catalog_filter: CatalogFilter,
     filter_open: bool,
     list_view: bool,
     details: Option<(ExtensionKind, &'static str)>,
+    customizations_for: Option<(ExtensionKind, &'static str)>,
+    customization_delete_confirm: Option<String>,
+    customization_notice: Option<String>,
     notice: Option<String>,
     tray: TrayIcon,
     tray_menu: TrayMenu,
@@ -312,11 +329,15 @@ impl SettingsApp {
             wallpaper_textures: HashMap::new(),
             wallpaper_preview_errors: HashMap::new(),
             show_wallpaper_sites: false,
+            wallpaper_preview_enlarged: false,
             search_query: String::new(),
             catalog_filter: CatalogFilter::All,
             filter_open: false,
             list_view: false,
             details: None,
+            customizations_for: None,
+            customization_delete_confirm: None,
+            customization_notice: None,
             notice: None,
             tray,
             tray_menu,
@@ -356,36 +377,59 @@ impl SettingsApp {
         ctx: &egui::Context,
         entry: &WallpaperEntry,
     ) -> Option<egui::TextureId> {
-        if let Some(texture) = self.wallpaper_textures.get(&entry.id) {
+        self.ensure_wallpaper_texture_with(ctx, entry, entry.id.clone(), 480, 270, false)
+    }
+
+    fn ensure_wallpaper_texture_with(
+        &mut self,
+        ctx: &egui::Context,
+        entry: &WallpaperEntry,
+        key: String,
+        max_width: u32,
+        max_height: u32,
+        prefer_render: bool,
+    ) -> Option<egui::TextureId> {
+        if let Some(texture) = self.wallpaper_textures.get(&key) {
             return Some(texture.id());
         }
-        if self.wallpaper_preview_errors.contains_key(&entry.id) {
+        if self.wallpaper_preview_errors.contains_key(&key) {
             return None;
         }
         if entry.preview_source().is_none() {
             return None;
         }
-        match preview_image(entry, 480, 270) {
+        let image = if prefer_render {
+            large_preview_image(entry, max_width, max_height)
+        } else {
+            preview_image(entry, max_width, max_height)
+        };
+        match image {
             Ok(image) => {
                 let color = egui::ColorImage::from_rgba_unmultiplied(
                     [image.width as usize, image.height as usize],
                     &image.pixels,
                 );
                 let texture = ctx.load_texture(
-                    format!("paperpc-wallpaper-{}", entry.id),
+                    format!("paperpc-wallpaper-{key}"),
                     color,
                     egui::TextureOptions::LINEAR,
                 );
                 let id = texture.id();
-                self.wallpaper_textures.insert(entry.id.clone(), texture);
+                self.wallpaper_textures.insert(key, texture);
                 Some(id)
             }
             Err(error) => {
-                self.wallpaper_preview_errors
-                    .insert(entry.id.clone(), error);
+                self.wallpaper_preview_errors.insert(key, error);
                 None
             }
         }
+    }
+
+    fn remove_wallpaper_texture_cache(&mut self, id: &str) {
+        self.wallpaper_textures.remove(id);
+        self.wallpaper_textures.remove(&format!("{id}:large"));
+        self.wallpaper_preview_errors.remove(id);
+        self.wallpaper_preview_errors.remove(&format!("{id}:large"));
     }
 
     fn import_wallpaper_file(&mut self, path: PathBuf) {
@@ -394,8 +438,7 @@ impl SettingsApp {
                 self.selected_wallpaper = Some(entry.id.clone());
                 self.wallpaper_page = 0;
                 self.wallpaper_folder_filter = None;
-                self.wallpaper_textures.remove(&entry.id);
-                self.wallpaper_preview_errors.remove(&entry.id);
+                self.remove_wallpaper_texture_cache(&entry.id);
                 self.save_wallpaper_library();
                 let detail = entry
                     .error
@@ -510,8 +553,7 @@ impl SettingsApp {
     fn remove_library_entry(&mut self, id: &str) {
         let removed = self.wallpaper_library.entry(id).cloned();
         if self.wallpaper_library.remove(id) {
-            self.wallpaper_textures.remove(id);
-            self.wallpaper_preview_errors.remove(id);
+            self.remove_wallpaper_texture_cache(id);
             if removed.as_ref().is_some_and(|entry| {
                 self.wallpaper_config
                     .path
@@ -674,9 +716,14 @@ impl SettingsApp {
                 quit_requested.store(true, Ordering::Release);
                 context.send_viewport_cmd(egui::ViewportCommand::Close);
                 context.request_repaint();
-            } else if id.as_ref() == PAUSE_MENU_ID || id.as_ref() == STOP_MENU_ID {
+            } else if id.as_ref() == PAUSE_MENU_ID
+                || id.as_ref() == MUTE_MENU_ID
+                || id.as_ref() == STOP_MENU_ID
+            {
                 let command = if id.as_ref() == PAUSE_MENU_ID {
                     TrayCommand::TogglePause
+                } else if id.as_ref() == MUTE_MENU_ID {
+                    TrayCommand::ToggleMute
                 } else {
                     TrayCommand::Stop
                 };
@@ -720,6 +767,17 @@ impl SettingsApp {
                     self.wallpaper.toggle_pause();
                 }
             }
+            Some(TrayCommand::ToggleMute) => {
+                if let Some(muted) = self.wallpaper.toggle_mute() {
+                    self.notice = Some(if muted {
+                        self.tr("Áudio do wallpaper silenciado.", "Wallpaper audio muted.")
+                            .to_owned()
+                    } else {
+                        self.tr("Áudio do wallpaper reativado.", "Wallpaper audio unmuted.")
+                            .to_owned()
+                    });
+                }
+            }
             Some(TrayCommand::Stop) => match self.wallpaper.stop() {
                 Ok(()) => self.notice = Some("Wallpaper parado.".to_owned()),
                 Err(error) => {
@@ -742,8 +800,24 @@ impl SettingsApp {
             "Pausar wallpaper"
         });
         self.tray_menu.pause.set_enabled(active);
+        let muted = self.wallpaper.is_muted();
+        self.tray_menu
+            .mute
+            .set_enabled(active && self.wallpaper_config.sound && self.wallpaper_config.volume > 0);
+        self.tray_menu.mute.set_text(if muted {
+            self.tr("Reativar áudio", "Unmute audio")
+        } else {
+            self.tr("Silenciar áudio", "Mute audio")
+        });
         self.tray_menu.stop.set_enabled(active);
-        let _ = self.tray.set_tooltip(Some(format!("PaperPC — {label}")));
+        let _ = self.tray.set_tooltip(Some(format!(
+            "PaperPC — {label}{}",
+            if muted {
+                self.tr(" · sem som", " · muted")
+            } else {
+                ""
+            }
+        )));
     }
 
     fn create_minimal_config(&mut self) {
@@ -1095,20 +1169,9 @@ impl SettingsApp {
                 })
                 .clicked()
             {
-                self.show_wallpaper_sites = !self.show_wallpaper_sites;
+                self.show_wallpaper_sites = true;
             }
-            let _ = &status;
         });
-        if self.show_wallpaper_sites {
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(
-                    "Sites sugeridos: moewalls.com · motionbgs.com · desktophut.com (descarrega os teus próprios wallpapers)",
-                )
-                .size(11.0)
-                .color(Color32::from_rgb(145, 157, 175)),
-            );
-        }
         ui.add_space(8.0);
         let total_w = ui.available_width();
         let right_w = (total_w * 0.36)
@@ -1531,16 +1594,37 @@ impl SettingsApp {
         };
         let ctx = ui.ctx().clone();
         let preview_id = self.ensure_wallpaper_texture(&ctx, &entry);
+        let audio_badge = wallpaper_audio_badge(&entry, &self.wallpaper_config, en);
+        let shader_badge = wallpaper_shader_badge(&entry, &self.wallpaper_config, en);
 
-        ui.label(
-            RichText::new(if en {
-                "Selected wallpaper"
-            } else {
-                "Wallpaper selecionado"
-            })
-            .size(16.0)
-            .strong(),
-        );
+        let mut enlarge_requested = false;
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(if en {
+                    "Selected wallpaper"
+                } else {
+                    "Wallpaper selecionado"
+                })
+                .size(16.0)
+                .strong(),
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui
+                    .button(if en { "Enlarge" } else { "Ampliar" })
+                    .on_hover_text(if en {
+                        "Open a larger preview window"
+                    } else {
+                        "Abrir uma janela de pré-visualização maior"
+                    })
+                    .clicked()
+                {
+                    enlarge_requested = true;
+                }
+            });
+        });
+        if enlarge_requested {
+            self.wallpaper_preview_enlarged = true;
+        }
         ui.add_space(4.0);
         let preview_h = (width * 0.56).clamp(150.0, 230.0);
         let (preview_rect, _) =
@@ -1578,6 +1662,7 @@ impl SettingsApp {
                 Color32::from_rgb(150, 156, 170),
             );
         }
+        paint_preview_audio_shader_badges(&painter, preview_rect, &audio_badge, &shader_badge);
         ui.add_space(4.0);
         ui.label(
             RichText::new(truncate_with_ellipsis(&entry.name, 38))
@@ -1702,6 +1787,7 @@ impl SettingsApp {
                     }
                 });
             ui.add_space(4.0);
+            let previous_volume = self.wallpaper_config.volume;
             ui.horizontal(|ui| {
                 ui.checkbox(&mut wp.sound, if en { "Sound" } else { "Som" });
                 ui.add_enabled(
@@ -1710,6 +1796,40 @@ impl SettingsApp {
                 );
                 ui.label(format!("{}%", wp.volume));
             });
+            if wp.volume != previous_volume {
+                self.wallpaper.set_volume(wp.volume);
+            }
+            if ui
+                .button(if self.wallpaper.is_muted() {
+                    if en {
+                        "Unmute audio"
+                    } else {
+                        "Reativar áudio"
+                    }
+                } else {
+                    if en {
+                        "Mute audio"
+                    } else {
+                        "Silenciar áudio"
+                    }
+                })
+                .on_hover_text(if en {
+                    "Applies immediately, including when the window is in the background."
+                } else {
+                    "Aplica de imediato, mesmo com a janela em segundo plano."
+                })
+                .clicked()
+            {
+                if let Some(muted) = self.wallpaper.toggle_mute() {
+                    self.notice = Some(if muted {
+                        self.tr("Áudio do wallpaper silenciado.", "Wallpaper audio muted.")
+                            .to_owned()
+                    } else {
+                        self.tr("Áudio do wallpaper reativado.", "Wallpaper audio unmuted.")
+                            .to_owned()
+                    });
+                }
+            }
             ui.add_space(4.0);
             ui.label(if en {
                 "Shader effect"
@@ -1777,6 +1897,35 @@ impl SettingsApp {
                 .clicked()
             {
                 action = Some("stop");
+            }
+            if ui
+                .add_enabled(
+                    status.active() && self.wallpaper_config.sound,
+                    egui::Button::new(if self.wallpaper.is_muted() {
+                        if en {
+                            "Unmute"
+                        } else {
+                            "Reativar som"
+                        }
+                    } else {
+                        if en {
+                            "Mute"
+                        } else {
+                            "Silenciar"
+                        }
+                    }),
+                )
+                .clicked()
+            {
+                if let Some(muted) = self.wallpaper.toggle_mute() {
+                    self.notice = Some(if muted {
+                        self.tr("Áudio do wallpaper silenciado.", "Wallpaper audio muted.")
+                            .to_owned()
+                    } else {
+                        self.tr("Áudio do wallpaper reativado.", "Wallpaper audio unmuted.")
+                            .to_owned()
+                    });
+                }
             }
         });
         if ui
@@ -2150,6 +2299,9 @@ impl SettingsApp {
                         if action_button(ui, UiIcon::Info, "Detalhes").clicked() {
                             self.details = Some((kind, entry.id));
                         }
+                        if action_button(ui, UiIcon::Code, "Lua").clicked() {
+                            self.open_customizations_modal(kind, entry.id);
+                        }
                     });
                 });
                 return;
@@ -2165,6 +2317,9 @@ impl SettingsApp {
             ui.horizontal(|ui| {
                 if action_button(ui, UiIcon::Info, "Detalhes").clicked() {
                     self.details = Some((kind, entry.id));
+                }
+                if action_button(ui, UiIcon::Code, "Lua").clicked() {
+                    self.open_customizations_modal(kind, entry.id);
                 }
                 if action_button(ui, UiIcon::Trash, "Remover").clicked() {
                     self.change_extension(kind, entry.id, false);
@@ -2229,6 +2384,9 @@ impl SettingsApp {
                         if action_button(ui, UiIcon::Info, "Detalhes").clicked() {
                             self.details = Some((kind, entry.id));
                         }
+                        if action_button(ui, UiIcon::Code, "Lua").clicked() {
+                            self.open_customizations_modal(kind, entry.id);
+                        }
                     });
                 });
                 return;
@@ -2260,6 +2418,9 @@ impl SettingsApp {
             ui.horizontal(|ui| {
                 if action_button(ui, UiIcon::Info, "Detalhes").clicked() {
                     self.details = Some((kind, entry.id));
+                }
+                if action_button(ui, UiIcon::Code, "Lua").clicked() {
+                    self.open_customizations_modal(kind, entry.id);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     rating_stars(ui);
@@ -2504,6 +2665,10 @@ impl SettingsApp {
                             ui.label("Cria uma configuração para gerir este item.");
                         }
                     }
+                    if ui.button("Personalizações Lua").clicked() {
+                        self.open_customizations_modal(kind, entry.id);
+                        close_requested = true;
+                    }
                     if ui.button("Fechar").clicked() {
                         close_requested = true;
                     }
@@ -2511,6 +2676,560 @@ impl SettingsApp {
             });
         if !open || close_requested {
             self.details = None;
+        }
+    }
+
+    fn open_customizations_modal(&mut self, kind: ExtensionKind, id: &'static str) {
+        self.customizations_for = Some((kind, id));
+        self.customization_delete_confirm = None;
+        self.customization_notice = None;
+    }
+
+    fn create_lua_customization(&mut self, id: &str) {
+        let config = self.current_config();
+        let theme = config
+            .as_ref()
+            .map(|config| config.theme.mode.as_str())
+            .unwrap_or("dark");
+        let message = match customizations::create_template(
+            &self.settings_path,
+            id,
+            config.as_ref(),
+            theme,
+        ) {
+            Ok(path) => match paperpc_platform_windows::system::open_file(&path) {
+                Ok(()) => format!("Template Lua criado e aberto: {}", path.display()),
+                Err(error) => format!(
+                    "Template Lua criado em '{}'; não foi possível abri-lo: {error}",
+                    path.display()
+                ),
+            },
+            Err(error) => format!("Personalização Lua: {error}"),
+        };
+        self.customization_notice = Some(message.clone());
+        self.notice = Some(message);
+    }
+
+    fn equip_lua_customization(&mut self, kind: ExtensionKind, id: &str, file_name: &str) {
+        let message = (|| -> Result<String, String> {
+            let mut config = self.current_config().ok_or_else(|| {
+                "cria uma configuração ativa antes de equipar personalizações.".to_owned()
+            })?;
+            let path = customizations::file_path(&self.settings_path, id, file_name)?;
+            customizations::apply_file(&mut config, id, &path, kind == ExtensionKind::Plugin)?;
+            self.store
+                .apply(&config)
+                .map_err(|error| format!("não foi possível guardar o estado ativo: {error}"))?;
+            let mut message = format!("Personalização '{}' equipada e aplicada.", file_name);
+            if let Err(error) =
+                customizations::set_equipped(&self.settings_path, id, Some(file_name))
+            {
+                message.push_str(&format!(" (aviso ao guardar estado: {error})"));
+            }
+            self.reload();
+            self.sync_embedded_host();
+            Ok(message)
+        })();
+        let message = match message {
+            Ok(message) => message,
+            Err(error) => format!("Equipar personalização: {error}"),
+        };
+        self.customization_notice = Some(message.clone());
+        self.notice = Some(message);
+    }
+
+    fn unequip_lua_customization(&mut self, id: &str) {
+        let message = (|| -> Result<String, String> {
+            let mut config = self
+                .current_config()
+                .ok_or_else(|| "não existe configuração ativa.".to_owned())?;
+            let removed = config.widget_options.remove(id).is_some();
+            if removed {
+                self.store
+                    .apply(&config)
+                    .map_err(|error| format!("não foi possível guardar o estado ativo: {error}"))?;
+            }
+            let mut message =
+                "Personalização desequipada; opções desta extensão removeram-se do estado ativo."
+                    .to_owned();
+            if let Err(error) = customizations::set_equipped(&self.settings_path, id, None) {
+                message.push_str(&format!(" (aviso ao guardar estado: {error})"));
+            }
+            self.reload();
+            self.sync_embedded_host();
+            Ok(message)
+        })();
+        let message = match message {
+            Ok(message) => message,
+            Err(error) => format!("Desequipar personalização: {error}"),
+        };
+        self.customization_notice = Some(message.clone());
+        self.notice = Some(message);
+    }
+
+    fn delete_lua_customization(&mut self, id: &str, file_name: &str) {
+        let message = match customizations::remove(&self.settings_path, id, file_name) {
+            Ok(was_equipped) => {
+                let mut warning = None;
+                if was_equipped {
+                    if let Some(mut config) = self.current_config() {
+                        config.widget_options.remove(id);
+                        if let Err(error) = self.store.apply(&config) {
+                            warning = Some(error.to_string());
+                        }
+                        self.reload();
+                        self.sync_embedded_host();
+                    }
+                }
+                let mut message = format!("Personalização '{}' apagada.", file_name);
+                if let Some(warning) = warning {
+                    message.push_str(&format!(" Aviso ao atualizar o estado ativo: {warning}"));
+                }
+                message
+            }
+            Err(error) => format!("Apagar personalização: {error}"),
+        };
+        self.customization_notice = Some(message.clone());
+        self.notice = Some(message);
+    }
+
+    fn show_customizations_modal(&mut self, ctx: &egui::Context) {
+        let Some((kind, id)) = self.customizations_for else {
+            return;
+        };
+        let entry = match kind {
+            ExtensionKind::Widget => WIDGETS.iter().find(|entry| entry.id == id),
+            ExtensionKind::Plugin => PLUGINS.iter().find(|entry| entry.id == id),
+        }
+        .copied();
+        let Some(entry) = entry else {
+            self.customizations_for = None;
+            return;
+        };
+        let en = self.settings.is_english();
+        let entries = customizations::list(&self.settings_path, id);
+        let delete_confirm = self.customization_delete_confirm.clone();
+        let notice = self.customization_notice.clone();
+        let mut open = true;
+        let mut close_requested = false;
+        let mut create_requested = false;
+        let mut equip_requested: Option<String> = None;
+        let mut unequip_requested = false;
+        let mut open_requested: Option<PathBuf> = None;
+        let mut request_delete: Option<String> = None;
+        let mut confirm_delete: Option<String> = None;
+        let mut cancel_delete = false;
+
+        egui::Window::new(format!("Personalizações Lua · {}", entry.name))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .default_width(620.0)
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new(kind.label().to_uppercase())
+                        .size(9.0)
+                        .strong()
+                        .color(Color32::from_rgb(94, 160, 245)),
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(if en {
+                        format!(
+                            "Each {} can have several .lua customizations, but only one can be equipped at a time. Equipping validates the file in the isolated Lua VM, applies only widget_options[\"{id}\"] and keeps the item active.",
+                            kind.label()
+                        )
+                    } else {
+                        format!(
+                            "Cada {} pode ter várias personalizações .lua, mas só uma pode estar equipada de cada vez. Equipar valida o ficheiro na VM Lua isolada, aplica apenas widget_options[\"{id}\"] e mantém o item ativo.",
+                            kind.label()
+                        )
+                    })
+                    .size(11.5)
+                    .color(Color32::from_rgb(165, 172, 186)),
+                );
+                ui.add_space(8.0);
+                if ui
+                    .add(
+                        egui::Button::new(
+                            RichText::new(if en {
+                                "New Lua customization (.lua)"
+                            } else {
+                                "Nova personalização Lua (.lua)"
+                            })
+                            .strong(),
+                        )
+                        .fill(Color32::from_rgb(54, 117, 201)),
+                    )
+                    .clicked()
+                {
+                    create_requested = true;
+                }
+                if let Some(notice) = &notice {
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(notice)
+                            .size(11.0)
+                            .color(Color32::from_rgb(170, 205, 245)),
+                    );
+                }
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(6.0);
+                if entries.is_empty() {
+                    ui.label(
+                        RichText::new(if en {
+                            "No customizations yet. Create one to generate and open a .lua template."
+                        } else {
+                            "Ainda não há personalizações. Cria uma para gerar e abrir um ficheiro .lua de template."
+                        })
+                        .size(12.0)
+                        .color(Color32::from_rgb(155, 162, 176)),
+                    );
+                } else {
+                    for item in &entries {
+                        card_frame(0.0).show(ui, |ui| {
+                            ui.set_min_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(&item.file_name).size(13.0).strong(),
+                                );
+                                if item.equipped {
+                                    ui.label(
+                                        RichText::new(if en { "EQUIPPED" } else { "EQUIPADA" })
+                                            .size(9.0)
+                                            .strong()
+                                            .color(Color32::from_rgb(112, 220, 154)),
+                                    );
+                                }
+                            });
+                            ui.label(
+                                RichText::new(truncate_with_ellipsis(
+                                    &item.path.display().to_string(),
+                                    92,
+                                ))
+                                .size(9.5)
+                                .color(Color32::from_rgb(140, 148, 164)),
+                            )
+                            .on_hover_text(item.path.display().to_string());
+                            ui.add_space(5.0);
+                            ui.horizontal(|ui| {
+                                if item.equipped {
+                                    if ui
+                                        .button(if en {
+                                            "Unequip"
+                                        } else {
+                                            "Desequipar"
+                                        })
+                                        .clicked()
+                                    {
+                                        unequip_requested = true;
+                                    }
+                                } else if ui
+                                    .add(
+                                        egui::Button::new(if en {
+                                            "Equip"
+                                        } else {
+                                            "Equipar"
+                                        })
+                                        .fill(Color32::from_rgb(47, 110, 190)),
+                                    )
+                                    .clicked()
+                                {
+                                    equip_requested = Some(item.file_name.clone());
+                                }
+                                if ui
+                                    .button(if en { "Open" } else { "Abrir" })
+                                    .clicked()
+                                {
+                                    open_requested = Some(item.path.clone());
+                                }
+                                if delete_confirm.as_deref() == Some(item.file_name.as_str()) {
+                                    ui.label(
+                                        RichText::new(if en {
+                                            "Delete this file?"
+                                        } else {
+                                            "Apagar este ficheiro?"
+                                        })
+                                        .size(10.5)
+                                        .color(Color32::from_rgb(255, 170, 150)),
+                                    );
+                                    if ui
+                                        .add(
+                                            egui::Button::new(if en {
+                                                "Confirm delete"
+                                            } else {
+                                                "Confirmar apagar"
+                                            })
+                                            .fill(Color32::from_rgb(170, 54, 54)),
+                                        )
+                                        .clicked()
+                                    {
+                                        confirm_delete = Some(item.file_name.clone());
+                                    }
+                                    if ui
+                                        .button(if en { "Cancel" } else { "Cancelar" })
+                                        .clicked()
+                                    {
+                                        cancel_delete = true;
+                                    }
+                                } else if ui
+                                    .button(if en { "Delete" } else { "Apagar" })
+                                    .clicked()
+                                {
+                                    request_delete = Some(item.file_name.clone());
+                                }
+                            });
+                        });
+                        ui.add_space(5.0);
+                    }
+                }
+                ui.add_space(6.0);
+                ui.separator();
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(if en {
+                            format!(
+                                "{} customization(s) · max 1 equipped",
+                                entries.len()
+                            )
+                        } else {
+                            format!(
+                                "{} personalização(ões) · máximo 1 equipada",
+                                entries.len()
+                            )
+                        })
+                        .size(10.0)
+                        .color(Color32::from_rgb(145, 152, 166)),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui
+                            .button(if en { "Close" } else { "Fechar" })
+                            .clicked()
+                        {
+                            close_requested = true;
+                        }
+                    });
+                });
+            });
+
+        if !open || close_requested {
+            self.customizations_for = None;
+            self.customization_delete_confirm = None;
+            self.customization_notice = None;
+            return;
+        }
+        if let Some(file_name) = request_delete {
+            self.customization_delete_confirm = Some(file_name);
+            return;
+        }
+        if cancel_delete {
+            self.customization_delete_confirm = None;
+            return;
+        }
+        if create_requested {
+            self.create_lua_customization(id);
+        }
+        if let Some(file_name) = equip_requested {
+            self.equip_lua_customization(kind, id, &file_name);
+        }
+        if unequip_requested {
+            self.unequip_lua_customization(id);
+        }
+        if let Some(path) = open_requested {
+            let message = match paperpc_platform_windows::system::open_file(&path) {
+                Ok(()) => format!("Personalização aberta: {}", path.display()),
+                Err(error) => format!("Abrir personalização: {error}"),
+            };
+            self.customization_notice = Some(message.clone());
+            self.notice = Some(message);
+        }
+        if let Some(file_name) = confirm_delete {
+            self.customization_delete_confirm = None;
+            self.delete_lua_customization(id, &file_name);
+        }
+    }
+
+    fn show_wallpaper_sites_modal(&mut self, ctx: &egui::Context) {
+        if !self.show_wallpaper_sites {
+            return;
+        }
+        let en = self.settings.is_english();
+        let mut open = true;
+        let mut close_requested = false;
+        let mut open_url: Option<&'static str> = None;
+        egui::Window::new(if en {
+            "Where to find wallpapers"
+        } else {
+            "Onde encontrar wallpapers"
+        })
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .default_width(460.0)
+        .show(ctx, |ui| {
+            ui.label(
+                RichText::new(if en {
+                    "Choose a site to open in your browser. PaperPC does not download files automatically."
+                } else {
+                    "Escolhe um site para abrir no navegador. O PaperPC não descarrega ficheiros automaticamente."
+                })
+                .size(11.0)
+                .color(Color32::from_rgb(160, 168, 182)),
+            );
+            ui.add_space(8.0);
+            for (name, url) in WALLPAPER_SITES {
+                card_frame(0.0).show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new(name).size(13.5).strong());
+                            ui.label(
+                                RichText::new(url)
+                                    .size(10.0)
+                                    .color(Color32::from_rgb(140, 150, 168)),
+                            );
+                        });
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui
+                                .add(
+                                    egui::Button::new(if en { "Open" } else { "Abrir" })
+                                        .fill(Color32::from_rgb(47, 110, 190)),
+                                )
+                                .clicked()
+                            {
+                                open_url = Some(url);
+                            }
+                        });
+                    });
+                });
+                ui.add_space(5.0);
+            }
+            ui.add_space(4.0);
+            ui.separator();
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if ui
+                    .button(if en { "Close" } else { "Fechar" })
+                    .clicked()
+                {
+                    close_requested = true;
+                }
+            });
+        });
+        if let Some(url) = open_url {
+            if let Err(error) = paperpc_platform_windows::system::open_url(url) {
+                self.notice = Some(format!("Abrir site: {error}"));
+            }
+        }
+        if !open || close_requested {
+            self.show_wallpaper_sites = false;
+        }
+    }
+
+    fn show_enlarged_wallpaper_preview(&mut self, ctx: &egui::Context) {
+        if !self.wallpaper_preview_enlarged {
+            return;
+        }
+        let en = self.settings.is_english();
+        let Some(entry) = self
+            .selected_wallpaper
+            .as_deref()
+            .and_then(|id| self.wallpaper_library.entry(id))
+            .cloned()
+        else {
+            self.wallpaper_preview_enlarged = false;
+            return;
+        };
+        let large_key = format!("{}:large", entry.id);
+        let preview_id =
+            self.ensure_wallpaper_texture_with(ctx, &entry, large_key.clone(), 1280, 720, true);
+        let error_text = self
+            .wallpaper_preview_errors
+            .get(&large_key)
+            .or_else(|| self.wallpaper_preview_errors.get(&entry.id))
+            .cloned()
+            .unwrap_or_else(|| {
+                if en {
+                    "No preview available".to_owned()
+                } else {
+                    "Sem pré-visualização disponível".to_owned()
+                }
+            });
+        let audio_badge = wallpaper_audio_badge(&entry, &self.wallpaper_config, en);
+        let shader_badge = wallpaper_shader_badge(&entry, &self.wallpaper_config, en);
+        let screen = ctx.screen_rect();
+        let max_width = (screen.width() * 0.78).clamp(480.0, 1200.0);
+        let mut open = true;
+        let mut close_requested = false;
+        egui::Window::new(if en {
+            "Enlarged wallpaper preview"
+        } else {
+            "Pré-visualização ampliada"
+        })
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(true)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .default_width(max_width)
+        .default_height(max_width * 9.0 / 16.0 + 150.0)
+        .show(ctx, |ui| {
+            let width = ui.available_width().max(320.0);
+            let preview_height = (width * 9.0 / 16.0).clamp(240.0, 620.0);
+            let (rect, _) =
+                ui.allocate_exact_size(Vec2::new(width, preview_height), egui::Sense::hover());
+            let painter = ui.painter_at(rect);
+            painter.rect_filled(rect, CornerRadius::same(8), Color32::from_rgb(10, 11, 15));
+            if let Some(texture_id) = preview_id {
+                painter.image(
+                    texture_id,
+                    rect.shrink(2.0),
+                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+                paint_preview_audio_shader_badges(&painter, rect, &audio_badge, &shader_badge);
+            } else {
+                painter.text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    truncate_with_ellipsis(&error_text, 64),
+                    egui::FontId::proportional(12.0),
+                    Color32::from_rgb(150, 156, 170),
+                );
+            }
+            ui.add_space(6.0);
+            ui.label(RichText::new(&entry.name).size(14.0).strong());
+            ui.label(
+                RichText::new(format_entry_summary(&entry, en))
+                    .size(10.5)
+                    .color(Color32::from_rgb(150, 156, 170)),
+            );
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(&audio_badge)
+                        .size(10.5)
+                        .color(Color32::from_rgb(185, 194, 210)),
+                );
+                ui.label(RichText::new("·").color(Color32::from_rgb(110, 118, 132)));
+                ui.label(
+                    RichText::new(&shader_badge)
+                        .size(10.5)
+                        .color(Color32::from_rgb(185, 194, 210)),
+                );
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui.button(if en { "Close" } else { "Fechar" }).clicked() {
+                    close_requested = true;
+                }
+            });
+        });
+        if !open || close_requested {
+            self.wallpaper_preview_enlarged = false;
         }
     }
 
@@ -2839,6 +3558,11 @@ fn paint_ui_icon(painter: &egui::Painter, rect: egui::Rect, icon: UiIcon, color:
             ]);
             line(vec![p(0.42, 0.40), p(0.44, 0.74)]);
             line(vec![p(0.58, 0.40), p(0.56, 0.74)]);
+        }
+        UiIcon::Code => {
+            line(vec![p(0.36, 0.22), p(0.12, 0.50), p(0.36, 0.78)]);
+            line(vec![p(0.64, 0.22), p(0.88, 0.50), p(0.64, 0.78)]);
+            line(vec![p(0.57, 0.16), p(0.43, 0.84)]);
         }
     }
 }
@@ -3457,6 +4181,9 @@ impl eframe::App for SettingsApp {
                     });
             });
         self.show_details_modal(ctx);
+        self.show_customizations_modal(ctx);
+        self.show_wallpaper_sites_modal(ctx);
+        self.show_enlarged_wallpaper_preview(ctx);
     }
 }
 
@@ -3579,6 +4306,78 @@ fn format_entry_summary(entry: &WallpaperEntry, _en: bool) -> String {
     parts.join(" · ")
 }
 
+fn wallpaper_audio_badge(entry: &WallpaperEntry, config: &WallpaperConfig, en: bool) -> String {
+    match entry.kind.as_str() {
+        "video" => {
+            if config.sound {
+                if en {
+                    format!("Audio: On · {}%", config.volume)
+                } else {
+                    format!("Áudio: Ligado · {}%", config.volume)
+                }
+            } else if en {
+                "Audio: Off".to_owned()
+            } else {
+                "Áudio: Desligado".to_owned()
+            }
+        }
+        _ => {
+            if en {
+                "Audio: none".to_owned()
+            } else {
+                "Áudio: sem faixa".to_owned()
+            }
+        }
+    }
+}
+
+fn wallpaper_shader_badge(entry: &WallpaperEntry, config: &WallpaperConfig, en: bool) -> String {
+    let effect = effect_label(&config.effect, en);
+    if entry.shader_count > 0 {
+        if en {
+            format!("Shaders: {effect} · {} in project", entry.shader_count)
+        } else {
+            format!("Shaders: {effect} · {} no projeto", entry.shader_count)
+        }
+    } else if en {
+        format!("Shaders: {effect}")
+    } else {
+        format!("Shaders: {effect}")
+    }
+}
+
+fn paint_preview_audio_shader_badges(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    audio: &str,
+    shader: &str,
+) {
+    let max_chars = (((rect.width() - 30.0) / 5.6).floor() as usize).clamp(12, 72);
+    let font = egui::FontId::proportional(9.5);
+    let mut bottom = rect.bottom() - 8.0;
+    for text in [shader, audio] {
+        let text = truncate_with_ellipsis(text, max_chars);
+        let galley = painter.layout_no_wrap(text, font.clone(), Color32::WHITE);
+        let height = galley.size().y + 6.0;
+        let width = galley.size().x + 14.0;
+        let badge_rect = egui::Rect::from_min_size(
+            egui::pos2(rect.left() + 8.0, bottom - height),
+            Vec2::new(width.min(rect.width() - 16.0), height),
+        );
+        painter.rect_filled(
+            badge_rect,
+            CornerRadius::same(6),
+            Color32::from_rgba_unmultiplied(8, 10, 14, 200),
+        );
+        painter.galley(
+            egui::pos2(badge_rect.left() + 7.0, badge_rect.top() + 3.0),
+            galley,
+            Color32::WHITE,
+        );
+        bottom = badge_rect.top() - 5.0;
+    }
+}
+
 fn wallpaper_status_label(status: &WallpaperStatus, en: bool) -> String {
     if status.active() {
         if status.paused {
@@ -3609,9 +4408,10 @@ fn build_tray() -> Result<(TrayIcon, TrayMenu), String> {
     let open = MenuItem::with_id(OPEN_MENU_ID, "Abrir PaperPC", true, None);
     let status = MenuItem::with_id(STATUS_MENU_ID, "Wallpaper: parado", false, None);
     let pause = MenuItem::with_id(PAUSE_MENU_ID, "Pausar wallpaper", false, None);
+    let mute = MenuItem::with_id(MUTE_MENU_ID, "Silenciar áudio", false, None);
     let stop = MenuItem::with_id(STOP_MENU_ID, "Parar wallpaper", false, None);
     let quit = MenuItem::with_id(QUIT_MENU_ID, "Sair", true, None);
-    let menu = Menu::with_items(&[&open, &status, &pause, &stop, &quit])
+    let menu = Menu::with_items(&[&open, &status, &pause, &mute, &stop, &quit])
         .map_err(|error| error.to_string())?;
     let icon = Icon::from_rgba(tray_icon_pixels(), 16, 16).map_err(|error| error.to_string())?;
 
@@ -3627,6 +4427,7 @@ fn build_tray() -> Result<(TrayIcon, TrayMenu), String> {
         TrayMenu {
             status,
             pause,
+            mute,
             stop,
         },
     ))
