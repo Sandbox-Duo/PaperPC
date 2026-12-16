@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -10,7 +11,10 @@ use paperpc_core::visibility::{decide, PowerState, Presence, VisibilityInput};
 use paperpc_core::widget::{clock_state, Permissions, WidgetState};
 use paperpc_core::PRODUCT_NAME;
 use paperpc_platform_windows::image::{Fit, StaticImage};
-use paperpc_platform_windows::window::{collect_visibility, monitors, FrameStats, Window};
+use paperpc_platform_windows::window::{
+    collect_visibility, monitors, rect_dimensions, set_per_monitor_dpi_awareness, FrameStats, Rect,
+    Window,
+};
 use paperpc_platform_windows::{run_isolated, ProcessLimits};
 use paperpc_renderer::decode_bmp;
 use paperpc_renderer::frame_loop::RenderLoop;
@@ -41,6 +45,7 @@ enum Command {
     RenderWallpaper {
         path: PathBuf,
         contain: bool,
+        duration: Option<Duration>,
     },
     /// Comandos internos usados apenas pelo processo isolado; não aparecem em `--help`.
     ValidateWorker(PathBuf),
@@ -85,7 +90,11 @@ fn main() -> ExitCode {
         Ok(Command::Preview(path)) => preview_image(&path),
         Ok(Command::RenderBench) => render_bench(),
         Ok(Command::RenderGpu(path)) => render_gpu(&path),
-        Ok(Command::RenderWallpaper { path, contain }) => render_wallpaper(&path, contain),
+        Ok(Command::RenderWallpaper {
+            path,
+            contain,
+            duration,
+        }) => render_wallpaper(&path, contain, duration),
         Ok(Command::ValidateWorker(path)) => validate_and_report(&path),
         Ok(Command::ApplyWorker { file, store }) => apply_and_report(&file, &store),
         Err(argument) => {
@@ -500,8 +509,8 @@ fn render_gpu(path: &Path) -> ExitCode {
     }
 }
 
-/// Wallpaper GPU numa janela que cobre o monitor, com o mesmo ciclo e política.
-fn render_wallpaper(path: &Path, contain: bool) -> ExitCode {
+/// Wallpaper GPU persistente em cada monitor, com a política de visibilidade partilhada.
+fn render_wallpaper(path: &Path, contain: bool, duration: Option<Duration>) -> ExitCode {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
         Err(error) => {
@@ -516,6 +525,10 @@ fn render_wallpaper(path: &Path, contain: bool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if let Err(error) = set_per_monitor_dpi_awareness() {
+        eprintln!("Não foi possível ativar coordenadas DPI por monitor: {error}");
+        return ExitCode::FAILURE;
+    }
     let monitor_list = match monitors() {
         Ok(list) => list,
         Err(error) => {
@@ -523,56 +536,187 @@ fn render_wallpaper(path: &Path, contain: bool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let rect = match monitor_list.into_iter().next() {
-        Some(monitor) => monitor.rect,
-        None => {
-            eprintln!("Não foi possível encontrar um monitor");
-            return ExitCode::FAILURE;
-        }
-    };
-    let width = (rect.right - rect.left).max(1) as u32;
-    let height = (rect.bottom - rect.top).max(1) as u32;
-
-    let window = match Window::new_wallpaper(rect) {
-        Ok(window) => window,
-        Err(error) => {
-            eprintln!("Não foi possível criar a janela de wallpaper: {error}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let mut renderer = match unsafe { GpuRenderer::new(window.handle(), width, height) } {
-        Ok(renderer) => renderer,
-        Err(error) => {
-            eprintln!("Não foi possível iniciar a GPU: {error}");
-            return ExitCode::FAILURE;
-        }
-    };
-    if let Err(error) = renderer.upload(&image) {
-        eprintln!("Não foi possível carregar a textura: {error}");
+    if monitor_list.is_empty() {
+        eprintln!("Não foi possível encontrar um monitor");
         return ExitCode::FAILURE;
     }
 
-    let result = window.run_with_renderer(Duration::from_secs(3), collect_visibility, || {
-        let (current_w, current_h) = window.client_size();
-        if current_w == 0 || current_h == 0 {
+    let image = Arc::new(image);
+    let (finished_sender, finished_receiver) = mpsc::channel();
+    let mut workers = Vec::with_capacity(monitor_list.len());
+    for (index, monitor) in monitor_list.into_iter().enumerate() {
+        let rect = monitor.rect;
+        let Some((width, height)) = rect_dimensions(rect) else {
+            eprintln!("Dimensões inválidas para o monitor {}.", index + 1);
+            return ExitCode::FAILURE;
+        };
+        let (ready_sender, ready_receiver) = mpsc::sync_channel(0);
+        let worker_image = Arc::clone(&image);
+        let worker_finished_sender = finished_sender.clone();
+        let worker = match thread::Builder::new()
+            .name(format!("paperpc-wallpaper-{}", index + 1))
+            .spawn(move || {
+                run_wallpaper_monitor(
+                    index,
+                    rect,
+                    width,
+                    height,
+                    worker_image,
+                    contain,
+                    duration,
+                    ready_sender,
+                    worker_finished_sender,
+                )
+            }) {
+            Ok(worker) => worker,
+            Err(error) => {
+                eprintln!("Não foi possível iniciar o monitor {}: {error}", index + 1);
+                return ExitCode::FAILURE;
+            }
+        };
+        workers.push(Some(worker));
+        match ready_receiver.recv() {
+            Ok(Ok(())) => println!(
+                "Monitor {} pronto: {}x{} em ({}, {}).",
+                index + 1,
+                width,
+                height,
+                rect.left,
+                rect.top
+            ),
+            Ok(Err(error)) => {
+                eprintln!("Não foi possível iniciar o monitor {}: {error}", index + 1);
+                return ExitCode::FAILURE;
+            }
+            Err(error) => {
+                eprintln!(
+                    "O processo do monitor {} terminou durante a inicialização: {error}",
+                    index + 1
+                );
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+
+    drop(finished_sender);
+    match duration {
+        Some(duration) => println!(
+            "Wallpaper ativo em {} monitor(es) durante {} s.",
+            workers.len(),
+            duration.as_secs()
+        ),
+        None => println!(
+            "Wallpaper ativo em {} monitor(es). Prima Ctrl+C para terminar.",
+            workers.len()
+        ),
+    }
+
+    let mut remaining_workers = workers.len();
+    let mut exit_code = ExitCode::SUCCESS;
+    loop {
+        match finished_receiver.recv_timeout(Duration::from_millis(100)) {
+            Ok((index, result)) => {
+                let label = format!("Wallpaper GPU terminado no monitor {}", index + 1);
+                let worker_exit_code = match result {
+                    Ok(stats) => report_render_stats(&label, stats),
+                    Err(error) => {
+                        eprintln!("Falha no wallpaper GPU do monitor {}: {error}", index + 1);
+                        ExitCode::FAILURE
+                    }
+                };
+                if worker_exit_code == ExitCode::FAILURE {
+                    exit_code = ExitCode::FAILURE;
+                }
+                remaining_workers -= 1;
+                if duration.is_none() || remaining_workers == 0 {
+                    return exit_code;
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                eprintln!("Todos os processos de wallpaper terminaram sem relatório.");
+                return ExitCode::FAILURE;
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                for (index, worker) in workers.iter_mut().enumerate() {
+                    if worker.as_ref().is_some_and(thread::JoinHandle::is_finished) {
+                        if let Some(worker) = worker.take() {
+                            if worker.join().is_err() {
+                                eprintln!(
+                                    "O processo de wallpaper do monitor {} terminou inesperadamente.",
+                                    index + 1
+                                );
+                                return ExitCode::FAILURE;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_wallpaper_monitor(
+    index: usize,
+    rect: Rect,
+    width: u32,
+    height: u32,
+    image: Arc<paperpc_renderer::image::RgbaImage>,
+    contain: bool,
+    duration: Option<Duration>,
+    ready_sender: mpsc::SyncSender<Result<(), String>>,
+    finished_sender: mpsc::Sender<(usize, Result<FrameStats, String>)>,
+) {
+    let setup = (|| {
+        set_per_monitor_dpi_awareness()?;
+        let window = Window::new_wallpaper(rect)?;
+        let mut renderer = unsafe { GpuRenderer::new(window.handle(), width, height) }?;
+        renderer.upload(&image)?;
+        Ok((window, renderer))
+    })();
+    let (window, mut renderer) = match setup {
+        Ok(resources) => resources,
+        Err(error) => {
+            if ready_sender.send(Err(error)).is_err() {
+                eprintln!(
+                    "Não foi possível comunicar a falha de inicialização do monitor {}.",
+                    index + 1
+                );
+            }
+            return;
+        }
+    };
+    if ready_sender.send(Ok(())).is_err() {
+        eprintln!(
+            "Não foi possível comunicar a inicialização do monitor {}.",
+            index + 1
+        );
+        return;
+    }
+
+    let mut draw = || {
+        let (current_width, current_height) = window.client_size();
+        if current_width == 0 || current_height == 0 {
             return Ok(());
         }
-        renderer.resize(current_w, current_h);
+        renderer.resize(current_width, current_height);
         let transform = if contain {
-            uv::contain(image.width, image.height, current_w, current_h)
+            uv::contain(image.width, image.height, current_width, current_height)
         } else {
-            uv::cover(image.width, image.height, current_w, current_h)
+            uv::cover(image.width, image.height, current_width, current_height)
         }
         .ok_or_else(|| "transformação UV inválida".to_owned())?;
         renderer.render(transform)
-    });
-
-    match result {
-        Ok(stats) => report_render_stats("Wallpaper GPU terminado", stats),
-        Err(error) => {
-            eprintln!("Falha no wallpaper GPU: {error}");
-            ExitCode::FAILURE
-        }
+    };
+    let result = match duration {
+        Some(duration) => window.run_with_renderer(duration, collect_visibility, &mut draw),
+        None => window.run_with_renderer_forever(collect_visibility, &mut draw),
+    };
+    if finished_sender.send((index, result)).is_err() {
+        eprintln!(
+            "Não foi possível comunicar o fim do wallpaper no monitor {}.",
+            index + 1
+        );
     }
 }
 
@@ -736,18 +880,13 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> Result<Command, Stri
                 }
                 "wallpaper" => {
                     let path = args.next().ok_or_else(|| {
-                        "uso: paperpc render wallpaper <ficheiro.bmp> [--contain]".to_owned()
+                        "uso: paperpc render wallpaper <ficheiro.bmp> [--contain] [--duration <segundos>]".to_owned()
                     })?;
-                    let rest: Vec<String> = args.collect();
-                    let contain = match rest.as_slice() {
-                        [] => false,
-                        [flag] if flag == "--contain" => true,
-                        [flag] => return Err(format!("opção desconhecida: {flag}")),
-                        [_, extra, ..] => return Err(extra.clone()),
-                    };
+                    let (contain, duration) = parse_wallpaper_options(args)?;
                     Ok(Command::RenderWallpaper {
                         path: PathBuf::from(path),
                         contain,
+                        duration,
                     })
                 }
                 other => Err(format!("ação desconhecida em 'render': {other}")),
@@ -778,6 +917,33 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> Result<Command, Stri
             Err(argument.to_owned())
         }
     }
+}
+
+fn parse_wallpaper_options(
+    mut args: impl Iterator<Item = String>,
+) -> Result<(bool, Option<Duration>), String> {
+    let mut contain = false;
+    let mut duration = None;
+    while let Some(option) = args.next() {
+        match option.as_str() {
+            "--contain" if !contain => contain = true,
+            "--contain" => return Err("opção --contain repetida".to_owned()),
+            "--duration" if duration.is_none() => {
+                let seconds = args
+                    .next()
+                    .ok_or_else(|| "uso: --duration <segundos entre 1 e 86400>".to_owned())?
+                    .parse::<u64>()
+                    .map_err(|_| "a duração tem de ser um número inteiro de segundos".to_owned())?;
+                if !(1..=86_400).contains(&seconds) {
+                    return Err("a duração tem de estar entre 1 e 86400 segundos".to_owned());
+                }
+                duration = Some(Duration::from_secs(seconds));
+            }
+            "--duration" => return Err("opção --duration repetida".to_owned()),
+            _ => return Err(format!("opção desconhecida: {option}")),
+        }
+    }
+    Ok((contain, duration))
 }
 
 fn reject_extra(mut args: impl Iterator<Item = String>) -> Result<(), String> {
@@ -819,7 +985,9 @@ fn print_help() {
         "  bench                   Mostra contadores e tempos do ciclo (ativo/reduzido/pausado)"
     );
     println!("  gpu <ficheiro.bmp>      Pré-visualização GPU com shader WGSL por 3 s");
-    println!("  wallpaper <ficheiro.bmp> Janela de wallpaper no monitor por 3 s (--contain)");
+    println!(
+        "  wallpaper <ficheiro.bmp> Overlay GPU persistente em todos os monitores (--contain, --duration <s>)"
+    );
     println!();
     println!("PAPERPC_CONFIG_PATH permite escolher o ficheiro de estado ativo.");
     println!("PAPERPC_WATCH_SECONDS define a duração de `config watch` (por omissão: 30).");
@@ -829,6 +997,7 @@ fn print_help() {
 mod tests {
     use std::path::PathBuf;
     use std::process::ExitCode;
+    use std::time::Duration;
 
     use paperpc_config::store::ExtensionKind;
     use paperpc_platform_windows::window::FrameStats;
@@ -959,6 +1128,7 @@ mod tests {
             Ok(Command::RenderWallpaper {
                 path: PathBuf::from("image.bmp"),
                 contain: false,
+                duration: None,
             })
         );
         assert_eq!(
@@ -966,10 +1136,30 @@ mod tests {
             Ok(Command::RenderWallpaper {
                 path: PathBuf::from("image.bmp"),
                 contain: true,
+                duration: None,
+            })
+        );
+        assert_eq!(
+            parse(&[
+                "render",
+                "wallpaper",
+                "image.bmp",
+                "--duration",
+                "30",
+                "--contain"
+            ]),
+            Ok(Command::RenderWallpaper {
+                path: PathBuf::from("image.bmp"),
+                contain: true,
+                duration: Some(Duration::from_secs(30)),
             })
         );
         assert!(parse(&["render", "wallpaper"]).is_err());
         assert!(parse(&["render", "wallpaper", "a.bmp", "--unknown"]).is_err());
+        assert!(parse(&["render", "wallpaper", "a.bmp", "--duration"]).is_err());
+        assert!(parse(&["render", "wallpaper", "a.bmp", "--duration", "0"]).is_err());
+        assert!(parse(&["render", "wallpaper", "a.bmp", "--duration", "86401"]).is_err());
+        assert!(parse(&["render", "wallpaper", "a.bmp", "--contain", "--contain"]).is_err());
     }
 
     #[test]

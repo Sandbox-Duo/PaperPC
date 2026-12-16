@@ -24,7 +24,7 @@ Este documento é o índice de orientação para humanos e agentes. Diz **onde e
 | `crates/paperpc-config` | Validação Lua, estado ativo, hot reload, diagnóstico | Aplicar efeitos no sistema |
 | `crates/paperpc-platform-windows` | Job Objects, lock/substituição atómica, GDI/janela e factos de visibilidade | Conter lógica de domínio de configuração |
 | `crates/paperpc-renderer` | Superfície lógica, ciclo de frames, BMP, UV e métricas | Depender de backend ou APIs Windows |
-| `crates/paperpc-renderer-gpu` | Backend wgpu e shader WGSL para apresentar imagens num HWND | Ser tratado como wallpaper persistente |
+| `crates/paperpc-renderer-gpu` | Backend wgpu e shader WGSL para apresentar imagens num HWND | Alterar a preferência nativa do Windows ou interpretar projetos proprietários |
 | `apps/paperpc` | CLI, primeira UI `egui` e orquestração | Conter regras de domínio ou executar extensões |
 
 ## Estado por área
@@ -42,7 +42,7 @@ Este documento é o índice de orientação para humanos e agentes. Diz **onde e
 | Widgets (modelo) | Feito: id, capacidades, permissões, falha contida, gate de desenho | `paperpc-core::widget` |
 | UI de configurações | Protótipo: editar estado activo, listar/desactivar extensões declaradas, bandeja | `apps/paperpc/src/ui.rs` |
 | Catálogo de widgets/plugins | Feito: 7 widgets e 4 plugins identificados com valores base informativos; sem persistência individual, runtime ou concessão de permissões | `apps/paperpc/src/extension_catalog.rs`, `apps/paperpc/src/ui.rs` |
-| Renderização/wallpapers GPU | Protótipo: BMP, wgpu, um monitor e janela temporária de 3 s | `paperpc-renderer`, `paperpc-renderer-gpu`, `render wallpaper` |
+| Renderização/wallpapers GPU | Overlay BMP persistente por monitor, DPI-aware e com política de visibilidade; sem compatibilidade Wallpaper Engine | `paperpc-renderer`, `paperpc-renderer-gpu`, `render wallpaper` |
 | Runtime de wallpaper/widgets/plugins, efeitos no sistema e taskbar | Não iniciado | — |
 
 ## Decisões (ADRs)
@@ -59,15 +59,16 @@ Este documento é o índice de orientação para humanos e agentes. Diz **onde e
 - `0010` — substituição atómica e serialização do estado ativo.
 - `0011` — ciclo declarativo de rendering e métricas.
 - `0012` — apresentação GPU com wgpu e WGSL.
-- `0013` — janela temporária de wallpaper e shader fallback.
+- `0013` — primeiro host de wallpaper e shader fallback.
 - `0014` — limites de compatibilidade com Wallpaper Engine.
 - `0015` — modelo declarativo de widgets.
 - `0016` — widgets e plugins ativos na configuração.
 - `0017` — primeira UI e integração com a bandeja.
+- `0018` — overlay GPU persistente multi-monitor.
 
 ## Branches
 
-- `main` — integra configuração, UI liquid-inspired, renderer GPU e protótipo de wallpaper temporário.
+- `main` — integra configuração, UI liquid-inspired, renderer GPU e overlay BMP persistente multi-monitor.
 - `personalizacao` e `wallpapers-gpu-system` — trabalhos integrados em `main`.
 - `windows-gpu-system` — branch sem commits exclusivos, removida após confirmar a integração em `main`.
 

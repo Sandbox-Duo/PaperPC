@@ -12,7 +12,7 @@
 - A UI altera o estado ativo via `ConfigStore`; não escreve no Lua original nem carrega extensões.
 - O renderer reutiliza `paperpc_core::visibility` e o ciclo comum de `paperpc-renderer`.
 - Os comandos `config` e o schema Lua permanecem separados da apresentação GPU.
-- A janela `render wallpaper` é temporária, usa o primeiro monitor e não altera o wallpaper persistente do Windows.
+- `render wallpaper` mantém um overlay BMP por monitor enquanto o processo corre; não altera o wallpaper persistente do Windows.
 - Os ficheiros partilhados `Cargo.toml`, `Cargo.lock`, `apps/paperpc/src/main.rs`, `PaperPC.md`, `docs/architecture.md` e `paperpc_state.yaml` foram conciliados na integração.
 
 ## Verificação da integração

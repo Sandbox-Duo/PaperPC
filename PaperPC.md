@@ -1,6 +1,6 @@
 # PaperPC
 
-Aplicação open source em Rust para personalização segura do Windows: wallpapers, widgets e plugins. A UI e a CLI estão implementadas; runtime de extensões e wallpaper persistente ainda não existem.
+Aplicação open source em Rust para personalização segura do Windows: wallpapers, widgets e plugins. A UI e a CLI estão implementadas; existe um overlay GPU persistente para imagens BMP, mas ainda não há runtime de widgets/plugins nem suporte a projetos Wallpaper Engine.
 
 ## Regras
 
@@ -23,7 +23,7 @@ Aplicação open source em Rust para personalização segura do Windows: wallpap
 - `crates/paperpc-renderer`: ciclo de frames, leitor BMP, UV e métricas sem dependência de backend.
 - `crates/paperpc-renderer-gpu`: protótipo `wgpu` 26.0.1 com shader WGSL e janela Win32.
 - `crates/paperpc-platform-windows`: Job Objects, lock atómico, GDI, janelas e factos de visibilidade.
-- `paperpc render wallpaper`: janela temporária de fundo por 3 s no primeiro monitor; não altera o wallpaper persistente do Windows.
+- `paperpc render wallpaper`: overlay GPU persistente com uma janela por monitor, dimensões DPI-aware e política de visibilidade partilhada; não altera o wallpaper persistente do Windows e pode cobrir os ícones.
 
 ## Próximo passo e documentação
 
@@ -45,6 +45,7 @@ O ciclo Lua valida scripts numa VM limitada (ADR 0002), usa um Job Object (ADR 0
 - `wgpu` 26.0.1 é o backend GPU adotado (MIT/Apache-2.0, DX12/Vulkan no Windows, MSRV 1.84), sem alterar o MSRV 1.85 do workspace; ver ADR 0012.
 - A UI utiliza egui; não usa LiquidRust nem oferece blur/transparência nativos. A personalização da taskbar depende de APIs públicas suportadas.
 - `render bench` mede o ciclo com desenho vazio, não o custo do backend ou FPS do monitor.
+- O overlay de wallpaper aceita BMP; projetos Wallpaper Engine (`scene.pkg`/`.dxs`) continuam sem suporte. O comando permanece ativo até Ctrl+C, salvo `--duration`.
 
 ## Contexto por tarefa
 

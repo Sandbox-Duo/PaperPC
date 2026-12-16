@@ -28,7 +28,7 @@ Alternativas consideradas:
 
 ## Consequências
 
-- `paperpc render wallpaper <ficheiro.bmp>` aceita apenas BMP com os shaders WGSL do PaperPC; não abre projetos do Wallpaper Engine.
+- `paperpc render wallpaper <ficheiro.bmp>` aceita apenas BMP com os shaders WGSL do PaperPC; o overlay multi-monitor e a duração estão definidos no ADR 0018, mas não abre projetos do Wallpaper Engine.
 - O feedback de testes que o utilizador enviar sobre renderização e som será tratado como observação sobre o protótipo do PaperPC, não como prova de compatibilidade com o Wallpaper Engine.
 - Compatibilidade futura só faz sentido com shaders próprios com código-fonte e licença verificada (por exemplo HLSL compilado para SPIR-V e depois convertido para WGSL), um manifesto de recursos equivalente ao `project.json` e uma decisão legal sobre formatos de terceiros. Cada um destes pontos precisa de um requisito verificável e de uma fatia própria.
 
@@ -43,3 +43,13 @@ Em 2026-12-16, os três `preview.gif` indicados foram convertidos temporariament
 | `TESTE1_WALLAPER_ENGINE_NO_SOUND` | 160×160 / 48 | sucesso, 149 frames desenhados, 0 falhas |
 
 Este teste só valida a apresentação GPU de imagens estáticas derivadas dos previews. Não carregou `scene.pkg`, não executou shaders `.dxs`, não reproduziu a animação dos GIFs e não testou áudio, vídeo ou compatibilidade com o Wallpaper Engine.
+
+Depois da implementação do overlay do ADR 0018, os mesmos primeiros frames foram apresentados em `paperpc render wallpaper ... --duration 2` no monitor disponível (1920×1080):
+
+| Projeto | Resultado do overlay BMP |
+|---|---|
+| `TESTE2_WALLAPER_ENGINE_SOUND` | sucesso, 112 frames desenhados, 0 falhas |
+| `TESTE2_WALLAPER_ENGINE_NO_SOUND` | sucesso, 112 frames desenhados, 0 falhas |
+| `TESTE1_WALLAPER_ENGINE_NO_SOUND` | sucesso, 111 frames desenhados, 0 falhas |
+
+O overlay smoke test valida o lifecycle persistente limitado e o dimensionamento do monitor em 1080p. Continua sem testar os pacotes, shaders, animação, áudio ou vídeo originais; 1440p/4K só têm validação unitária de dimensões, sem monitor físico correspondente.

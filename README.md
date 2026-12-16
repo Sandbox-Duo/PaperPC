@@ -20,6 +20,7 @@ Base open source para uma aplicação modular de personalização segura do Wind
 - [ADR 0015 — modelo declarativo de widgets](docs/decisions/0015-widget-model.md)
 - [ADR 0016 — widgets/plugins ativos na configuração](docs/decisions/0016-active-extensions.md)
 - [ADR 0017 — primeira UI e integração com a bandeja](docs/decisions/0017-ui-shell-and-tray.md)
+- [ADR 0018 — overlay GPU persistente multi-monitor](docs/decisions/0018-persistent-multimonitor-wallpaper-overlay.md)
 - [Registo do trabalho `wallpapers-gpu-system`](docs/branches/wallpapers-gpu-system-prompt.md)
 - [Backlog de widgets, plugins e funcionalidades](docs/backlog.md)
 - [Análise das referências](docs/references.md)
@@ -50,9 +51,9 @@ cargo run -p paperpc -- config enable widget clock
 cargo run -p paperpc -- image preview imagem.bmp
 cargo run -p paperpc -- render bench
 cargo run -p paperpc -- render gpu imagem.bmp
-cargo run -p paperpc -- render wallpaper imagem.bmp --contain
+cargo run -p paperpc -- render wallpaper imagem.bmp --contain --duration 3
 ```
 
 Exemplos de configuração: `examples/minimal.lua` e `examples/dark-contain.lua`.
 
-O workspace inclui uma UI liquid-inspired (`paperpc ui`) com catálogo informativo de sete widgets e quatro plugins, IDs estáveis e valores base seguros sugeridos. Estes valores não são persistidos individualmente; declarar um ID só altera a lista no estado activo, não executa código nem concede capacidades. Widgets/plugins continuam desactivados por omissão e ainda não têm runtime. A UI pode guardar tema/ajuste; fechar a janela esconde-a na bandeja, sem auto-arranque. O efeito de vidro/blur LiquidRust não está integrado. O ciclo Lua inclui validação isolada num Job Object, aplicação, hot reload, diagnóstico e recuperação lógica. Há pré-visualização GDI e um protótipo GPU de janela temporária; o comando wallpaper não altera a configuração permanente do ambiente de trabalho.
+O workspace inclui uma UI liquid-inspired (`paperpc ui`) com catálogo informativo de sete widgets e quatro plugins, IDs estáveis e valores base seguros sugeridos. Estes valores não são persistidos individualmente; declarar um ID só altera a lista no estado activo, não executa código nem concede capacidades. Widgets/plugins continuam desactivados por omissão e ainda não têm runtime. A UI pode guardar tema/ajuste; fechar a janela esconde-a na bandeja, sem auto-arranque. O efeito de vidro/blur LiquidRust não está integrado. O ciclo Lua inclui validação isolada num Job Object, aplicação, hot reload, diagnóstico e recuperação lógica. O comando `render wallpaper` mantém um overlay GPU de BMP por monitor até Ctrl+C; `--duration 3` limita a execução a três segundos. Não altera o wallpaper persistente do Windows e pode cobrir os ícones. Projetos Wallpaper Engine continuam sem suporte.

@@ -23,7 +23,7 @@ paperpc config disable <widget|plugin> <identificador>
 paperpc image preview <ficheiro.bmp>
 paperpc render bench
 paperpc render gpu <ficheiro.bmp>
-paperpc render wallpaper <ficheiro.bmp> [--contain]
+paperpc render wallpaper <ficheiro.bmp> [--contain] [--duration <segundos>]
 ```
 
 | Comando | Efeito | Código de saída |
@@ -41,13 +41,13 @@ paperpc render wallpaper <ficheiro.bmp> [--contain]
 | `image preview` | Abre uma janela GDI 640×360 durante 2 s | `0`, ou `1` em falha |
 | `render bench` | Mede o ciclo de frames sem janela nem backend gráfico | `0` |
 | `render gpu` | Apresenta um BMP numa janela de pré-visualização GPU durante 3 s | `0`, ou `1` se a inicialização/apresentação falhar |
-| `render wallpaper` | Apresenta um BMP numa janela temporária de fundo por 3 s; `--contain` preserva a imagem completa | `0`, ou `1` se a inicialização/apresentação falhar |
+| `render wallpaper` | Mantém um overlay GPU BMP em cada monitor; `--contain` preserva a imagem completa. Sem `--duration`, termina com Ctrl+C; duração de teste: 1–86400 s | `0` ao terminar, ou `1` se algum monitor falhar |
 
 Nota: `config watch` e `config apply` passam pelo worker isolado (`__validate-worker`/`__apply-worker`), que não aparece em `--help`.
 
 A UI altera o estado activo, não o ficheiro Lua original. Sem estado activo, permite criar uma configuração mínima com listas `widgets`/`plugins` vazias. O catálogo identifica Clock, Calendar, Weather, System Monitor, Battery/Power, Volume Mixer, Media Controls, Theme Engine, Liquid Glass Effects, Taskbar Customization e Hotkeys/Gestures. Cada entrada apresenta valores base sugeridos, que são apenas informativos: não são persistidos, executados nem concedem capacidades. Declarar um ID guarda apenas a sua presença na lista activa; todos ficam desactivados por omissão. IDs fora do catálogo podem ser desactivados, mas não declarados pela UI.
 
-O comando `render wallpaper` cria uma janela `WS_POPUP` temporária no primeiro monitor enumerado. Não altera o wallpaper persistente do Windows, pode cobrir os ícones e termina ao fim de 3 segundos; não é ainda uma funcionalidade de fundo permanente.
+O comando `render wallpaper` cria uma janela `WS_POPUP` não ativável por monitor, dimensionada com coordenadas DPI-aware. Reutiliza a política `Active`/`Reduced`/`Paused` e permanece ativa até Ctrl+C; `--duration 3` é útil para um smoke test. O overlay fica no fundo da ordem Z, pode cobrir os ícones, não é gerido pela UI/bandeja e não altera o wallpaper persistente do Windows. Os projetos Wallpaper Engine (`scene.pkg`/`.dxs`) não são aceites; a entrada tem de ser BMP.
 
 ## Variáveis de ambiente
 

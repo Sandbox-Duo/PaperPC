@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 27
+current_turn: 29
 branch: main
 
 status:
@@ -8,10 +8,10 @@ status:
     - "CLI de configuração: validação Lua isolada, estado ativo, hot reload, diagnóstico, gestão declarativa de widgets/plugins."
     - "UI egui liquid-inspired com bandeja, catálogo de sete widgets e quatro plugins; os valores base são informativos."
     - "Ciclo de rendering com política Active/Reduced/Paused, métricas e protótipo GDI."
-    - "Backend wgpu/WGSL para BMP, preview GPU e janela temporária de wallpaper num monitor."
+    - "Backend wgpu/WGSL para BMP, preview GPU e overlay persistente por monitor."
   missing:
     - "Runtime de wallpaper/widgets/plugins, persistência de opções por extensão e concessão segura de capacidades."
-    - "Wallpaper permanente, seleção de monitor e adaptação DPI por monitor."
+    - "Controlo do overlay pela UI/bandeja, arranque automático opcional e reação a hot-plug/mudanças de resolução."
     - "Editor Lua, efeitos do sistema e personalização de taskbar por APIs suportadas."
 
 branches:
@@ -26,21 +26,25 @@ decisions:
   - "O catálogo de extensões não executa código, não persiste opções individuais e começa desativado."
   - "A UI usa egui; não há LiquidRust, blur ou transparência nativa."
   - "wgpu 26.0.1 usa DX12/Vulkan sem alterar o MSRV 1.85 do workspace."
-  - "O comando wallpaper apresenta uma janela temporária; não altera o wallpaper persistente do Windows."
+  - "O overlay é persistente enquanto o comando corre, mas não altera o wallpaper persistente do Windows."
+  - "O overlay persistente usa uma janela DPI-aware por monitor e a política Active/Reduced/Paused; pode cobrir ícones."
   - "Não há compatibilidade com projetos Wallpaper Engine; ver ADR 0014."
 
 known_issues:
-  - "A janela wallpaper cobre o primeiro monitor por 3 s e pode cobrir ícones; não é persistente."
+  - "O overlay pode cobrir ícones; não usa WorkerW/Progman e não altera o wallpaper persistente do Windows."
+  - "O overlay fica ativo apenas enquanto o comando CLI permanece em execução; a UI/bandeja ainda não o gere."
+  - "Hot-plug e mudança de resolução com o overlay ativo não foram implementados."
   - "O backend GPU suporta BMP sem compressão e o teste de pipeline GPU está ignorado por depender de adaptador/janela."
   - "As entradas do catálogo não têm runtime nem persistência de configurações individuais."
   - "O Job Object limita processo/tempo/memória, mas não nega acesso a ficheiros ou rede."
 
 last_change:
-  summary: "Smoke test GPU das imagens estáticas extraídas dos previews de três projetos Wallpaper Engine."
+  summary: "Corrigido o worker do overlay para carregar a textura BMP antes de apresentar frames."
   files:
-    - "docs/decisions/0014-wallpaper-engine-compatibility.md"
+    - "apps/paperpc/src/main.rs"
+    - "docs/decisions/0018-persistent-multimonitor-wallpaper-overlay.md"
     - "paperpc_state.yaml"
-  tests: "Preview GPU das três imagens BMP derivadas do primeiro frame de preview.gif: todas terminaram com exit 0 e 0 falhas de desenho; houve 144, 26 e 149 frames desenhados. O segundo teste reportou 151 ticks pausados por visibilidade."
-  limitations: "Só testadas imagens estáticas derivadas dos GIFs; scene.pkg, shaders DXBC, animação, áudio e vídeo não foram carregados. O teste GPU automatizado continua ignorado por depender de adaptador/janela."
+  tests: "cargo fmt --all -- --check, cargo test --workspace (102 passaram, 1 ignorado) e cargo build -p paperpc passaram. Smoke test corrigido dos três previews com --duration 2 em 1920x1080: 64, 111 e 109 frames, 0 falhas de desenho."
+  limitations: "Confirmação visual da textura após a correção pendente; GPU real só verificada em 1920x1080, 2K/4K apenas no cálculo dimensional. Overlay ainda não é gerido pela UI/bandeja. Wallpaper Engine .pkg/.dxs não são suportados."
 
-next_prompt: "Definir a fatia seguinte entre wallpaper persistente com APIs suportadas e configurações persistentes por extensão, sem iniciar runtimes de terceiros."
+next_prompt: "Confirmar visualmente que o overlay apresenta a textura BMP após o upload no worker; depois adicionar controlo explícito pela UI/bandeja, mantendo auto-arranque desativado."

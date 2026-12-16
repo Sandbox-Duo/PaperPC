@@ -16,12 +16,16 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+use windows_sys::Win32::UI::HiDpi::{
+    SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
     GetForegroundWindow, GetWindowRect, IsIconic, PeekMessageW, PostQuitMessage, RegisterClassExW,
     SetWindowPos, ShowWindow, TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, HWND_BOTTOM,
-    PM_REMOVE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOW, WM_CLOSE, WM_DESTROY, WM_QUIT,
-    WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
+    PM_REMOVE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNOACTIVATE, WM_CLOSE, WM_DESTROY,
+    WM_QUIT, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW, WS_POPUP,
+    WS_VISIBLE,
 };
 
 use crate::image::{Fit, StaticImage};
@@ -47,6 +51,28 @@ impl From<RECT> for Rect {
             bottom: value.bottom,
         }
     }
+}
+
+/// Dimensões positivas de um retângulo de monitor, em pixels do ecrã.
+pub fn rect_dimensions(rect: Rect) -> Option<(u32, u32)> {
+    let width = rect.right.checked_sub(rect.left)?;
+    let height = rect.bottom.checked_sub(rect.top)?;
+    Some((u32::try_from(width).ok()?, u32::try_from(height).ok()?))
+        .filter(|(width, height)| *width > 0 && *height > 0)
+}
+
+/// Usa coordenadas físicas por thread para que monitores com DPI diferente
+/// recebam janelas com o tamanho e a posição corretos.
+pub fn set_per_monitor_dpi_awareness() -> Result<(), String> {
+    let previous =
+        unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    if previous.is_null() {
+        return Err(format!(
+            "SetThreadDpiAwarenessContext falhou: {}",
+            io::Error::last_os_error()
+        ));
+    }
+    Ok(())
 }
 
 /// Verdadeiro quando a janela de primeiro plano cobre quase todo o monitor.
@@ -289,6 +315,12 @@ impl Window {
     /// Não altera a configuração de ambiente de trabalho do Windows: é uma
     /// janela `WS_POPUP` no fundo da ordem Z, sem aparecer na taskbar.
     pub fn new_wallpaper(rect: Rect) -> Result<Self, String> {
+        let (width, height) =
+            rect_dimensions(rect).ok_or_else(|| "dimensões do monitor inválidas".to_owned())?;
+        let width = i32::try_from(width)
+            .map_err(|_| "largura do monitor excede o limite do Windows".to_owned())?;
+        let height = i32::try_from(height)
+            .map_err(|_| "altura do monitor excede o limite do Windows".to_owned())?;
         let class = wide(CLASS_NAME);
         let class_name = class.as_ptr() as PCWSTR;
         let instance = unsafe { GetModuleHandleW(std::ptr::null()) };
@@ -312,11 +344,9 @@ impl Window {
         }
 
         let title = wide("PaperPC — wallpaper");
-        let width = (rect.right - rect.left).max(1);
-        let height = (rect.bottom - rect.top).max(1);
         let hwnd = unsafe {
             CreateWindowExW(
-                WS_EX_TOOLWINDOW,
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 class_name,
                 title.as_ptr() as PCWSTR,
                 WS_POPUP,
@@ -336,7 +366,7 @@ impl Window {
                 io::Error::last_os_error()
             ));
         }
-        unsafe {
+        if unsafe {
             SetWindowPos(
                 hwnd,
                 HWND_BOTTOM,
@@ -345,8 +375,19 @@ impl Window {
                 0,
                 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-            );
-            ShowWindow(hwnd, SW_SHOW);
+            )
+        } == 0
+        {
+            let error = io::Error::last_os_error();
+            unsafe {
+                DestroyWindow(hwnd);
+            }
+            return Err(format!(
+                "SetWindowPos falhou ao posicionar o wallpaper: {error}"
+            ));
+        }
+        unsafe {
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         }
         Ok(Self { hwnd })
     }
@@ -420,6 +461,28 @@ impl Window {
         &self,
         duration: Duration,
         facts: F,
+        paint: P,
+    ) -> Result<FrameStats, String>
+    where
+        F: Fn(HWND) -> VisibilityInput,
+        P: FnMut() -> Result<(), String>,
+    {
+        self.run_loop(Some(duration), facts, paint)
+    }
+
+    /// Corre o ciclo até receber `WM_QUIT`; usado pelo wallpaper persistente.
+    pub fn run_with_renderer_forever<F, P>(&self, facts: F, paint: P) -> Result<FrameStats, String>
+    where
+        F: Fn(HWND) -> VisibilityInput,
+        P: FnMut() -> Result<(), String>,
+    {
+        self.run_loop(None, facts, paint)
+    }
+
+    fn run_loop<F, P>(
+        &self,
+        duration: Option<Duration>,
+        facts: F,
         mut paint: P,
     ) -> Result<FrameStats, String>
     where
@@ -435,7 +498,13 @@ impl Window {
         let mut cycle = RenderLoop::new(surface);
 
         let started = Instant::now();
-        let deadline = started + duration;
+        let deadline = duration
+            .map(|duration| {
+                started
+                    .checked_add(duration)
+                    .ok_or_else(|| "duração do ciclo excede o limite do relógio".to_owned())
+            })
+            .transpose()?;
         let mut message = windows_sys::Win32::UI::WindowsAndMessaging::MSG::default();
 
         loop {
@@ -451,7 +520,7 @@ impl Window {
             }
 
             let now = Instant::now();
-            if now >= deadline {
+            if deadline.is_some_and(|deadline| now >= deadline) {
                 return Ok(cycle.into_stats(started.elapsed()));
             }
 
@@ -512,6 +581,28 @@ mod tests {
             },
             monitor
         ));
+    }
+
+    #[test]
+    fn monitor_rect_dimensions_support_common_resolutions_and_negative_origins() {
+        for (width, height) in [(1920, 1080), (2560, 1440), (3840, 2160)] {
+            let rect = Rect {
+                left: -width,
+                top: 0,
+                right: 0,
+                bottom: height,
+            };
+            assert_eq!(rect_dimensions(rect), Some((width as u32, height as u32)));
+        }
+        assert_eq!(
+            rect_dimensions(Rect {
+                left: 100,
+                top: 100,
+                right: 100,
+                bottom: 200,
+            }),
+            None
+        );
     }
 
     #[test]

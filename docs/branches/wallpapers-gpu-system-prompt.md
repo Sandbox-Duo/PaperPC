@@ -7,7 +7,7 @@ O branch foi integrado em `main`; o antigo prompt de execução deixou de ser ap
 - `paperpc-renderer`: superfície lógica, ciclo de frames, leitor BMP, UV e métricas.
 - `paperpc-renderer-gpu`: backend wgpu 26.0.1 e shaders WGSL.
 - CLI `render bench`, `render gpu` e `render wallpaper`.
-- Janela temporária no primeiro monitor; não altera o wallpaper persistente do Windows.
+- Overlay BMP persistente por monitor durante a vida do processo; não altera o wallpaper persistente do Windows.
 - Limitações de compatibilidade com projetos Wallpaper Engine registadas no ADR 0014.
 
 ## Limites para trabalho futuro
