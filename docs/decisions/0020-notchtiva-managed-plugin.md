@@ -16,6 +16,16 @@ O utilizador pediu para usar o projecto Notchtiva como plugin/widget do PaperPC 
 - Um Windows Job Object com `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` gere o ciclo de vida e permite os processos descendentes do WebView2. Não se aplicam limites de um único processo ou memória ao plugin.
 - A activação é consentimento para o conjunto de funcionalidades documentado: o executável usa as permissões normais do utilizador. O Job Object não bloqueia ficheiros ou rede; a UI e a documentação declaram explicitamente esta limitação.
 - A source e os assets do Notchtiva permanecem fora deste repositório; a instalação local é feita a partir do projecto fornecido pelo utilizador, mantendo a licença junto da source.
+- A instalação local usa `scripts/install-notchtiva-local.ps1 -Source <pasta-do-projeto>`. O script exige a source local (verifica `src-tauri/tauri.conf.json` e `LICENSE`), copia apenas `src-tauri\target\release\notchtiva.exe` e `LICENSE` para `%APPDATA%\PaperPC\plugins\notchtiva`, recusa substituir um `notchtiva` em execução e não arranca nem descarrega nada. `-Build` corre apenas `npm run tauri build -- --no-bundle` na source local; não guarda binários no repositório.
+- A página Plugins mostra o caminho esperado, a alternativa `PAPERPC_NOTCHTIVA_EXE`, o comando do script, o requisito WebView2 e o aviso single-instance. O estado `Exited` (código de saída) permanece visível até reiniciar ou parar, em vez de desaparecer no frame seguinte. Sair do PaperPC para o Notchtiva explicitamente antes de fechar o host.
+
+## Factos de integração verificados na source local
+
+- Produto Tauri `Notchtiva` 0.5.2 (`app.notchtiva.island`), executável `notchtiva.exe`; não usa argumentos de linha de comandos.
+- O instalador oficial NSIS é por utilizador (`%LOCALAPPDATA%\Notchtiva`), mas o PaperPC usa o caminho próprio do plugin ou `PAPERPC_NOTCHTIVA_EXE`; não faz descoberta automática do instalador oficial.
+- Single-instance por evento nomeado `Local\NotchtivaWakeIslandEvent`: uma segunda instância acorda a primeira e termina. O arranque acrescenta 250 ms de espera e reporta a saída como provável instância standalone ou falha de arranque.
+- Os dados da aplicação são criados pelo próprio Notchtiva via `app_data_dir` do Tauri; não é necessário copiar assets ou configuração.
+- Licença `Notchtiva Source-Available License` (não open source): permite uso pessoal não comercial, mas proíbe copiar/redistribuir código ou assets. Por isso não se copia source, assets, marca nem binários para o repositório.
 
 ## Limites
 

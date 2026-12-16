@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 37
+current_turn: 38
 branch: liquid-glass-ui
 
 status:
@@ -8,7 +8,7 @@ status:
     - "CLI de configuração: validação Lua isolada, estado ativo, hot reload, diagnóstico, gestão declarativa de widgets/plugins."
     - "UI egui com bandeja, catálogo de sete widgets e cinco plugins, e Material Lab liquid-inspired com quatro presets e 18 controlos de preview local."
     - "Opções explícitas Lua para os sete widgets: validação tipada, persistência no estado ativo e apresentação na UI/CLI, sem defaults nem ativação implícita."
-    - "Plugin Notchtiva gerido como processo Tauri/React/JavaScript separado; iniciar/parar pela UI e terminar o Job Object ao sair do PaperPC."
+    - "Plugin Notchtiva gerido como processo Tauri/React/JavaScript separado; iniciar/parar pela UI, estado de saída persistente, instruções e script de instalação local (`scripts/install-notchtiva-local.ps1`), e Job Object terminado ao sair do PaperPC."
     - "Ciclo de rendering com política Active/Reduced/Paused, métricas e protótipo GDI."
     - "Backend wgpu/WGSL para BMP, preview GPU e overlay persistente por monitor; cada janela tem sinal de geometria próprio e cada worker valida/actualiza o seu próprio ecrã, incluindo remoção de monitor."
     - "Controlos explícitos Iniciar/Pausar-Retomar/Parar e estado do wallpaper BMP na página Configuração e na bandeja; fechar para a bandeja mantém o wallpaper e Sair termina e junta todos os workers."
@@ -42,7 +42,8 @@ decisions:
   - "Cada janela de wallpaper tem o seu próprio sinal de geometria; cada worker valida o HMONITOR do seu ecrã e termina se o monitor for removido, sem afectar os restantes."
   - "A pausa manual na UI/bandeja é uma preferência separada das pausas automáticas por fullscreen/energia; o wallpaper não arranca por omissão."
   - "Lost/Outdated reconfigura e tenta novamente no mesmo frame; sem textura o fallback é um indicador de erro e render devolve erro, nunca sucesso."
-  - "Não há compatibilidade com projetos Wallpaper Engine; ver ADR 0014. Vídeo/GIF não é suportado nesta fatia e não se adicionam decoders/dependências."
+  - "Não há compatibilidade com projetos Wallpaper Engine; ver ADR 0014. A reavaliação da opção 2 não encontrou especificação pública nem autorização para `.pkg`/`.dxs`; C++/D3D11 não contorna essa dependência. Vídeo/GIF não é suportado nesta fatia e não se adicionam decoders/dependências."
+  - "Notchtiva é instalado localmente a partir da source fornecida por `scripts/install-notchtiva-local.ps1` (apenas executável release e licença); o PaperPC não descarrega, instala nem redistribui binários e a licença Source-Available permanece fora do repositório."
 
 known_issues:
   - "O overlay pode cobrir ícones; não usa WorkerW/Progman e não altera o wallpaper persistente do Windows."
@@ -51,22 +52,21 @@ known_issues:
   - "O backend GPU suporta BMP sem compressão e o teste de pipeline GPU está ignorado por depender de adaptador/janela; os testes unitários cobrem a classificação de erros de superfície e o fallback com erro."
   - "A UI/bandeja foi compilada e ligada ao host, mas não foi validada manualmente com interacção real de bandeja/menus nesta sessão."
   - "Os restantes widgets/plugins não têm runtime; as opções dos widgets são apenas configuradas, validadas, persistidas e apresentadas."
-  - "Notchtiva requer um executável instalado em `%APPDATA%\\PaperPC\\plugins\\notchtiva\\notchtiva.exe` ou `PAPERPC_NOTCHTIVA_EXE`; não é distribuído pelo PaperPC."
+  - "Notchtiva requer um executável instalado em `%APPDATA%\\PaperPC\\plugins\\notchtiva\\notchtiva.exe` ou `PAPERPC_NOTCHTIVA_EXE`; não é distribuído pelo PaperPC e não há descoberta automática do instalador oficial em `%LOCALAPPDATA%\\Notchtiva`."
   - "Uma instância Notchtiva iniciada fora do PaperPC pode ser despertada pela protecção single-instance e não fica sob gestão do host."
   - "O Job Object dos workers Lua limita processos/tempo/memória; não nega acesso a ficheiros ou rede. O Job do plugin Notchtiva só gere o ciclo de vida."
 
 last_change:
-  summary: "Isola o sinal de geometria por janela, torna o lifecycle multi-monitor próprio de cada ecrã (resolução actual e remoção sem workers órfãos), revê a recuperação GPU/fallback e integra controlos explícitos de wallpaper BMP na UI/bandeja."
+  summary: "Reavalia ADR 0014 (opção 2) sem base legal/técnica para .pkg/.dxs; completa a integração local do Notchtiva com script de instalação, instruções na UI, estado Exited persistente, paragem explícita no Drop e testes de descoberta do executável."
   files:
-    - "apps/paperpc/src/wallpaper.rs"
-    - "apps/paperpc/src/main.rs"
+    - "apps/paperpc/src/plugin.rs"
+    - "apps/paperpc/src/extension_catalog.rs"
     - "apps/paperpc/src/ui.rs"
-    - "crates/paperpc-platform-windows/src/window.rs"
-    - "crates/paperpc-renderer-gpu/src/gpu.rs"
-    - "docs/decisions/0013-wallpaper-host-and-fallback-shader.md"
-    - "docs/decisions/0018-persistent-multimonitor-wallpaper-overlay.md"
+    - "scripts/install-notchtiva-local.ps1"
+    - "docs/decisions/0014-wallpaper-engine-compatibility.md"
+    - "docs/decisions/0020-notchtiva-managed-plugin.md"
     - "PaperPC.md"
     - "paperpc_state.yaml"
-  tests: "cargo fmt --all -- --check e cargo test --workspace passaram (23+38+13+28+22+3 testes; 1 teste GPU ignorado por omissão). Teste GPU real local em 1920x1080: `render wallpaper --duration 2` e `--contain --duration 2` terminaram com 112 frames e 0 falhas cada; não valida 1440p/4K físicos, multi-monitor real nem interacção manual da UI/bandeja."
-  limitations: "WallpaperLive (GPL-3.0-or-later) e libmpv não foram reutilizados nem adicionados; só BMP é suportado, sem vídeo/GIF nem cenas Wallpaper Engine (.scene.pkg/.dxs). O overlay pode cobrir ícones e não usa WorkerW/Progman. Adicionar monitores durante a execução e validação física multi-monitor/2K/4K continuam pendentes."
-  next_prompt: "Validar em hardware com dois monitores de tamanhos/origens diferentes, incluindo resize e remoção de um ecrã; só depois considerar vídeo/GIF numa fatia separada com decisão de licença, decoder, isolamento, cache e formatos."
+  tests: "cargo fmt --all -- --check e cargo test --workspace passaram (27+38+13+28+22+3 testes; 1 teste GPU ignorado por omissão). Script testado com a source local e executado para instalar notchtiva.exe 0.5.2 + LICENSE em %APPDATA%\\PaperPC\\plugins\\notchtiva (com aviso de instância standalone PID 12780, não terminada). Sem validação manual da UI/bandeja nem do lifecycle do processo nesta sessão."
+  limitations: "Wallpaper Engine (.scene.pkg/.json/.dxs) continua fora do suporte (sem autorização/especificação verificável); vídeo/GIF não suportado. Notchtiva é Source-Available: source/assets/binários não entram no repo, não há sandbox de ficheiros/rede, a protecção single-instance pode acordar uma instância standalone e não há descoberta automática do instalador oficial. O overlay BMP pode cobrir ícones e não usa WorkerW/Progman."
+  next_prompt: "Fechar a instância standalone do Notchtiva (PID 12780, em execução a partir da source local), confirmar o estado na página Plugins e validar manualmente activar/fechar-para-bandeja/sair na UI; para wallpapers, validar em hardware multi-monitor/2K/4K e só depois propor GIF/vídeo ou reabrir ADR 0014 com autorização/documentação verificável."

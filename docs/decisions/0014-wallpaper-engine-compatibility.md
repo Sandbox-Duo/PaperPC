@@ -53,3 +53,13 @@ Depois da implementação do overlay do ADR 0018, os mesmos primeiros frames for
 | `TESTE1_WALLAPER_ENGINE_NO_SOUND` | sucesso, 111 frames desenhados, 0 falhas |
 
 O overlay smoke test valida o lifecycle persistente limitado e o dimensionamento do monitor em 1080p. Continua sem testar os pacotes, shaders, animação, áudio ou vídeo originais; 1440p/4K só têm validação unitária de dimensões, sem monitor físico correspondente.
+
+## Reavaliação da opção 2 (2026-12-16)
+
+O pedido para carregar `scene.pkg`, `scene.json` e shaders `.dxs` da diretória local de wallpapers foi reavaliado antes de qualquer implementação:
+
+- A documentação oficial disponível em `docs.wallpaperengine.io` é documentação de criação/editor para autores de wallpapers (cenas, web, vídeo, partículas, SceneScript), não uma especificação pública do runtime nem do formato `scene.pkg`/`scene.json`/`.dxs`.
+- O adenda de Workshop da Steam apenas refere exportação/uso dos conteúdos em dispositivos móveis pelos subscritores; não concede autorização para um runtime alternativo nem documenta o contentor ou as convenções de recursos dos shaders.
+- Não foi fornecida autorização escrita específica nem documentação verificável para os formatos proprietários do Wallpaper Engine. A integração de C++/D3D11 para executar DXBC não elimina esta dependência legal/técnica: continuaria a exigir engenharia reversa do contentor e do runtime de cenas, animações e áudio.
+
+**Decisão mantida:** `.scene.pkg`, `scene.json`, `.dxs` e compatibilidade com projetos do Wallpaper Engine continuam fora do suporte do PaperPC. Reabrir esta decisão exige autorização/documentação verificável e um ADR próprio antes de qualquer spike de compatibilidade. A opção permitida continua a ser media local suportada (BMP agora; GIF/vídeo apenas em fatia separada com decisão de licença, decoder, isolamento, cache e formatos).

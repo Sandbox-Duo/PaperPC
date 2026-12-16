@@ -7,7 +7,9 @@ use std::sync::{
 use std::time::Duration;
 
 use crate::extension_catalog::{CatalogEntry, PLUGINS, WIDGETS};
-use crate::plugin::{NotchtivaPlugin, NotchtivaRuntimeState, NOTCHTIVA_PLUGIN_ID};
+use crate::plugin::{
+    NotchtivaPlugin, NotchtivaRuntimeState, NOTCHTIVA_EXE_ENV, NOTCHTIVA_PLUGIN_ID,
+};
 use crate::wallpaper::{WallpaperHost, WallpaperStatus};
 use eframe::egui::{self, Align, Color32, CornerRadius, Layout, RichText, Stroke, Vec2, Visuals};
 use paperpc_config::{
@@ -782,7 +784,7 @@ impl SettingsApp {
             ui,
             "EXTENSÕES",
             "Plugins",
-            "Identidades e valores base para os plugins planeados.",
+            "Notchtiva é um processo externo gerido; os restantes plugins são declarativos.",
             "CATÁLOGO",
         );
         ui.add_space(20.0);
@@ -949,6 +951,66 @@ impl SettingsApp {
                 )
                 .size(10.0)
                 .color(Color32::from_rgb(220, 190, 155)),
+            );
+            ui.add_space(10.0);
+            ui.label(
+                RichText::new("INSTALAÇÃO LOCAL")
+                    .size(9.0)
+                    .strong()
+                    .color(Color32::from_rgb(139, 165, 195)),
+            );
+            ui.add_space(3.0);
+            match NotchtivaPlugin::default_install_path() {
+                Ok(path) => {
+                    ui.label(
+                        RichText::new(format!("Executável esperado: {}", path.display()))
+                            .monospace()
+                            .size(10.0),
+                    );
+                }
+                Err(error) => {
+                    ui.label(
+                        RichText::new(error)
+                            .size(10.0)
+                            .color(Color32::from_rgb(255, 151, 156)),
+                    );
+                }
+            }
+            ui.label(
+                RichText::new(format!(
+                    "Alternativa: define {NOTCHTIVA_EXE_ENV} com o caminho completo de um notchtiva.exe já instalado."
+                ))
+                .size(10.0)
+                .color(Color32::from_rgb(159, 178, 200)),
+            );
+            ui.label(
+                RichText::new(
+                    "A partir da source local fornecida (fora deste repositório), na raiz do PaperPC:",
+                )
+                .size(10.0)
+                .color(Color32::from_rgb(159, 178, 200)),
+            );
+            ui.label(
+                RichText::new(
+                    r#"powershell -ExecutionPolicy Bypass -File scripts\install-notchtiva-local.ps1 -Source "C:\caminho\Notchtiva-main\Notchtiva-main""#,
+                )
+                .monospace()
+                .size(10.0)
+                .color(Color32::from_rgb(196, 216, 240)),
+            );
+            ui.label(
+                RichText::new(
+                    "O PaperPC não descarrega nem instala Notchtiva e não redistribui binários. O script copia apenas o executável e a licença para este perfil; a licença Source-Available permanece junto da source. Requer o runtime WebView2 do Windows.",
+                )
+                .size(10.0)
+                .color(Color32::from_rgb(159, 178, 200)),
+            );
+            ui.label(
+                RichText::new(
+                    "Antes de activar, fecha instâncias standalone: a protecção single-instance do Notchtiva pode acordar uma instância fora do controlo do PaperPC.",
+                )
+                .size(10.0)
+                .color(Color32::from_rgb(159, 178, 200)),
             );
         });
     }
@@ -1674,6 +1736,9 @@ pub fn run(store_path: PathBuf) -> Result<(), String> {
 
 impl Drop for SettingsApp {
     fn drop(&mut self) {
+        if let Err(error) = self.notchtiva.stop() {
+            eprintln!("Não foi possível terminar o Notchtiva ao sair: {error}");
+        }
         if let Err(error) = self.wallpaper.stop() {
             eprintln!("Não foi possível terminar o wallpaper ao sair: {error}");
         }
