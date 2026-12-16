@@ -1,0 +1,84 @@
+# Comandos CLI e configuração
+
+Referência rápida do que existe hoje no branch `personalizacao`. Qualquer adição deve atualizar este documento e os testes de parser.
+
+## Comandos
+
+```text
+paperpc --help
+paperpc --version
+
+paperpc config validate <ficheiro.lua>
+paperpc config apply <ficheiro.lua>
+paperpc config show
+paperpc config watch <ficheiro.lua>
+paperpc config doctor [ficheiro.lua]
+paperpc config tree
+paperpc config widgets
+paperpc config enable <widget|plugin> <identificador>
+paperpc config disable <widget|plugin> <identificador>
+
+paperpc image preview <ficheiro.bmp>
+```
+
+| Comando | Efeito | Código de saída |
+|---|---|---|
+| `config validate` | Valida num worker isolado; não grava nada | `0` válida, `1` inválida |
+| `config apply` | Valida num worker isolado e substitui o estado ativo se válida | `0` aplicada, `1` rejeitada |
+| `config show` | Lê o estado ativo, incluindo `image.fit`, widgets e plugins | `0`, ou `1` se o estado estiver corrompido |
+| `config watch` | Aplica e observa alterações; termina após a duração | `0`, ou `1` se o ficheiro inicial faltar |
+| `config doctor` | Compara estado ativo e fonte opcional | `0` saudável, `1` com erros |
+| `config tree` | Mostra a configuração ativa em árvore | `0`, ou `1` se o estado estiver corrompido |
+| `config widgets` | Lista apenas os widgets explicitamente ativos (nunca lista extensões não ativadas) | `0`, ou `1` se o estado estiver corrompido |
+| `config enable/disable` | Ativa/desativa um widget ou plugin no estado ativo (idempotente) | `0`, `1` se id inválido ou sem estado ativo |
+| `image preview` | Abre uma janela GDI 640×360 durante 2 s | `0`, ou `1` em falha |
+
+Nota: `config watch` e `config apply` passam pelo worker isolado (`__validate-worker`/`__apply-worker`), que não aparece em `--help`.
+
+## Variáveis de ambiente
+
+| Variável | Por omissão | Uso |
+|---|---|---|
+| `PAPERPC_CONFIG_PATH` | `%APPDATA%\PaperPC\active.conf` (fallback: pasta temporária) | Ficheiro de estado ativo |
+| `PAPERPC_WATCH_SECONDS` | `30` | Duração de `config watch` |
+
+## Schema Lua (`schema_version = 1`)
+
+```lua
+return {
+    schema_version = 1,       -- obrigatório, inteiro, apenas 1
+    theme = {
+        mode = "system",      -- obrigatório: system | light | dark
+    },
+    image = {                 -- opcional
+        fit = "cover",        -- opcional: cover (omissão) | contain
+    },
+}
+```
+
+`widgets` e `plugins` são listas opcionais: quando omitidas, ficam vazias. Só as declarar para activar extensões explicitamente escolhidas. Identificadores: minúsculas, dígitos, `-` e `_`, até 64 caracteres; cada lista tem de ser contínua, sem duplicados ou chaves nomeadas, e aceita até 256 ids.
+
+Regras:
+
+- A configuração deve devolver uma tabela.
+- `io`, `os`, `package`, `debug`, `require`, `load`, `loadfile`, `dofile`, `print`, `warn`, `pcall`, `xpcall` e `coroutine` estão ausentes.
+- Apenas as bibliotecas `table` e `string` são carregadas.
+- Limites: 1 000 000 instruções na VM, 4 MiB de heap Lua, ficheiro até 1 MiB, 5 s de tempo de parede, 256 MiB de Job e um único processo.
+- Exemplos validados por teste: `examples/minimal.lua`, `examples/dark-contain.lua`.
+
+## Formato do estado ativo
+
+Ficheiro de texto com chaves:
+
+```text
+schema_version=1
+theme.mode=dark
+image.fit=cover
+widget=clock
+widget=weather
+plugin=theme-engine
+```
+
+`image.fit`, `widget` e `plugin` são opcionais ao ler estados antigos (assumem `cover` e listas vazias). O formato é interno e sem promessa de compatibilidade entre versões.
+
+O único widget declarativo implementado é o Clock (`id = "clock"`, capacidade `clock`, manifesto em `paperpc_core::widget::clock_manifest`). Num estado com `widget=clock`, `config widgets` mostra `widget clock (falhado: ...)` porque a CLI ainda não tem permissões concedidas; não ativa nem assume outros widgets.
