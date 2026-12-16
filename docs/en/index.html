@@ -67,6 +67,7 @@
         <div class="nav-items">
           <a class="nav-link" href="#lua" data-page-link="lua" data-group="Configuration">Lua configuration</a>
           <a class="nav-link" href="#templates" data-page-link="templates" data-group="Configuration">Lua templates</a>
+          <a class="nav-link" href="#creator-docs" data-page-link="creator-docs" data-group="Creator Docs">Creator Docs</a>
           <a class="nav-link" href="#cli" data-page-link="cli" data-group="Configuration">Command line</a>
         </div>
       </details>
@@ -121,6 +122,7 @@
               <a class="quick-card" href="#settings"><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="m19.4 15 .1.1 1.1 1.9-1.6 2.8-2.2-.3-.2.1-1.1 1.4h-3.2l-1.1-1.4-.2-.1-2.2.3-1.6-2.8 1.1-1.9.1-.1-.1-.2-1.1-1.9L8.8 10l2.2.3.2-.1 1.1-1.4h3.2l1.1 1.4.2.1 2.2-.3 1.6 2.8-1.1 1.9z"></path></svg></span><strong>Themes and settings</strong><span>Configure appearance and app behavior.</span></a>
               <a class="quick-card" href="#lua"><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-2-13-4 16"></path></svg></span><strong>Configuration</strong><span>Validate and apply declarative Lua files.</span></a>
               <a class="quick-card" href="#templates"><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5z"></path><path d="M14 3v5h5M8 13h8m-8 4h8"></path></svg></span><strong>Lua templates</strong><span>Customize options supported by existing extensions.</span></a>
+              <a class="quick-card" href="#creator-docs"><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-2-13-4 16"></path></svg></span><strong>Creator Docs</strong><span>Build customizations and learn extension limits.</span></a>
             </div>
           </section>
 
@@ -371,6 +373,110 @@
             </ul>
           </section>
           <aside class="callout info"><span class="callout-label">INFO</span><p>PaperPC generates a valid template and opens it in the associated Lua editor. There is no integrated Lua editor.</p></aside>
+        </article>
+
+        <article class="doc-page" id="creator-docs" data-doc-page hidden>
+          <h1>Creator Docs</h1>
+          <p>A practical guide to customizing extensions, adapting Lua templates and contributing a new runtime. A Lua configuration is not an executable plugin or widget.</p>
+          <section class="section-block">
+            <h2 id="creator-scope">What you can create today</h2>
+            <p>PaperPC currently includes two real extension runtimes: the <strong>Notchtiva</strong> plugin and the <strong>WindowsNoBarHelper</strong> widget. You can keep multiple Lua profiles for each, but only one profile per extension can be equipped at a time.</p>
+            <p>A Lua file changes recognized options; it does not install React/JavaScript code or create a new extension. IDs in <code>plugins</code> and <code>widgets</code> only enable extensions already built into PaperPC.</p>
+            <p>For Lua wallpaper options—path, displays, placement, FPS, quality, GPU, sound and WGSL effects—see <a href="#lua">Lua configuration</a> and <a href="#wallpapers">Wallpapers</a>.</p>
+          </section>
+          <section class="section-block">
+            <h2 id="creator-workflow">Create and equip a customization</h2>
+            <ol class="steps">
+              <li>In the catalog, open <strong>Lua</strong> for an extension or <strong>Lua customizations</strong> in Details, then choose <strong>New customization</strong>.</li>
+              <li>PaperPC creates a file with the extension's defaults and current options, then opens it in the Windows-associated Lua editor (or Notepad).</li>
+              <li>Change only documented keys, save the file, and choose <strong>Equip</strong>. PaperPC validates it and applies that extension's options.</li>
+              <li>Create or equip another file to try a different profile. You can keep several files, but only one is equipped per extension.</li>
+            </ol>
+            <p>You can also download the <a href="#templates">available Lua templates</a>. <strong>Equip</strong> activates the matching runtime; invalid input does not replace the valid configuration.</p>
+          </section>
+          <section class="section-block">
+            <h2 id="creator-notchtiva">Customize Notchtiva</h2>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Key</th><th>Accepted values</th></tr></thead>
+                <tbody>
+                  <tr><td><code>scale_percent</code></td><td>Integer from 50 to 200.</td></tr>
+                  <tr><td><code>alignment</code></td><td><code>left</code>, <code>center</code> or <code>right</code>.</td></tr>
+                  <tr><td><code>offset_x</code>, <code>offset_y</code></td><td>X: -2000 to 2000; Y: 0 to 4000.</td></tr>
+                  <tr><td><code>hidden_tabs</code>, <code>tab_order</code></td><td>Comma-separated: <code>music</code>, <code>web</code>, <code>notifications</code>, <code>widgets</code>, <code>shelf</code>, <code>clipboard</code>, <code>controls</code>, <code>launcher</code>, <code>calls</code>, <code>agents</code>, <code>transcribe</code>. Duplicates are rejected.</td></tr>
+                  <tr><td><code>bar_style</code></td><td><code>wave</code>, <code>pixels</code>, <code>comet</code>, <code>shape</code>, <code>simple</code>, <code>hearts</code>.</td></tr>
+                  <tr><td><code>theme</code></td><td><code>obsidian</code>, <code>graphite</code>, <code>liquid-glass</code>, <code>rose</code>, <code>lavender</code>, <code>peach</code>, <code>sakura</code>.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <pre data-language="Lua"><code>return {
+  schema_version = 1,
+  theme = { mode = "system" },
+  widget_options = {
+    notchtiva = {
+      scale_percent = 110,
+      alignment = "center",
+      offset_x = 0,
+      offset_y = 20,
+      hidden_tabs = "web,calls",
+      tab_order = "music,transcribe",
+      bar_style = "wave",
+      theme = "liquid-glass"
+    }
+  }
+}</code></pre>
+            <p>This example is for the extension's Lua customization. <strong>Equip</strong> activates Notchtiva; when applying a full configuration with the CLI, also include <code>plugins = { "notchtiva" }</code>.</p>
+          </section>
+          <section class="section-block">
+            <h2 id="creator-nobar">Customize WindowsNoBarHelper</h2>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Key</th><th>Accepted values</th></tr></thead>
+                <tbody>
+                  <tr><td><code>side</code>, <code>width</code>, <code>height</code></td><td><code>left</code>/<code>right</code>; width 140–480; height 180–1400.</td></tr>
+                  <tr><td><code>font_family</code>, <code>font_size</code></td><td>Font name; integer size 9–32.</td></tr>
+                  <tr><td><code>require_fullscreen</code>, <code>edge_trigger_px</code></td><td>Boolean; activation edge 4–80 pixels.</td></tr>
+                  <tr><td><code>apps</code></td><td><code>id=name=target</code> entries separated by <code>|</code>. Built-in targets: <code>builtin:trash</code> and <code>builtin:last_screenshot</code>; an executable or path can also be used.</td></tr>
+                  <tr><td><code>icons</code></td><td><code>id=icon</code> entries separated by <code>|</code>, associated with IDs in <code>apps</code>.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <pre data-language="Lua"><code>return {
+  schema_version = 1,
+  theme = { mode = "system" },
+  widget_options = {
+    ["windows-no-bar-helper"] = {
+      side = "right",
+      width = 300,
+      height = 560,
+      font_family = "Segoe UI",
+      font_size = 14,
+      require_fullscreen = false,
+      edge_trigger_px = 24,
+      apps = "taskmgr=Task Manager=taskmgr.exe|trash=Recycle Bin=builtin:trash",
+      icons = "taskmgr=G|trash=T"
+    }
+  }
+}</code></pre>
+            <p>This is a PaperPC side panel with launchers and file actions, not a replacement for or a styling option for the native Windows taskbar.</p>
+          </section>
+          <section class="section-block">
+            <h2 id="creator-new-extension">Create a new widget or plugin</h2>
+            <p>Importing a Lua file, ZIP, DLL or external project as an extension is <strong>not implemented</strong>. A new runtime must be integrated into the source, tested and shipped in a new build.</p>
+            <ol class="steps">
+              <li>Implement the interface/runtime. Current frontends are in <code>crates/notchtiva-embedded/frontend/src</code> (Notchtiva) and <code>crates/notchtiva-embedded/frontend/nobar</code> (WindowsNoBarHelper).</li>
+              <li>Register the ID and metadata in <code>apps/paperpc/src/extension_catalog.rs</code>, then connect its lifecycle/configuration in <code>apps/paperpc/src/plugin.rs</code>.</li>
+              <li>If it has Lua options, add an explicit key/type/range allowlist and validation in <code>crates/paperpc-config/src/lib.rs</code>; update template generation in <code>apps/paperpc/src/customizations.rs</code>.</li>
+              <li>Add tests and an example under <code>examples/lua-templates/</code>; validate with <code>cargo test --workspace</code> and build with <code>cargo build --release -p paperpc</code>.</li>
+            </ol>
+            <p>A third-party extension import API and installable package format do not exist yet. Files under <code>examples/lua-templates/</code> customize options; they are not importable plugins.</p>
+          </section>
+          <section class="section-block">
+            <h2 id="creator-windows">Windows taskbar, menus and colors</h2>
+            <p>Lua cannot currently modify the Windows taskbar, Start menu, context menus or File Explorer. <code>bar_style</code> and <code>liquid-glass</code> change only the Notchtiva overlay; they are preset values, not an RGB/HEX color editor or a system-wide Liquid Glass effect. Material Lab is a local visual simulation.</p>
+            <p>There are no thousands of hidden settings: the schema has a finite option list and rejects unknown keys. It does not use hooks, DLL injection or intrusive changes to Windows processes.</p>
+          </section>
+          <aside class="callout warning"><span class="callout-label">WARNING</span><p>Lua is declarative and limited to documented options. It does not run JavaScript, expose <code>require</code>/<code>io</code>/<code>os</code>, or turn a customization into a plugin.</p></aside>
         </article>
 
         <article class="doc-page" id="cli" data-doc-page hidden>

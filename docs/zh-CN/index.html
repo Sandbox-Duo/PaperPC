@@ -67,6 +67,7 @@
         <div class="nav-items">
           <a class="nav-link" href="#lua" data-page-link="lua" data-group="配置">Lua 配置</a>
           <a class="nav-link" href="#templates" data-page-link="templates" data-group="配置">Lua 模板</a>
+          <a class="nav-link" href="#creator-docs" data-page-link="creator-docs" data-group="创作者文档">创作扩展</a>
           <a class="nav-link" href="#cli" data-page-link="cli" data-group="配置">命令行</a>
         </div>
       </details>
@@ -116,6 +117,7 @@
               <a class="quick-card" href="#settings"><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="m19.4 15 .1.1 1.1 1.9-1.6 2.8-2.2-.3-.2.1-1.1 1.4h-3.2l-1.1-1.4-.2-.1-2.2.3-1.6-2.8 1.1-1.9.1-.1-.1-.2-1.1-1.9L8.8 10l2.2.3.2-.1 1.1-1.4h3.2l1.1 1.4.2.1 2.2-.3 1.6 2.8-1.1 1.9z"></path></svg></span><strong>主题与设置</strong><span>配置应用外观和行为。</span></a>
               <a class="quick-card" href="#lua"><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-2-13-4 16"></path></svg></span><strong>配置</strong><span>校验并应用声明式 Lua 文件。</span></a>
               <a class="quick-card" href="#templates"><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5z"></path><path d="M14 3v5h5M8 13h8m-8 4h8"></path></svg></span><strong>Lua 模板</strong><span>定制现有扩展支持的选项。</span></a>
+              <a class="quick-card" href="#creator-docs"><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-2-13-4 16"></path></svg></span><strong>Creator Docs</strong><span>创建自定义配置并了解扩展限制。</span></a>
             </div>
           </section>
           <section class="section-block" aria-labelledby="capabilities">
@@ -228,6 +230,110 @@
           <section class="section-block"><h2 id="templates-notchtiva">Notchtiva 选项</h2><ul><li><code>scale_percent</code>：50–200；<code>alignment</code>：left、center 或 right。</li><li><code>offset_x</code>：-2000–2000；<code>offset_y</code>：0–4000。</li><li><code>bar_style</code>：wave、pixels、comet、shape、simple 或 hearts。</li><li><code>theme</code>：obsidian、graphite、liquid-glass、rose、lavender、peach 或 sakura。</li><li><code>hidden_tabs</code> 和 <code>tab_order</code>：用逗号分隔 music、web、notifications、widgets、shelf、clipboard、controls、launcher、calls、agents、transcribe。</li></ul></section>
           <section class="section-block"><h2 id="templates-nobar">WindowsNoBarHelper 选项</h2><ul><li><code>side</code>：left/right；<code>width</code>：140–480；<code>height</code>：180–1400。</li><li><code>font_family</code>：文本；<code>font_size</code>：9–32；<code>require_fullscreen</code>：布尔值；<code>edge_trigger_px</code>：4–80。</li><li><code>apps</code>：以 <code>|</code> 分隔的 <code>id=name=target</code>；内置目标包括 <code>builtin:trash</code>、<code>builtin:last_screenshot</code>。</li><li><code>icons</code>：以 <code>|</code> 分隔的 <code>id=icon</code>。</li></ul></section>
           <aside class="callout info"><span class="callout-label">INFO</span><p>PaperPC 会生成有效模板并使用系统关联的 Lua 编辑器打开。目前没有内置 Lua 编辑器。</p></aside>
+        </article>
+
+        <article class="doc-page" id="creator-docs" data-doc-page hidden>
+          <h1>Creator Docs</h1>
+          <p>本指南介绍如何定制扩展、修改 Lua 模板以及为项目贡献新运行时。Lua 配置不是可执行的插件或小组件。</p>
+          <section class="section-block">
+            <h2 id="creator-scope">目前可以创建什么</h2>
+            <p>PaperPC 目前包含两个真实的扩展运行时：<strong>Notchtiva</strong> 插件和 <strong>WindowsNoBarHelper</strong> 小组件。每个扩展可以保存多个 Lua 配置，但同一时间只能启用一个。</p>
+            <p>Lua 文件只能修改已识别的选项；它不会安装 React/JavaScript 代码，也不会创建新扩展。<code>plugins</code> 和 <code>widgets</code> 中的 ID 只能启用已集成到 PaperPC 的扩展。</p>
+            <p>如需用 Lua 配置壁纸路径、显示器、布局、FPS、质量、GPU、声音和 WGSL 效果，请参阅 <a href="#lua">Lua 配置</a>和<a href="#wallpapers">壁纸</a>。</p>
+          </section>
+          <section class="section-block">
+            <h2 id="creator-workflow">创建并启用自定义配置</h2>
+            <ol class="steps">
+              <li>在扩展目录中打开该扩展的 <strong>Lua</strong>，或在详情中打开 <strong>Lua customizations</strong>，然后选择 <strong>New customization</strong>。</li>
+              <li>PaperPC 会根据默认值和当前选项生成文件，并使用 Windows 关联的 Lua 编辑器（或 Notepad）打开。</li>
+              <li>只修改下方列出的键，保存文件并选择 <strong>Equip</strong>。PaperPC 会校验文件并应用该扩展的选项。</li>
+              <li>如需尝试其他配置，可创建或启用另一个文件。可以保存多个文件，但每个扩展同时只能启用一个。</li>
+            </ol>
+            <p>也可以下载<a href="#templates">现有 Lua 模板</a>。选择 <strong>Equip</strong> 会启用相应运行时；无效配置不会覆盖当前有效配置。</p>
+          </section>
+          <section class="section-block">
+            <h2 id="creator-notchtiva">定制 Notchtiva</h2>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>键</th><th>可用值</th></tr></thead>
+                <tbody>
+                  <tr><td><code>scale_percent</code></td><td>整数 50–200。</td></tr>
+                  <tr><td><code>alignment</code></td><td><code>left</code>、<code>center</code> 或 <code>right</code>。</td></tr>
+                  <tr><td><code>offset_x</code>、<code>offset_y</code></td><td>X：-2000 至 2000；Y：0 至 4000。</td></tr>
+                  <tr><td><code>hidden_tabs</code>、<code>tab_order</code></td><td>以逗号分隔：<code>music</code>、<code>web</code>、<code>notifications</code>、<code>widgets</code>、<code>shelf</code>、<code>clipboard</code>、<code>controls</code>、<code>launcher</code>、<code>calls</code>、<code>agents</code>、<code>transcribe</code>。不接受重复值。</td></tr>
+                  <tr><td><code>bar_style</code></td><td><code>wave</code>、<code>pixels</code>、<code>comet</code>、<code>shape</code>、<code>simple</code>、<code>hearts</code>。</td></tr>
+                  <tr><td><code>theme</code></td><td><code>obsidian</code>、<code>graphite</code>、<code>liquid-glass</code>、<code>rose</code>、<code>lavender</code>、<code>peach</code>、<code>sakura</code>。</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <pre data-language="Lua"><code>return {
+  schema_version = 1,
+  theme = { mode = "system" },
+  widget_options = {
+    notchtiva = {
+      scale_percent = 110,
+      alignment = "center",
+      offset_x = 0,
+      offset_y = 20,
+      hidden_tabs = "web,calls",
+      tab_order = "music,transcribe",
+      bar_style = "wave",
+      theme = "liquid-glass"
+    }
+  }
+}</code></pre>
+            <p>此示例用于扩展的 Lua 自定义配置。选择 <strong>Equip</strong> 会启用 Notchtiva；如果通过 CLI 应用完整配置，还需添加 <code>plugins = { "notchtiva" }</code>。</p>
+          </section>
+          <section class="section-block">
+            <h2 id="creator-nobar">定制 WindowsNoBarHelper</h2>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>键</th><th>可用值</th></tr></thead>
+                <tbody>
+                  <tr><td><code>side</code>、<code>width</code>、<code>height</code></td><td><code>left</code>/<code>right</code>；宽度 140–480；高度 180–1400。</td></tr>
+                  <tr><td><code>font_family</code>、<code>font_size</code></td><td>字体名称；整数大小 9–32。</td></tr>
+                  <tr><td><code>require_fullscreen</code>、<code>edge_trigger_px</code></td><td>布尔值；触发区域 4–80 像素。</td></tr>
+                  <tr><td><code>apps</code></td><td>以 <code>|</code> 分隔的 <code>id=name=target</code> 条目。内置目标：<code>builtin:trash</code>、<code>builtin:last_screenshot</code>；也可以填写可执行文件或路径。</td></tr>
+                  <tr><td><code>icons</code></td><td>以 <code>|</code> 分隔的 <code>id=icon</code> 条目，ID 对应 <code>apps</code>。</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <pre data-language="Lua"><code>return {
+  schema_version = 1,
+  theme = { mode = "system" },
+  widget_options = {
+    ["windows-no-bar-helper"] = {
+      side = "right",
+      width = 300,
+      height = 560,
+      font_family = "Segoe UI",
+      font_size = 14,
+      require_fullscreen = false,
+      edge_trigger_px = 24,
+      apps = "taskmgr=Task Manager=taskmgr.exe|trash=Recycle Bin=builtin:trash",
+      icons = "taskmgr=G|trash=T"
+    }
+  }
+}</code></pre>
+            <p>这是 PaperPC 的侧边面板，提供启动器和文件操作；它不是 Windows 原生任务栏，也不能定制原生任务栏。</p>
+          </section>
+          <section class="section-block">
+            <h2 id="creator-new-extension">创建新的小组件或插件</h2>
+            <p>目前<strong>不支持</strong>将 Lua、ZIP、DLL 或外部项目导入为扩展。新运行时必须集成到源代码、经过测试，并随新的 PaperPC 构建版本发布。</p>
+            <ol class="steps">
+              <li>实现界面和运行时。现有前端位于 <code>crates/notchtiva-embedded/frontend/src</code>（Notchtiva）和 <code>crates/notchtiva-embedded/frontend/nobar</code>（WindowsNoBarHelper）。</li>
+              <li>在 <code>apps/paperpc/src/extension_catalog.rs</code> 注册 ID 和元数据，并在 <code>apps/paperpc/src/plugin.rs</code> 接入生命周期与配置。</li>
+              <li>如需 Lua 选项，在 <code>crates/paperpc-config/src/lib.rs</code> 添加明确的键、类型、范围和校验；并更新 <code>apps/paperpc/src/customizations.rs</code> 中的模板生成逻辑。</li>
+              <li>在 <code>examples/lua-templates/</code> 添加测试和示例；运行 <code>cargo test --workspace</code>，再用 <code>cargo build --release -p paperpc</code> 构建。</li>
+            </ol>
+            <p>目前没有第三方扩展导入 API 或可安装的扩展包格式。<code>examples/lua-templates/</code> 中的文件用于定制选项，不是可导入的插件。</p>
+          </section>
+          <section class="section-block">
+            <h2 id="creator-windows">Windows 任务栏、菜单与颜色</h2>
+            <p>当前 Lua 配置不能修改 Windows 任务栏、开始菜单、上下文菜单或文件资源管理器。<code>bar_style</code> 和 <code>liquid-glass</code> 只改变 Notchtiva 覆盖层的外观；它们是预设值，不是 RGB/HEX 颜色编辑器，也不是全系统 Liquid Glass 效果。Material Lab 是本地视觉模拟。</p>
+            <p>没有数千个隐藏选项：schema 只包含有限的选项，并会拒绝未知键。PaperPC 不使用 hooks、DLL 注入或对 Windows 进程的侵入性修改。</p>
+          </section>
+          <aside class="callout warning"><span class="callout-label">WARNING</span><p>Lua 是声明式配置，只支持文档列出的选项。它不会执行 JavaScript，不提供 <code>require</code>/<code>io</code>/<code>os</code>，也不会把自定义配置变成插件。</p></aside>
         </article>
 
         <article class="doc-page" id="cli" data-doc-page hidden>

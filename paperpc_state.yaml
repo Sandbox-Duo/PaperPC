@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 56
+current_turn: 57
 branch: liquid-glass-ui
 
 status:
@@ -31,6 +31,7 @@ status:
     - "Som do wallpaper controlável em segundo plano: `AudioControl` atómico partilhado com o worker, item Silenciar/Reativar áudio na bandeja e botões Mute/Unmute na UI; volume da UI aplicado em tempo real sem alterar a configuração guardada."
     - "Documentação GitHub Pages em quatro idiomas; workflow Actions usa deploy-pages v5 e prepara apenas o site mais os templates Lua para publicação; READMEs apontam para o domínio do projecto."
     - "Redesign do site de documentação estático em quatro idiomas: navegação por categorias/artigos, tema claro/escuro persistido, pesquisa local Ctrl+K, TOC com secção activa, navegação anterior/seguinte, componentes responsivos e páginas limitadas a funcionalidades verificadas."
+    - "Creator Docs em quatro idiomas: lista as opções Lua reais de Notchtiva e WindowsNoBarHelper, oferece exemplos e templates para download, descreve o processo de contribuição de um runtime e esclarece que importar extensões arbitrárias e personalizar a taskbar/menus do Windows ainda não é suportado."
   missing:
     - "Tradução completa pt/en de todas as páginas herdadas (catálogo/plugins/RePKG/Material Lab continuam sobretudo em português) e revisão visual manual do tema claro em todos os ecrãs."
     - "Execução de shaders `.dxs`/DXBC e runtime de cenas/partículas/animações do Wallpaper Engine; fontes SPIR-V/GLSL com licença verificada poderiam ser traduzidas offline via naga, mas não há runtime de cenas."
@@ -85,17 +86,14 @@ known_issues:
   - "As personalizações Lua abrem o template no editor associado a `.lua` (fallback Notepad); não há editor integrado. Equipar aplica apenas `widget_options['<id>']`, pelo que o resto do ficheiro é ignorado."
   - "O estado de mudo do áudio é por sessão (não persistido); ao reiniciar o wallpaper, o som volta ao valor de `wallpaper.sound`/volume. A janela ampliada descodifica o meio principal e pode demorar brevemente em ficheiros grandes."
 last_change:
-  summary: "Redesenha a experiência do site de documentação e valida navegação, pesquisa, temas e layouts responsivos."
+  summary: "Adiciona Creator Docs localizados com opções Lua verificadas, exemplos práticos e limites explícitos do produto."
   files:
-    - "docs/assets/site.css"
-    - "docs/assets/site.js"
-    - "docs/assets/PaperPC-32x32.ico"
     - "docs/index.html"
     - "docs/pt-BR/index.html"
     - "docs/en/index.html"
     - "docs/zh-CN/index.html"
     - "paperpc_state.yaml"
   tests: >-
-    `node --check docs/assets/site.js` e `git diff --check` passaram; parser Python verificou as quatro páginas, IDs, artigos, idiomas, assets e links locais no artefacto simulado. Browser local confirmou páginas/estilos nos quatro idiomas, pesquisa para artigo, estado sem resultados com setas, Escape, tema persistido, TOC, drawer móvel, zero erros de página e ausência de overflow horizontal entre 320 e 1440 px.
-  limitations: "Validação feita localmente; o deploy público continua dependente da integração em main e da execução do workflow GitHub Pages."
-  next_prompt: "Integrar em main, executar o workflow e confirmar o site publicado em https://sandbox-duo.github.io/PaperPC/."
+    `node --check docs/assets/site.js` e `git diff --check` passaram; parser Python validou rotas Creator Docs, idiomas, IDs, secções, assets e templates no artefacto Pages simulado. Browser confirmou a página e TOC nos quatro idiomas, dois blocos Lua, pesquisa, layout móvel sem overflow e zero erros de página.
+  limitations: "Importação de plugins/widgets externos e personalização da taskbar/menus nativos não existem; Creator Docs descreve estes limites. A publicação continua dependente da integração em main e do workflow Pages."
+  next_prompt: "Integrar em main e publicar Creator Docs; tratar importação de extensões ou personalização nativa do Windows como requisitos de implementação separados."

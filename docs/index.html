@@ -67,6 +67,7 @@
         <div class="nav-items">
           <a class="nav-link" href="#lua" data-page-link="lua" data-group="Configuração">Configuração Lua</a>
           <a class="nav-link" href="#templates" data-page-link="templates" data-group="Configuração">Templates Lua</a>
+          <a class="nav-link" href="#creator-docs" data-page-link="creator-docs" data-group="Creator Docs">Creator Docs</a>
           <a class="nav-link" href="#cli" data-page-link="cli" data-group="Configuração">Linha de comandos</a>
         </div>
       </details>
@@ -138,6 +139,10 @@
               <a class="quick-card" href="#templates">
                 <span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5z"></path><path d="M14 3v5h5M8 13h8m-8 4h8"></path></svg></span>
                 <strong>Templates Lua</strong><span>Personaliza as opções aceites pelas extensões existentes.</span>
+              </a>
+              <a class="quick-card" href="#creator-docs">
+                <span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-2-13-4 16"></path></svg></span>
+                <strong>Creator Docs</strong><span>Cria personalizações e conhece os limites de extensões.</span>
               </a>
             </div>
           </section>
@@ -410,6 +415,110 @@
             </ul>
           </section>
           <aside class="callout info"><span class="callout-label">INFO</span><p>O botão Lua da aplicação gera um template válido e abre-o no editor associado a ficheiros Lua. Não existe editor Lua integrado.</p></aside>
+        </article>
+
+        <article class="doc-page" id="creator-docs" data-doc-page hidden>
+          <h1>Creator Docs</h1>
+          <p>Guia para personalizar extensões, adaptar templates Lua e contribuir com um novo runtime. Distingue sempre uma configuração Lua de um plugin ou widget executável.</p>
+          <section class="section-block">
+            <h2 id="creator-scope">O que podes criar hoje</h2>
+            <p>A aplicação inclui dois runtimes reais: o plugin <strong>Notchtiva</strong> e o widget <strong>WindowsNoBarHelper</strong>. Podes criar vários perfis Lua para cada um, mas só equipar um perfil por extensão de cada vez.</p>
+            <p>Um ficheiro Lua personaliza opções reconhecidas; não instala código React/JavaScript nem cria uma extensão nova. Os identificadores em <code>plugins</code> e <code>widgets</code> apenas activam extensões que já foram integradas na build.</p>
+            <p>Para personalizar wallpapers por Lua — caminho, ecrãs, posicionamento, FPS, qualidade, GPU, som e efeitos WGSL — consulta <a href="#lua">Configuração Lua</a> e <a href="#wallpapers">Wallpapers</a>.</p>
+          </section>
+          <section class="section-block">
+            <h2 id="creator-workflow">Criar e equipar uma personalização</h2>
+            <ol class="steps">
+              <li>No catálogo, abre <strong>Lua</strong> na extensão ou <strong>Personalizações Lua</strong> em Detalhes e escolhe <strong>Nova personalização</strong>.</li>
+              <li>O PaperPC cria um ficheiro com os valores por omissão e as opções actuais, e abre-o no editor Lua associado ao Windows (ou no Notepad).</li>
+              <li>Altera apenas as chaves documentadas abaixo, guarda o ficheiro e escolhe <strong>Equipar</strong>. A aplicação valida-o e aplica as opções dessa extensão.</li>
+              <li>Para experimentar outro perfil, cria ou equipa outro ficheiro. Podes guardar vários; só um fica equipado por extensão.</li>
+            </ol>
+            <p>Também podes transferir os <a href="#templates">templates Lua disponíveis</a>. A opção <strong>Equipar</strong> activa o runtime correspondente; um erro de validação não substitui a configuração válida.</p>
+          </section>
+          <section class="section-block">
+            <h2 id="creator-notchtiva">Personalização do Notchtiva</h2>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Chave</th><th>Valores aceites</th></tr></thead>
+                <tbody>
+                  <tr><td><code>scale_percent</code></td><td>Inteiro de 50 a 200.</td></tr>
+                  <tr><td><code>alignment</code></td><td><code>left</code>, <code>center</code> ou <code>right</code>.</td></tr>
+                  <tr><td><code>offset_x</code>, <code>offset_y</code></td><td>X: -2000 a 2000; Y: 0 a 4000.</td></tr>
+                  <tr><td><code>hidden_tabs</code>, <code>tab_order</code></td><td>Listas separadas por vírgulas: <code>music</code>, <code>web</code>, <code>notifications</code>, <code>widgets</code>, <code>shelf</code>, <code>clipboard</code>, <code>controls</code>, <code>launcher</code>, <code>calls</code>, <code>agents</code>, <code>transcribe</code>. Não repitas valores.</td></tr>
+                  <tr><td><code>bar_style</code></td><td><code>wave</code>, <code>pixels</code>, <code>comet</code>, <code>shape</code>, <code>simple</code>, <code>hearts</code>.</td></tr>
+                  <tr><td><code>theme</code></td><td><code>obsidian</code>, <code>graphite</code>, <code>liquid-glass</code>, <code>rose</code>, <code>lavender</code>, <code>peach</code>, <code>sakura</code>.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <pre data-language="Lua"><code>return {
+  schema_version = 1,
+  theme = { mode = "system" },
+  widget_options = {
+    notchtiva = {
+      scale_percent = 110,
+      alignment = "center",
+      offset_x = 0,
+      offset_y = 20,
+      hidden_tabs = "web,calls",
+      tab_order = "music,transcribe",
+      bar_style = "wave",
+      theme = "liquid-glass"
+    }
+  }
+}</code></pre>
+            <p>Este exemplo é para a janela de personalização Lua. O botão <strong>Equipar</strong> activa o Notchtiva; numa configuração aplicada pela CLI, inclui também <code>plugins = { "notchtiva" }</code>.</p>
+          </section>
+          <section class="section-block">
+            <h2 id="creator-nobar">Personalização do WindowsNoBarHelper</h2>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Chave</th><th>Valores aceites</th></tr></thead>
+                <tbody>
+                  <tr><td><code>side</code>, <code>width</code>, <code>height</code></td><td><code>left</code>/<code>right</code>; largura 140–480; altura 180–1400.</td></tr>
+                  <tr><td><code>font_family</code>, <code>font_size</code></td><td>Nome de uma fonte; tamanho inteiro 9–32.</td></tr>
+                  <tr><td><code>require_fullscreen</code>, <code>edge_trigger_px</code></td><td>Booleano; zona de activação 4–80 píxeis.</td></tr>
+                  <tr><td><code>apps</code></td><td>Entradas <code>id=nome=destino</code> separadas por <code>|</code>. Destinos internos: <code>builtin:trash</code> e <code>builtin:last_screenshot</code>; também podes indicar um executável ou caminho.</td></tr>
+                  <tr><td><code>icons</code></td><td>Entradas <code>id=ícone</code> separadas por <code>|</code>, associadas aos IDs de <code>apps</code>.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <pre data-language="Lua"><code>return {
+  schema_version = 1,
+  theme = { mode = "system" },
+  widget_options = {
+    ["windows-no-bar-helper"] = {
+      side = "right",
+      width = 300,
+      height = 560,
+      font_family = "Segoe UI",
+      font_size = 14,
+      require_fullscreen = false,
+      edge_trigger_px = 24,
+      apps = "taskmgr=Gestor de Tarefas=taskmgr.exe|trash=Lixeira=builtin:trash",
+      icons = "taskmgr=G|trash=T"
+    }
+  }
+}</code></pre>
+            <p>Este é um painel lateral do PaperPC com lançadores e acções sobre ficheiros; não é uma substituição nem uma personalização da barra de tarefas nativa.</p>
+          </section>
+          <section class="section-block">
+            <h2 id="creator-new-extension">Criar um novo widget ou plugin</h2>
+            <p>Importar um ficheiro Lua, ZIP, DLL ou projecto externo como extensão <strong>não está implementado</strong>. Para adicionar um runtime ao PaperPC é necessário integrá-lo no código-fonte, testá-lo e distribuir uma nova build.</p>
+            <ol class="steps">
+              <li>Implementa a interface/runtime. Os frontends actuais estão em <code>crates/notchtiva-embedded/frontend/src</code> (Notchtiva) e <code>crates/notchtiva-embedded/frontend/nobar</code> (WindowsNoBarHelper).</li>
+              <li>Regista o ID e os metadados em <code>apps/paperpc/src/extension_catalog.rs</code> e liga o ciclo de vida/configuração em <code>apps/paperpc/src/plugin.rs</code>.</li>
+              <li>Se a extensão tiver opções Lua, acrescenta uma lista explícita de chaves, tipos, limites e validação em <code>crates/paperpc-config/src/lib.rs</code>; ajusta a geração de templates em <code>apps/paperpc/src/customizations.rs</code>.</li>
+              <li>Adiciona testes e um exemplo em <code>examples/lua-templates/</code>; valida com <code>cargo test --workspace</code> e compila com <code>cargo build --release -p paperpc</code>.</li>
+            </ol>
+            <p>A API de importação de extensões de terceiros e um formato de pacote instalável ainda não existem. Os ficheiros em <code>examples/lua-templates/</code> são personalizações de opções, não plugins importáveis.</p>
+          </section>
+          <section class="section-block">
+            <h2 id="creator-windows">Barra de tarefas, menus e cores do Windows</h2>
+            <p>A configuração Lua actual não altera a barra de tarefas do Windows, o menu Iniciar, menus de contexto ou o Explorador. A opção <code>bar_style</code> e o tema <code>liquid-glass</code> mudam apenas a apresentação do overlay Notchtiva; são valores predefinidos, não um editor de cores RGB/HEX nem um efeito Liquid Glass global. O Material Lab é uma simulação visual local.</p>
+            <p>Também não há milhares de propriedades ocultas: o schema tem uma lista finita de opções e rejeita chaves desconhecidas. Não são usados hooks, DLL injection ou alterações intrusivas a processos do Windows.</p>
+          </section>
+          <aside class="callout warning"><span class="callout-label">WARNING</span><p>Lua é declarativo e limitado às opções documentadas. Não executa JavaScript, não oferece <code>require</code>/<code>io</code>/<code>os</code> e não transforma uma personalização num plugin.</p></aside>
         </article>
 
         <article class="doc-page" id="cli" data-doc-page hidden>
