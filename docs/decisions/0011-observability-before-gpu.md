@@ -1,6 +1,6 @@
 # ADR 0011: renderer observável antes de adotar GPU
 
-- Estado: aceite para o protótipo; backend GPU a rever quando existir requisito verificável.
+- Estado: aceite para o protótipo; o backend GPU foi introduzido pelo ADR 0012 assim que existiu um requisito verificável (shader WGSL).
 - Data: 2026-12-16.
 
 ## Contexto

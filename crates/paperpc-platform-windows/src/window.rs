@@ -333,12 +333,22 @@ impl Window {
         duration: Duration,
         fit: Fit,
     ) -> Result<FrameStats, String> {
-        self.run_report_with(duration, collect_visibility, || self.paint_with(image, fit))
+        self.run_with_renderer(duration, collect_visibility, || self.paint_with(image, fit))
     }
 
-    /// Ciclo com superfície observável. Falhas de desenho ficam registadas e
-    /// não impedem os ticks seguintes.
-    fn run_report_with<F, P>(
+    /// Tamanho da área de cliente da janela, em pixels lógicos.
+    pub fn client_size(&self) -> (u32, u32) {
+        let mut client = RECT::default();
+        if unsafe { GetClientRect(self.hwnd, &mut client) } == 0 {
+            return (0, 0);
+        }
+        (client_width(&client), client_height(&client))
+    }
+
+    /// Ciclo com superfície observável e desenho injectado. Serve para o
+    /// adaptador GDI e para backends externos como `wgpu`; falhas de desenho
+    /// ficam registadas e não impedem os ticks seguintes.
+    pub fn run_with_renderer<F, P>(
         &self,
         duration: Duration,
         facts: F,
@@ -484,7 +494,7 @@ mod tests {
         let window =
             Window::new(64, 48, "PaperPC pausa", false).expect("janela oculta deve existir");
         let stats = window
-            .run_report_with(
+            .run_with_renderer(
                 Duration::from_millis(80),
                 move |_| VisibilityInput {
                     presence,
@@ -517,7 +527,7 @@ mod tests {
         let window =
             Window::new(64, 48, "PaperPC reduzido", false).expect("janela oculta deve existir");
         let stats = window
-            .run_report_with(
+            .run_with_renderer(
                 Duration::from_millis(260),
                 |_| VisibilityInput {
                     presence: Presence::Visible,
@@ -542,7 +552,7 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let counter = Arc::clone(&calls);
         let stats = window
-            .run_report_with(
+            .run_with_renderer(
                 Duration::from_millis(80),
                 |_| VisibilityInput {
                     presence: Presence::Visible,

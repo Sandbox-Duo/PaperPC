@@ -7,10 +7,13 @@ use paperpc_config::ImageFit;
 use paperpc_core::visibility::{decide, PowerState, Presence, VisibilityInput};
 use paperpc_core::PRODUCT_NAME;
 use paperpc_platform_windows::image::{Fit, StaticImage};
-use paperpc_platform_windows::window::Window;
+use paperpc_platform_windows::window::{collect_visibility, Window};
 use paperpc_platform_windows::{run_isolated, ProcessLimits};
+use paperpc_renderer::decode_bmp;
 use paperpc_renderer::frame_loop::RenderLoop;
 use paperpc_renderer::surface::Surface;
+use paperpc_renderer::uv;
+use paperpc_renderer_gpu::GpuRenderer;
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -21,6 +24,7 @@ enum Command {
     Show,
     Preview(PathBuf),
     RenderBench,
+    RenderGpu(PathBuf),
     /// Comandos internos usados apenas pelo processo isolado; não aparecem em `--help`.
     ValidateWorker(PathBuf),
     ApplyWorker {
@@ -61,6 +65,7 @@ fn main() -> ExitCode {
         Ok(Command::Show) => show_config(),
         Ok(Command::Preview(path)) => preview_image(&path),
         Ok(Command::RenderBench) => render_bench(),
+        Ok(Command::RenderGpu(path)) => render_gpu(&path),
         Ok(Command::ValidateWorker(path)) => validate_and_report(&path),
         Ok(Command::ApplyWorker { file, store }) => apply_and_report(&file, &store),
         Err(argument) => {
@@ -228,6 +233,71 @@ fn render_bench() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// Pré-visualização GPU com o shader WGSL e o ciclo de visibilidade.
+fn render_gpu(path: &Path) -> ExitCode {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            eprintln!("Não foi possível ler a imagem: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let image = match decode_bmp(&bytes) {
+        Ok(image) => image,
+        Err(error) => {
+            eprintln!("Não foi possível decodificar o BMP: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let window = match Window::new(
+        image.width as i32,
+        image.height as i32,
+        "PaperPC — GPU",
+        true,
+    ) {
+        Ok(window) => window,
+        Err(error) => {
+            eprintln!("Não foi possível criar a janela: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    // O renderer é declarado depois da janela e é destruído antes dela.
+    let mut renderer = match unsafe { GpuRenderer::new(window.handle(), image.width, image.height) }
+    {
+        Ok(renderer) => renderer,
+        Err(error) => {
+            eprintln!("Não foi possível iniciar a GPU: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Err(error) = renderer.upload(&image) {
+        eprintln!("Não foi possível carregar a textura: {error}");
+        return ExitCode::FAILURE;
+    }
+
+    let result = window.run_with_renderer(Duration::from_secs(3), collect_visibility, || {
+        let (width, height) = window.client_size();
+        if width == 0 || height == 0 {
+            return Ok(());
+        }
+        renderer.resize(width, height);
+        let transform = uv::cover(image.width, image.height, width, height)
+            .ok_or_else(|| "transformação UV inválida".to_owned())?;
+        renderer.render(transform)
+    });
+
+    match result {
+        Ok(stats) => {
+            println!("Pré-visualização GPU terminada — {}", stats.summary());
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("Falha na pré-visualização GPU: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn run_isolated_worker(args: &[&str]) -> ExitCode {
     let program = match std::env::current_exe() {
         Ok(program) => program,
@@ -317,12 +387,21 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> Result<Command, Stri
         Some("render") => {
             let action = args
                 .next()
-                .ok_or_else(|| "uso: paperpc render bench".to_owned())?;
-            if action != "bench" {
-                return Err(format!("ação desconhecida em 'render': {action}"));
+                .ok_or_else(|| "uso: paperpc render <bench|gpu <ficheiro.bmp>>".to_owned())?;
+            match action.as_str() {
+                "bench" => {
+                    reject_extra(args)?;
+                    Ok(Command::RenderBench)
+                }
+                "gpu" => {
+                    let path = args
+                        .next()
+                        .ok_or_else(|| "uso: paperpc render gpu <ficheiro.bmp>".to_owned())?;
+                    reject_extra(args)?;
+                    Ok(Command::RenderGpu(PathBuf::from(path)))
+                }
+                other => Err(format!("ação desconhecida em 'render': {other}")),
             }
-            reject_extra(args)?;
-            Ok(Command::RenderBench)
         }
         Some("__validate-worker") => {
             let path = args
@@ -362,7 +441,7 @@ fn print_help() {
     println!("{PRODUCT_NAME} — personalização segura do Windows");
     println!();
     println!(
-        "Uso: paperpc [OPÇÃO | config <COMANDO> | image preview <ficheiro.bmp> | render bench]"
+        "Uso: paperpc [OPÇÃO | config <COMANDO> | image preview <ficheiro.bmp> | render <bench|gpu>]"
     );
     println!();
     println!("Opções:");
@@ -381,6 +460,7 @@ fn print_help() {
     println!(
         "  bench                   Mostra contadores e tempos do ciclo (ativo/reduzido/pausado)"
     );
+    println!("  gpu <ficheiro.bmp>      Pré-visualização GPU com shader WGSL por 3 s");
     println!();
     println!("PAPERPC_CONFIG_PATH permite escolher o ficheiro de estado ativo.");
 }
@@ -454,6 +534,12 @@ mod tests {
         assert!(parse(&["render"]).is_err());
         assert!(parse(&["render", "show"]).is_err());
         assert!(parse(&["render", "bench", "extra"]).is_err());
+        assert_eq!(
+            parse(&["render", "gpu", "image.bmp"]),
+            Ok(Command::RenderGpu(PathBuf::from("image.bmp")))
+        );
+        assert!(parse(&["render", "gpu"]).is_err());
+        assert!(parse(&["render", "gpu", "a.bmp", "b.bmp"]).is_err());
     }
 
     #[test]
