@@ -1,0 +1,1 @@
+"""PaperPC installer and updater."""

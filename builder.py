@@ -11,14 +11,15 @@ Executa validacao (`cargo fmt`/`cargo test`), compila em release e cria em
 - `PaperPC-<versao>-release-notes.md`
 - `latest.json` (metadados/manifest para atualizacoes futuras)
 
-Usa apenas a biblioteca standard do Python 3.14; o `builder.bat` cria/usa
-`.venv` com o Python 3.14 do utilizador antes de chamar este ficheiro.
+O `builder.bat` cria/usa `.venv` com Python 3.14; `builder.py` instala as
+dependências fixadas do Setup antes de empacotar o instalador.
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.metadata
 import json
 import os
 import shutil
@@ -45,6 +46,9 @@ DIST_DIR = ROOT / "dist" / "github"
 PAPERPC_DIR = ROOT / "apps" / "paperpc"
 CARGO_TOML = ROOT / "Cargo.toml"
 TARGET_EXE = ROOT / "target" / "release" / "paperpc.exe"
+SETUP_REQUIREMENTS = ROOT / "requirements-setup.txt"
+SETUP_APP = ROOT / "setup_app"
+SETUP_ICON = ROOT / "PaperPC-32x32.ico"
 
 
 def log(message: str) -> None:
@@ -129,7 +133,7 @@ def write_bytes_to_zip(archive: zipfile.ZipFile, arcname: str, data: bytes) -> N
     archive.writestr(info, data)
 
 
-def create_portable_zip(version: str, output: Path) -> list[str]:
+def create_portable_zip(version: str, output: Path, setup_exe: Path) -> list[str]:
     prefix = f"PaperPC-{version}-windows-x64"
     entries: list[str] = []
     readme = f"""PaperPC {version} (Windows x64 portatil)
@@ -141,17 +145,20 @@ def create_portable_zip(version: str, output: Path) -> list[str]:
    podem ser configurados na pagina Configuracao.
 4. Wallpapers em pasta/imagem/MP4 e efeitos WGSL estao na aba Wallpapers.
    Exemplos de configuracao Lua estao em examples/.
+5. O PaperPC-Setup.exe permite instalar e verificar atualizacoes estaveis.
 
 Requisitos: Windows 10/11 x64 com WebView2 Runtime (Notchtiva/
 WindowsNoBarHelper), Windows Media Foundation e Media Feature Pack para MP4.
 O RePKG nao esta incluido; e opcional e instalado localmente pelo utilizador.
 Os shaders .dxs/cenas proprietarias do Wallpaper Engine nao sao suportados.
 
-Notas: nao ha instalador; a aplicacao e portatil. Para auto-arranque usa a
-opcao Auto Run na UI (regista HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run).
+Para instalar, executa PaperPC-Setup.exe; o caminho escolhido e lembrado e as
+definicoes/personalizacoes em %APPDATA% nao sao removidas nas atualizacoes.
+Para auto-arranque usa a opcao Auto Run na UI (regista HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run).
 """
     with zipfile.ZipFile(output, "w", allowZip64=True) as archive:
         add_file_to_zip(archive, TARGET_EXE, f"{prefix}/PaperPC.exe")
+        add_file_to_zip(archive, setup_exe, f"{prefix}/PaperPC-Setup.exe")
         write_bytes_to_zip(archive, f"{prefix}/LEIA-ME.txt", readme.encode("utf-8"))
         entries.append("LEIA-ME.txt")
         for relative in [
@@ -235,11 +242,12 @@ Branch: `{git.get('branch') or 'desconhecida'}` · commit `{git.get('short_commi
 - Personalizacoes Lua por plugin/widget: varios `.lua` por extensao, apenas um equipado, template gerado/aberto e validado na VM Lua isolada.
 - Som do wallpaper silenciado/reativado em segundo plano pela bandeja ou UI; volume aplicado em tempo real.
 - Definicoes gerais (Auto Run, System Tray, Start Minimized, Hardware Acceleration, Auto Update, Language & Theme, Reset Settings).
+- Instalador PyWebView autonomo com escolha/memoria da pasta, preservacao das definicoes e actualizacoes confirmadas via GitHub Releases.
 - Bandeja corrigida (abrir/sair/clique), release sem consola e wallpaper mantem-se visivel em "Mostrar area de trabalho" (Win+D).
 - Wallpaper permanece por cima do desktop enquanto o desktop estiver em primeiro plano e volta para tras das janelas quando outra aplicacao e ativada.
 
 ## Limitacoes conhecidas
-- Auto Update persiste a preferencia, mas ainda sem feed/instalador automatico configurado.
+- Auto Update consulta releases estáveis de GitHub e pede confirmação antes de fechar/reiniciar; a release tem de incluir `latest.json` e `PaperPC-Setup.exe`.
 - Shaders `.dxs`/DXBC e runtime de cenas proprietarias do Wallpaper Engine continuam fora do suporte.
 - Traducao English e tema claro cobrem as superficies principais; restantes paginas herdadas e revisao visual completa ficam pendentes.
 - Sem sandbox de ficheiros/rede; RePKG e externo e opcional.
@@ -266,13 +274,88 @@ def write_checksums(output_dir: Path) -> None:
     log(f"Checksums criados: {sums_path.name}")
 
 
+def ensure_setup_requirements() -> None:
+    requirements = [
+        line.strip()
+        for line in SETUP_REQUIREMENTS.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    missing: list[str] = []
+    for requirement in requirements:
+        package, separator, required_version = requirement.partition("==")
+        if not separator:
+            raise SystemExit(f"[builder] requisito do Setup sem versão fixa: {requirement}")
+        try:
+            installed_version = importlib.metadata.version(package)
+        except importlib.metadata.PackageNotFoundError:
+            missing.append(requirement)
+            continue
+        if installed_version != required_version:
+            missing.append(requirement)
+    if missing:
+        run([sys.executable, "-m", "pip", "install", "-r", str(SETUP_REQUIREMENTS)])
+
+
+def build_setup(version: str, output_dir: Path) -> Path:
+    if not SETUP_ICON.is_file():
+        raise SystemExit(f"[builder] icone oficial em falta: {SETUP_ICON}")
+    setup_build_dir = ROOT / "target" / "setup-build"
+    setup_build_dir.mkdir(parents=True, exist_ok=True)
+    build_info = setup_build_dir / "build-info.json"
+    build_info.write_text(json.dumps({"version": version}) + "\n", encoding="utf-8")
+    setup_exe = output_dir / "PaperPC-Setup.exe"
+    command = [
+        sys.executable,
+        "-m",
+        "PyInstaller",
+        "--noconfirm",
+        "--clean",
+        "--onefile",
+        "--windowed",
+        "--name",
+        "PaperPC-Setup",
+        "--icon",
+        str(SETUP_ICON),
+        "--distpath",
+        str(output_dir),
+        "--workpath",
+        str(setup_build_dir / "work"),
+        "--specpath",
+        str(setup_build_dir),
+        "--collect-all",
+        "webview",
+        "--add-data",
+        f"{TARGET_EXE};.",
+        "--add-data",
+        f"{SETUP_APP / 'index.html'};setup_app",
+        "--add-data",
+        f"{SETUP_ICON};.",
+        "--add-data",
+        f"{build_info};.",
+        "--hidden-import",
+        "webview.platforms.edgechromium",
+        "--hidden-import",
+        "webview.platforms.winforms",
+        str(SETUP_APP / "main.py"),
+    ]
+    run(command)
+    if not setup_exe.is_file():
+        raise SystemExit(f"[builder] PyInstaller não criou o instalador esperado: {setup_exe}")
+    log(f"Setup autonomo criado: {setup_exe.name}")
+    return setup_exe
+
+
 def build_packages(version: str, output_dir: Path) -> None:
+    output_dir = output_dir.resolve()
     if output_dir.exists():
         shutil.rmtree(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
+    ensure_setup_requirements()
+    setup_exe = build_setup(version, output_dir)
+
     portable = output_dir / f"PaperPC-{version}-windows-x64-portable.zip"
-    create_portable_zip(version, portable)
+    create_portable_zip(version, portable, setup_exe)
 
     source = output_dir / f"PaperPC-{version}-source.zip"
     create_source_zip(version, source)
@@ -288,7 +371,7 @@ def build_packages(version: str, output_dir: Path) -> None:
     except SystemExit:
         rustc = "desconhecido"
 
-    asset_paths = [portable, source, raw_exe]
+    asset_paths = [portable, source, raw_exe, setup_exe]
     assets = [
         {
             "name": path.name,
@@ -350,6 +433,7 @@ def main() -> int:
     if not args.skip_fmt:
         run(["cargo", "fmt", "--all", "--", "--check"])
     if not args.skip_tests:
+        run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"])
         run(["cargo", "test", "--workspace"])
     if not args.skip_build:
         run(["cargo", "build", "--release", "-p", "paperpc"])

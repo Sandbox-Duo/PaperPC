@@ -225,6 +225,24 @@ enum ConfigState {
     Invalid(String),
 }
 
+fn local_app_data_dir() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            std::env::var_os("USERPROFILE")
+                .map(PathBuf::from)
+                .unwrap_or_else(std::env::temp_dir)
+                .join("AppData")
+                .join("Local")
+        })
+}
+
+fn update_check_marker_path(pid: u32) -> PathBuf {
+    local_app_data_dir()
+        .join("PaperPC")
+        .join(format!("update-check-{pid}.active"))
+}
+
 struct SettingsApp {
     store: ConfigStore,
     settings_path: PathBuf,
@@ -334,6 +352,7 @@ impl SettingsApp {
         };
         app.reload();
         app.select_active_library_entry();
+        app.start_auto_update_check();
         app.sync_embedded_host();
         app.start_configured_wallpaper();
         app
@@ -641,6 +660,93 @@ impl SettingsApp {
                 )
                 .to_owned(),
             );
+        }
+        if !before.auto_update && self.settings.auto_update {
+            self.start_auto_update_check();
+        }
+    }
+
+    fn start_auto_update_check(&mut self) {
+        if !self.settings.auto_update {
+            return;
+        }
+        let executable = match std::env::current_exe() {
+            Ok(path) => path,
+            Err(error) => {
+                self.notice = Some(format!(
+                    "Auto Update: não foi possível localizar PaperPC.exe: {error}"
+                ));
+                return;
+            }
+        };
+        let Some(install_dir) = executable.parent() else {
+            self.notice =
+                Some("Auto Update: não foi possível localizar a pasta de instalação.".into());
+            return;
+        };
+        let setup = install_dir.join("PaperPC-Setup.exe");
+        if !setup.is_file() {
+            return;
+        }
+        let marker = update_check_marker_path(std::process::id());
+        if let Err(error) =
+            std::fs::create_dir_all(marker.parent().unwrap_or_else(|| std::path::Path::new(".")))
+                .and_then(|()| std::fs::write(&marker, std::process::id().to_string()))
+        {
+            self.notice = Some(format!(
+                "Auto Update: não foi possível preparar a verificação: {error}"
+            ));
+            return;
+        }
+        if let Err(error) = std::process::Command::new(setup)
+            .arg("--check-update")
+            .arg("--install-dir")
+            .arg(install_dir)
+            .arg("--current-version")
+            .arg(env!("CARGO_PKG_VERSION"))
+            .arg("--parent-pid")
+            .arg(std::process::id().to_string())
+            .spawn()
+        {
+            let cleanup = std::fs::remove_file(marker);
+            self.notice = Some(match cleanup {
+                Ok(()) => format!("Auto Update: não foi possível iniciar a verificação: {error}"),
+                Err(cleanup_error) => format!(
+                    "Auto Update: não foi possível iniciar a verificação: {error}; \
+                     também não foi possível remover o marcador: {cleanup_error}"
+                ),
+            });
+        }
+    }
+
+    fn poll_update_quit_request(&mut self, ctx: &egui::Context) {
+        let app_data = local_app_data_dir().join("PaperPC");
+        let request_path = app_data.join(format!("update-quit-{}.request", std::process::id()));
+        match std::fs::read_to_string(&request_path) {
+            Ok(content) if content.trim() == std::process::id().to_string() => {
+                if let Err(error) = std::fs::remove_file(&request_path) {
+                    self.notice = Some(format!(
+                        "Auto Update: não foi possível consumir o pedido de fecho: {error}"
+                    ));
+                    return;
+                }
+                self.quit_requested.store(true, Ordering::Release);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                self.notice = Some(format!(
+                    "Auto Update: falha ao consultar o pedido de fecho: {error}"
+                ));
+            }
+        }
+        match update_check_marker_path(std::process::id()).try_exists() {
+            Ok(true) => ctx.request_repaint_after(Duration::from_secs(1)),
+            Ok(false) => {}
+            Err(error) => {
+                self.notice = Some(format!("Auto Update: falha ao consultar o estado: {error}"));
+            }
         }
     }
 
@@ -1134,9 +1240,9 @@ impl SettingsApp {
                 );
                 columns[1].label(
                     RichText::new(if en {
-                        "Auto Update is stored; no update feed is configured yet."
+                        "Checks stable GitHub releases; asks before installing and restarting."
                     } else {
-                        "Auto Update fica guardado; ainda não há feed de atualizações configurado."
+                        "Verifica releases estáveis e pede confirmação antes de instalar e reiniciar."
                     })
                     .size(10.5)
                     .color(Color32::from_rgb(145, 157, 175)),
@@ -4210,6 +4316,7 @@ impl eframe::App for SettingsApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let _keep_tray_alive = &self.tray;
         self.install_tray_handler(ctx);
+        self.poll_update_quit_request(ctx);
         if self.hide_on_start {
             self.hide_on_start = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
