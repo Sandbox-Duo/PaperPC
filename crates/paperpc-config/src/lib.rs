@@ -4,6 +4,7 @@
 //! instruções e memória, e com as APIs de sistema removidas. Isto é uma
 //! redução da superfície de ataque, não uma sandbox processual: ver o ADR 0002.
 
+pub mod diagnose;
 pub mod store;
 pub mod watch;
 
@@ -421,6 +422,18 @@ mod tests {
 
         let config = validate_lua(MINIMAL_CONFIG).unwrap();
         assert_eq!(config.image.fit, ImageFit::Cover);
+    }
+
+    #[test]
+    fn example_configs_in_repository_are_valid() {
+        for example in [
+            "../../examples/minimal.lua",
+            "../../examples/dark-contain.lua",
+        ] {
+            let config = validate_file(std::path::Path::new(example))
+                .unwrap_or_else(|error| panic!("{example}: {error}"));
+            assert_eq!(config.schema_version, SUPPORTED_SCHEMA_VERSION);
+        }
     }
 
     #[test]

@@ -19,6 +19,7 @@ enum Command {
     Apply(PathBuf),
     Show,
     Watch(PathBuf),
+    Doctor(Option<PathBuf>),
     Preview(PathBuf),
     /// Comandos internos usados apenas pelo processo isolado; não aparecem em `--help`.
     ValidateWorker(PathBuf),
@@ -48,6 +49,7 @@ fn main() -> ExitCode {
         Ok(Command::Apply(path)) => apply_isolated(&path),
         Ok(Command::Show) => show_config(),
         Ok(Command::Watch(path)) => watch_config(&path),
+        Ok(Command::Doctor(source)) => show_diagnosis(source.as_deref()),
         Ok(Command::Preview(path)) => preview_image(&path),
         Ok(Command::ValidateWorker(path)) => validate_and_report(&path),
         Ok(Command::ApplyWorker { file, store }) => apply_and_report(&file, &store),
@@ -129,6 +131,16 @@ fn show_config() -> ExitCode {
             eprintln!("Estado ativo inválido: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+fn show_diagnosis(source: Option<&Path>) -> ExitCode {
+    let diagnosis = paperpc_config::diagnose::diagnose(&store_path(), source);
+    print!("{diagnosis}");
+    if diagnosis.is_healthy() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
     }
 }
 
@@ -271,9 +283,9 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> Result<Command, Stri
             Ok(Command::Version)
         }
         Some("config") => {
-            let action = args
-                .next()
-                .ok_or_else(|| "uso: paperpc config <validate|apply|show|watch>".to_owned())?;
+            let action = args.next().ok_or_else(|| {
+                "uso: paperpc config <validate|apply|show|watch|doctor>".to_owned()
+            })?;
             match action.as_str() {
                 "validate" => {
                     let path = args
@@ -299,6 +311,11 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> Result<Command, Stri
                         .ok_or_else(|| "uso: paperpc config watch <ficheiro.lua>".to_owned())?;
                     reject_extra(args)?;
                     Ok(Command::Watch(PathBuf::from(path)))
+                }
+                "doctor" => {
+                    let source = args.next().map(PathBuf::from);
+                    reject_extra(args)?;
+                    Ok(Command::Doctor(source))
                 }
                 other => Err(format!("ação desconhecida em 'config': {other}")),
             }
@@ -364,6 +381,7 @@ fn print_help() {
     println!("  apply <ficheiro.lua>     Valida e guarda como ativa se for válida");
     println!("  show                     Mostra a configuração ativa");
     println!("  watch <ficheiro.lua>     Observa alterações e reaplica configurações válidas");
+    println!("  doctor [ficheiro.lua]    Diagnostica o estado ativo e, opcionalmente, uma fonte");
     println!();
     println!("Imagem:");
     println!("  preview <ficheiro.bmp>   Abre uma janela por 2 s com a imagem estática");
@@ -432,6 +450,16 @@ mod tests {
         );
         assert!(parse(&["config", "watch"]).is_err());
         assert!(parse(&["config", "watch", "a.lua", "b.lua"]).is_err());
+    }
+
+    #[test]
+    fn parses_config_doctor_with_optional_source() {
+        assert_eq!(parse(&["config", "doctor"]), Ok(Command::Doctor(None)));
+        assert_eq!(
+            parse(&["config", "doctor", "config.lua"]),
+            Ok(Command::Doctor(Some(PathBuf::from("config.lua"))))
+        );
+        assert!(parse(&["config", "doctor", "a.lua", "b.lua"]).is_err());
     }
 
     #[test]

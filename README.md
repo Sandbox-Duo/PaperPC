@@ -18,6 +18,9 @@ Base open source para uma aplicação modular de personalização segura do Wind
 - [Análise das referências](docs/references.md)
 - [Fluxo de trabalho e poupança de contexto](docs/agent-workflow.md)
 - [Estado e próximo passo](paperpc_state.yaml)
+- [Mapa do projeto](docs/project-map.md)
+- [Comandos CLI e configuração](docs/commands.md)
+- [Contrato de integração entre branches](docs/branches/integration.md)
 
 ## Requisitos
 
@@ -33,7 +36,10 @@ cargo run -p paperpc -- config validate config.lua
 cargo run -p paperpc -- config apply config.lua
 cargo run -p paperpc -- config show
 cargo run -p paperpc -- config watch config.lua
+cargo run -p paperpc -- config doctor config.lua
 cargo run -p paperpc -- image preview imagem.bmp
 ```
+
+Exemplos de configuração: `examples/minimal.lua` e `examples/dark-contain.lua`.
 
 O workspace inclui a fundação e o ciclo de configuração Lua (`schema_version = 1`, `theme.mode` em `system`, `light` ou `dark`, e `image.fit` opcional em `cover` ou `contain`): validação isolada num Job Object, aplicação do estado ativo e manutenção da última configuração válida quando uma nova falha. `PAPERPC_CONFIG_PATH` escolhe o ficheiro de estado. Existe uma janela GDI de pré-visualização de BMP por 2 s (640×360, com recorte sem distorção), com pausa de desenho quando oculta ou em fullscreen. Ainda não há wallpaper, overlay, widgets ou hot reload.
