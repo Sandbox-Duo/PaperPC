@@ -1,6 +1,6 @@
 # PaperPC
 
-Aplicação open source em Rust para personalização segura do Windows: wallpapers, widgets e plugins. Estado actual: fundação de configuração/CLI; ainda não existe interface gráfica nem runtime de wallpaper/widget/plugin.
+Aplicação open source em Rust para personalização segura do Windows: wallpapers, widgets e plugins. Existe agora uma primeira UI e integração com a bandeja; ainda não existe runtime de wallpaper/widget/plugin.
 
 ## Regras
 
@@ -12,6 +12,7 @@ Aplicação open source em Rust para personalização segura do Windows: wallpap
 ## O que existe
 
 - `apps/paperpc`: CLI de configuração/diagnóstico e pré-visualização BMP GDI.
+- `paperpc ui`: UI egui com estilo liquid-inspired, edição do estado activo e janela escondida na bandeja ao fechar.
 - `crates/paperpc-config`: validação Lua isolada, estado activo, hot reload e diagnóstico.
 - `crates/paperpc-core`: política de visibilidade e modelos declarativos; Clock sem rendering.
 - `crates/paperpc-platform-windows`: Job Objects, lock atómico, GDI e factos de visibilidade.

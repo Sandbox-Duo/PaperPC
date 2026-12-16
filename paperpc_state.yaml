@@ -1,21 +1,24 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 21
-branch: personalizacao
+current_turn: 23
+branch: settings-ui
 
 status:
   implemented:
-    - "CLI de configuração: validate/apply/show/watch/doctor/tree/enable/disable/widgets."
+    - "Sem argumentos abre a UI; CLI de configuração: validate/apply/show/watch/doctor/tree/enable/disable/widgets."
     - "Lua validada em worker isolado; estado activo com lock, escrita atómica e recuperação lógica."
     - "Política de visibilidade/energia, protótipo GDI BMP e modelos declarativos de widgets."
     - "Clock declarado sem rendering; widgets/plugins ficam vazios até activação explícita."
+    - "Primeira UI egui: altera tema/image.fit no estado activo, mostra extensões declaradas e desactiva ids."
+    - "Fechar a janela esconde para a bandeja; menu reabre ou termina. Sem auto-arranque."
   missing:
-    - "UI gráfica, runtime de wallpaper/widgets/plugins, instalação e personalização da taskbar."
+    - "Editor do Lua, runtime de wallpaper/widgets/plugins, instalação e personalização da taskbar."
     - "Catálogo/runtime de plugins e concessão de capacidades segura."
     - "Integração da branch de rendering GPU por PR quando o protótipo estiver disponível."
 
 branches:
-  personalizacao: "Configuração, CLI e integração; sem rendering GPU."
+  main: "Configuração/CLI integrada e estável; ainda sem o renderer do colega."
+  settings-ui: "UI de configurações e bandeja, validada visualmente; pronta para revisão."
   wallpapers-gpu-system: "Rendering/wallpapers GPU; integrar por PR."
   windows-gpu-system: "Branch remota da frente de rendering."
 
@@ -23,17 +26,18 @@ decisions:
   - "Sem DLL injection, hooks alheios ou elevação silenciosa."
   - "Sem catálogo/configuração padrão completa; activar apenas extensões escolhidas."
   - "Permissões declarativas não provam isolamento em runtime."
+  - "UI usa egui com estilo liquid-inspired; não usa LiquidRust nem efeito real de blur/transparência."
   - "Histórico detalhado mantido em commits e ADRs, não duplicado neste ficheiro."
 
 known_issues:
-  - "Sem UI, rendering de wallpapers/widgets, plugin host ou taskbar."
+  - "Sem runtime de wallpapers/widgets, plugin host ou taskbar."
   - "Job Object não bloqueia acesso a ficheiros/rede; Lua tem APIs removidas."
-  - "Clock ainda não tem rendering; a CLI não concede capacidades."
+  - "Clock ainda não tem rendering; a UI não concede capacidades nem activa plugins sem catálogo."
 
 last_change:
-  summary: "Exemplos e documentação agora deixam claro que widgets/plugins não são activados por omissão."
-  files: ["examples/dark-contain.lua", "crates/paperpc-config/src/lib.rs", "docs/commands.md"]
-  tests: "`cargo test -p paperpc-config example_configs_in_repository_are_valid` passou; `cargo fmt --all -- --check` passou."
-  limitations: "Não altera capacidades nem runtime."
+  summary: "Primeira UI de configurações validada visualmente em Windows; fechar esconde a janela."
+  files: ["apps/paperpc/src/ui.rs", "apps/paperpc/src/main.rs", "docs/decisions/0013-ui-shell-and-tray.md", "paperpc_state.yaml"]
+  tests: "cargo fmt --all -- --check, cargo test --workspace (75 testes) e cargo build --target-dir target\\settings-ui-final -p paperpc passaram; páginas Configuração/Widgets/Plugins e largura verificadas visualmente."
+  limitations: "Reabertura e saída pelo menu da bandeja ainda não foram verificadas visualmente; sem LiquidRust/blur, auto-arranque, runtime de extensões ou editor Lua."
 
-next_prompt: "Definir o mecanismo mínimo e seguro para conceder capacidades; não criar catálogo ou configuração completa por omissão."
+next_prompt: "Validar reabertura/saída pelo menu da bandeja; depois ligar o painel ao renderer via API, sem editar os comandos config nem activar plugins desconhecidos."

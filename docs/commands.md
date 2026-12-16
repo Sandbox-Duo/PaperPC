@@ -1,12 +1,14 @@
 # Comandos CLI e configuração
 
-Referência rápida do que existe hoje no branch `personalizacao`. Qualquer adição deve atualizar este documento e os testes de parser.
+Referência rápida dos comandos existentes. Qualquer adição deve actualizar este documento e os testes do parser.
 
 ## Comandos
 
 ```text
+paperpc
 paperpc --help
 paperpc --version
+paperpc ui
 
 paperpc config validate <ficheiro.lua>
 paperpc config apply <ficheiro.lua>
@@ -23,6 +25,8 @@ paperpc image preview <ficheiro.bmp>
 
 | Comando | Efeito | Código de saída |
 |---|---|---|
+| `paperpc` | Abre a UI (equivalente a `paperpc ui`) | `0`, ou `1` se a UI não iniciar |
+| `ui` | Abre configurações; fechar esconde na bandeja, cujo menu permite reabrir ou sair | `0`, ou `1` se a UI não iniciar |
 | `config validate` | Valida num worker isolado; não grava nada | `0` válida, `1` inválida |
 | `config apply` | Valida num worker isolado e substitui o estado ativo se válida | `0` aplicada, `1` rejeitada |
 | `config show` | Lê o estado ativo, incluindo `image.fit`, widgets e plugins | `0`, ou `1` se o estado estiver corrompido |
@@ -34,6 +38,8 @@ paperpc image preview <ficheiro.bmp>
 | `image preview` | Abre uma janela GDI 640×360 durante 2 s | `0`, ou `1` em falha |
 
 Nota: `config watch` e `config apply` passam pelo worker isolado (`__validate-worker`/`__apply-worker`), que não aparece em `--help`.
+
+A UI altera o estado activo, não o ficheiro Lua original. Sem estado activo, permite criar uma configuração mínima com listas `widgets`/`plugins` vazias. Mostra ids activos, permite desactivá-los, e só expõe o Clock como widget conhecido; não concede permissões nem activa plugins sem catálogo.
 
 ## Variáveis de ambiente
 

@@ -1,0 +1,24 @@
+# ADR 0013: primeira UI e integração com a bandeja
+
+- Estado: aceite para o protótipo da branch `settings-ui`.
+- Data: 2026-12-16.
+
+## Contexto
+
+O projecto precisava de uma interface para configuração e de continuar a correr quando a janela fosse fechada. O renderer GPU está a ser desenvolvido separadamente.
+
+## Decisão
+
+- Usar `eframe`/`egui` para a primeira UI nativa Rust, com backend `glow`.
+- Usar `tray-icon` para reabrir a janela ou terminar a aplicação. Fechar a janela esconde-a; não há auto-arranque com o Windows.
+- A UI lê e altera apenas o estado activo via `ConfigStore`; não escreve no Lua original.
+- A UI pode criar um estado mínimo sem activar widgets/plugins. Pode desactivar ids declarados, mas não activa plugins desconhecidos nem concede capacidades.
+- Aplicar um estilo liquid-inspired com componentes egui existentes. Não adicionar LiquidRust, `wgpu`, blur ou transparência nesta fatia.
+
+## Consequências e limites
+
+- A UI é um primeiro painel funcional, não o editor Lua nem o runtime de extensões.
+- O Clock continua sem rendering e sem capacidade concedida; o seu estado é apenas declarativo.
+- Plugins não têm catálogo nem lifecycle. Os ids activos existentes são apresentados como declarativos e podem ser desactivados.
+- O processo continua vivo apenas enquanto o ícone da bandeja estiver activo; não existe integração de arranque automático.
+- Reavaliar LiquidRust quando o renderer/UI tiver uma superfície real e uma decisão de compatibilidade/licença.

@@ -13,6 +13,7 @@ Base open source para uma aplicação modular de personalização segura do Wind
 - [ADR 0008 — ajuste de imagem na configuração](docs/decisions/0008-image-fit-in-config.md)
 - [ADR 0009 — hot reload com watcher](docs/decisions/0009-config-watch.md)
 - [ADR 0010 — estado ativo atómico e serializado](docs/decisions/0010-atomic-state-and-lock.md)
+- [ADR 0013 — primeira UI e integração com a bandeja](docs/decisions/0013-ui-shell-and-tray.md)
 - [Prompt do branch `wallpapers-gpu-system`](docs/branches/wallpapers-gpu-system-prompt.md)
 - [Backlog de widgets, plugins e funcionalidades](docs/backlog.md)
 - [Análise das referências](docs/references.md)
@@ -32,6 +33,7 @@ Base open source para uma aplicação modular de personalização segura do Wind
 cargo fmt --all -- --check
 cargo test --workspace
 cargo run -p paperpc -- --help
+cargo run -p paperpc -- ui
 cargo run -p paperpc -- config validate config.lua
 cargo run -p paperpc -- config apply config.lua
 cargo run -p paperpc -- config show
@@ -44,4 +46,4 @@ cargo run -p paperpc -- image preview imagem.bmp
 
 Exemplos de configuração: `examples/minimal.lua` e `examples/dark-contain.lua`.
 
-O workspace inclui a fundação e o ciclo de configuração Lua (`schema_version = 1`, `theme.mode` em `system`, `light` ou `dark`, `image.fit` opcional em `cover` ou `contain`, e listas opcionais `widgets`/`plugins` de ids ativos): validação isolada num Job Object, aplicação do estado ativo, hot reload por polling, diagnóstico, gestão de widgets/plugins ativos (`config enable/disable/tree`) e manutenção da última configuração válida quando uma nova falha. `PAPERPC_CONFIG_PATH` escolhe o ficheiro de estado. Existe uma janela GDI de pré-visualização de BMP por 2 s (640×360, com recorte sem distorção), com pausa de desenho quando oculta ou em fullscreen. Ainda não há wallpaper GPU, overlay, widgets com UI ou plugins com execução em sandbox.
+O workspace inclui uma primeira UI de configurações (`paperpc ui`) com estilo liquid-inspired, estado activo, gestão declarativa de widgets/plugins e bandeja do sistema. Fechar a janela esconde a aplicação na bandeja; não há auto-arranque com o Windows. A UI pode guardar tema/ajuste, criar um estado mínimo e desactivar ids declarados. Não executa plugins nem renderiza widgets; plugins sem catálogo não podem ser activados pela UI. O efeito de vidro/blur LiquidRust ainda não está integrado. O ciclo Lua inclui validação isolada num Job Object, aplicação, hot reload, diagnóstico e recuperação lógica. Existe também uma pré-visualização GDI temporária de BMP; ainda não há wallpaper de desktop nem runtime de widgets/plugins.
