@@ -24,7 +24,7 @@ paperpc image preview <ficheiro.bmp>
 |---|---|---|
 | `config validate` | Valida num worker isolado; não grava nada | `0` válida, `1` inválida |
 | `config apply` | Valida num worker isolado e substitui o estado ativo se válida | `0` aplicada, `1` rejeitada |
-| `config show` | Lê o estado ativo | `0`, ou `1` se o estado estiver corrompido |
+| `config show` | Lê o estado ativo, incluindo `image.fit`, widgets e plugins | `0`, ou `1` se o estado estiver corrompido |
 | `config watch` | Aplica e observa alterações; termina após a duração | `0`, ou `1` se o ficheiro inicial faltar |
 | `config doctor` | Compara estado ativo e fonte opcional | `0` saudável, `1` com erros |
 | `config tree` | Mostra a configuração ativa em árvore | `0`, ou `1` se o estado estiver corrompido |

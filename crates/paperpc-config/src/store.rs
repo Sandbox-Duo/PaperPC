@@ -144,6 +144,8 @@ impl ConfigStore {
                 config.schema_version
             )));
         }
+        validate_active_list("widget", &config.widgets.enabled)?;
+        validate_active_list("plugin", &config.plugins.enabled)?;
 
         let mut text = format!(
             "schema_version={}\ntheme.mode={}\nimage.fit={}\n",
@@ -194,6 +196,29 @@ impl ConfigStore {
 
         Ok(())
     }
+}
+
+fn validate_active_list(kind: &str, list: &[String]) -> Result<(), StoreError> {
+    if list.len() > 256 {
+        return Err(StoreError::new(format!(
+            "demasiados {kind}s no estado ativo (máximo 256)"
+        )));
+    }
+    let mut unique = Vec::with_capacity(list.len());
+    for id in list {
+        if !super::is_extension_id(id) {
+            return Err(StoreError::new(format!(
+                "identificador inválido para {kind}: '{id}'"
+            )));
+        }
+        if unique.iter().any(|item: &String| item == id) {
+            return Err(StoreError::new(format!(
+                "identificador duplicado para {kind}: '{id}'"
+            )));
+        }
+        unique.push(id.clone());
+    }
+    Ok(())
 }
 
 fn parse_snapshot(text: &str) -> Result<Config, StoreError> {
@@ -468,6 +493,36 @@ mod tests {
         };
         store.apply(&expected).unwrap();
         assert_eq!(store.current().unwrap(), Some(expected));
+        let _ = fs::remove_file(store.path());
+    }
+
+    #[test]
+    fn apply_rejects_invalid_or_duplicate_extension_lists() {
+        let store = ConfigStore::new(temp_path("invalid-lists"));
+
+        let invalid = Config {
+            widgets: ActiveList {
+                enabled: vec!["Bad Id".to_owned()],
+            },
+            ..config(ThemeMode::Dark)
+        };
+        assert!(store.apply(&invalid).is_err());
+
+        let duplicate = Config {
+            plugins: ActiveList {
+                enabled: vec!["theme-engine".to_owned(), "theme-engine".to_owned()],
+            },
+            ..config(ThemeMode::Dark)
+        };
+        assert!(store.apply(&duplicate).is_err());
+
+        let too_many = Config {
+            widgets: ActiveList {
+                enabled: (0..257).map(|index| format!("widget-{index}")).collect(),
+            },
+            ..config(ThemeMode::Dark)
+        };
+        assert!(store.apply(&too_many).is_err());
         let _ = fs::remove_file(store.path());
         let _ = fs::remove_file(lock_path_for(store.path()));
     }

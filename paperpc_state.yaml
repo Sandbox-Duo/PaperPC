@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 17
+current_turn: 18
 branch: personalizacao
 completed:
   - "Inspecionadas as referências públicas e corrigida a atribuição de Lua ao Hyprland."
@@ -30,6 +30,11 @@ completed:
   - "Schema: listas opcionais `widgets`/`plugins` (sequência de ids, sem duplicados, máx. 256) e estado ativo com linhas `widget=`/`plugin=`; retrocompatível. ADR 0012."
   - "Gestão: ConfigStore::enable/disable para widget/plugin (idempotente, via apply) e CLI `config enable|disable <widget|plugin> <id>` e `config tree`."
   - "Testes: 10 na CLI, 33 em paperpc-config, 10 em paperpc-core e 16 em paperpc-platform-windows; `cargo test --workspace` e `cargo fmt --all -- --check` passam."
+  - "Melhorada a consistência dos ids ativos: Lua e o modelo core aceitam minúsculas, dígitos, '-' e '_'."
+  - "`ConfigStore::apply` passa a rejeitar ids inválidos, duplicados e listas acima de 256 antes de escrever o estado."
+  - "`config apply` e `config show` passam a apresentar widgets/plugins ativos na saída."
+  - "Atualizados README.md e PaperPC.md para separar o estado implementado de wallpaper/UI/plugins ainda por fazer."
+  - "Validação da fatia: 70 testes passam em `cargo test --workspace`; `cargo fmt --all -- --check` passa."
   - "Validação manual: config apply/show/validate/doctor, help/version, `image preview` e `config watch` com alteração real do ficheiro."
   - "Atualizados PaperPC.md, README.md, docs/architecture.md, docs/project-map.md, docs/commands.md, docs/branches/integration.md e ADRs 0002-0012."
 branches:
@@ -81,4 +86,5 @@ known_issues:
   - "`config enable/disable` não valida se o widget/plugin existe; só valida o formato do id e exige estado ativo."
   - "`Capability`/`Permissions` são regras declarativas: não demonstram isolamento em runtime."
   - "A construção exige compilador C e Windows; ainda não existe wallpaper, overlay, plugins ou taskbar."
-next_prompt: "Definir o registo/catálogo de widgets e um validador de ids ativos; rever/integrar PRs do branch de rendering (`wallpapers-gpu-system`/`windows-gpu-system`) quando existirem."
+  - "Os ids de widget/plugin já são consistentes entre configuração e modelo core, mas não existe catálogo/runtime para validar existência."
+next_prompt: "Definir o primeiro widget real e o mínimo catálogo/manifest usado pela CLI e pelo rendering; rever/integrar os PRs dos branches de rendering quando existirem."

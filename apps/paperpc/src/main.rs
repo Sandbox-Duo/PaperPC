@@ -110,10 +110,12 @@ fn apply_and_report(file: &Path, store: &Path) -> ExitCode {
     match ConfigStore::new(store).apply_lua_file(file) {
         Ok(config) => {
             println!(
-                "Configuração aplicada: schema_version = {}, theme.mode = {}, image.fit = {}",
+                "Configuração aplicada: schema_version = {}, theme.mode = {}, image.fit = {}, widgets = [{}], plugins = [{}]",
                 config.schema_version,
                 config.theme.mode.as_str(),
-                config.image.fit.as_str()
+                config.image.fit.as_str(),
+                config.widgets.enabled.join(", "),
+                config.plugins.enabled.join(", ")
             );
             ExitCode::SUCCESS
         }
@@ -128,10 +130,12 @@ fn show_config() -> ExitCode {
     match ConfigStore::new(store_path()).current() {
         Ok(Some(config)) => {
             println!(
-                "Configuração ativa: schema_version = {}, theme.mode = {}, image.fit = {}",
+                "Configuração ativa: schema_version = {}, theme.mode = {}, image.fit = {}, widgets = [{}], plugins = [{}]",
                 config.schema_version,
                 config.theme.mode.as_str(),
-                config.image.fit.as_str()
+                config.image.fit.as_str(),
+                config.widgets.enabled.join(", "),
+                config.plugins.enabled.join(", ")
             );
             ExitCode::SUCCESS
         }

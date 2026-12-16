@@ -17,7 +17,7 @@ Criar uma aplicação open source para personalização segura e modular do Wind
 
 ## Âmbito atual
 
-Esta entrega prepara o repositório, um workspace Rust mínimo e o ciclo inicial de configuração Lua: validação isolada, aplicação do estado ativo e rollback para a última válida. Ainda não implementa wallpapers, overlay, plugins, efeitos no sistema, hot reload nem modificações da taskbar.
+Esta entrega prepara o repositório, um workspace Rust mínimo e o ciclo de configuração Lua: validação isolada, aplicação do estado ativo, hot reload por polling, diagnóstico e rollback para a última válida. Ainda não implementa wallpapers GPU, overlay, plugins, efeitos no sistema nem modificações da taskbar.
 
 Estrutura executável atual:
 

@@ -14,6 +14,7 @@ O ADR 0011 criou o modelo declarativo de widgets. Faltava representar na configu
   - `plugins = { "theme-engine" }`
   - cada um é uma sequência contínua de identificadores (sem chaves nomeadas, sem duplicados, máx. 256), com minúsculas, dígitos, `-` e `_` até 64 caracteres; a omissão significa lista vazia.
 - O estado ativo passa a registrar linhas repetíveis `widget=<id>` e `plugin=<id>`; estados antigos sem essas linhas são lidos como listas vazias (retrocompatível).
+- Os identificadores são consistentes entre Lua e o modelo core: minúsculas, dígitos, `-` e `_`, até 64 caracteres.
 - `ConfigStore::enable` / `disable` (`ExtensionKind::{Widget, Plugin}`) atualizam o estado ativo de forma idempotente, passando pela mesma validação, lock e substituição atómica do `apply`. Sem estado ativo devolvem erro a pedir `config apply` primeiro.
 - CLI: `paperpc config enable <widget|plugin> <id>`, `config disable <widget|plugin> <id>` e `config tree` (vista em árvore da configuração ativa).
 - `config validate`/`config show`/`config doctor` mostram também as listas.

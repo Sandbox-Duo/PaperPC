@@ -14,14 +14,14 @@ impl WidgetId {
     pub fn new(value: &str) -> Result<Self, WidgetError> {
         let valid = !value.is_empty()
             && value.len() <= 64
-            && value
-                .bytes()
-                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-');
+            && value.bytes().all(|byte| {
+                byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-' || byte == b'_'
+            });
         if valid {
             Ok(Self(value.to_owned()))
         } else {
             Err(WidgetError::new(format!(
-                "id de widget inválido: '{value}' (minúsculas, dígitos e '-')"
+                "id de widget inválido: '{value}' (minúsculas, dígitos, '-' e '_')"
             )))
         }
     }
@@ -234,6 +234,7 @@ mod tests {
     #[test]
     fn validates_widget_ids() {
         assert!(WidgetId::new("system-monitor").is_ok());
+        assert!(WidgetId::new("weather_app").is_ok());
         assert!(WidgetId::new("Clock").is_err());
         assert!(WidgetId::new("clock widget").is_err());
         assert!(WidgetId::new("").is_err());
