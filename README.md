@@ -1,6 +1,6 @@
 # PaperPC
 
-Aplicação open source em Rust para personalização segura do Windows: wallpapers GPU (imagens e vídeo MP4), widgets/plugins React embutidos, configuração Lua validada e UI egui.
+Aplicação open source em Rust para personalização segura do Windows: wallpapers GPU (imagens, GIF animado e vídeo), biblioteca local de wallpapers, widgets/plugins React embutidos, configuração Lua validada e UI egui.
 
 - [Resumo e princípios](PaperPC.md)
 - [Arquitetura e limites entre módulos](docs/architecture.md)
@@ -10,17 +10,17 @@ Aplicação open source em Rust para personalização segura do Windows: wallpap
 
 ## Funcionalidades principais
 
-- **Wallpapers**: aba dedicada na UI e opções Lua `wallpaper = { ... }` para BMP/PNG/JPEG/MP4, display (todos ou 1..16), placement `fill`/`fit`/`stretch`/`center`/`span`, FPS, quality, GPU (auto/integrada/dedicada), som/volume e 20 efeitos WGSL próprios. O overlay mantém-se visível em fullscreen/"Mostrar área de trabalho" (Win+D) sem usar WorkerW/Progman.
+- **Wallpapers**: aba dedicada com biblioteca local (Add wallpaper/Add folder, pesquisa, ordenação, filtro por pasta, miniaturas, pré-visualização e painel do wallpaper selecionado com Display, Placement, FPS, Quality, GPU, Sound/Volume, efeito WGSL, Set wallpaper/Remove/Pause/Stop/Remove from library e metadados). Aceita BMP/PNG/JPEG, GIF animado e vídeo (MP4/M4V/MOV/WMV/AVI/MKV/WebM/MPG/MPEG/TS/M2TS conforme os codecs do Windows Media Foundation); opções Lua `wallpaper = { ... }` equivalentes. O overlay mantém-se visível em fullscreen/"Mostrar área de trabalho" (Win+D) sem usar WorkerW/Progman.
 - **Notchtiva**: plugin embutido no host Tauri/WebView2 partilhado, com Voice to Text nativo (`SpeechRecognizer`), opções Lua de escala/alinhamento/offset/separadores/estilo/tema e teclado corrigido.
 - **WindowsNoBarHelper**: widget React na borda do ecrã (topmost, hitbox configurável), lançadores/ícones, arrastar ficheiros para a lixeira, esvaziar lixeira com confirmação e abrir a última captura.
 - **Definições gerais**: Auto Run (registo HKCU do utilizador), System Tray, Start Minimized, Hardware Acceleration, Auto Update (preferência; sem feed configurado), Language & Theme e Reset Settings.
-- **RePKG opcional**: conversão local de `.pkg`/`.tex` e análise em lote de bibliotecas; MP4 extraídos podem ser escolhidos como wallpaper.
+- **RePKG opcional**: conversão local de `.pkg`/`.tex` e análise em lote de bibliotecas; ao adicionar um projeto Wallpaper Engine à biblioteca, escolhe um único meio renderizável (vídeo > imagem/GIF grande > pré-visualização), preserva shaders/fontes como metadados e usa RePKG externo local.
 
 ## Requisitos
 
 - Windows 10/11 x64.
 - Rust stable e Cargo (MSRV 1.85).
-- WebView2 Runtime (Notchtiva/WindowsNoBarHelper), Windows Media Foundation e Media Feature Pack para MP4.
+- WebView2 Runtime (Notchtiva/WindowsNoBarHelper), Windows Media Foundation e Media Feature Pack para vídeo compatível (MP4/H.264, etc.).
 - Opcional: Python 3.14 para gerar pacotes completos do GitHub com `builder.bat`.
 
 ## Compilar e executar (release)
@@ -70,7 +70,8 @@ Opções: `builder.bat --skip-tests --skip-build` reutiliza o executável releas
 ## Limites
 
 - Sem DLL injection, hooks em processos alheios, WorkerW/Progman, elevação silenciosa ou alteração de resolução.
-- Shaders `.dxs`/DXBC e runtime de cenas proprietárias do Wallpaper Engine continuam fora do suporte; os efeitos de wallpaper são WGSL próprios.
-- RePKG é externo, local e opcional, sem sandbox de ficheiros/rede.
+- Shaders `.dxs`/DXBC e runtime de cenas proprietárias do Wallpaper Engine continuam fora do suporte; os efeitos de wallpaper são WGSL próprios. Projetos `.pkg`/cenas são convertidos para um único vídeo/imagem/GIF ou, em último recurso, para a pré-visualização.
+- RePKG é externo, local e opcional, sem sandbox de ficheiros/rede. A importação da biblioteca corre na thread da UI e pode demorar alguns segundos por projeto.
 - Auto Update persiste a preferência mas ainda não existe feed/instalador automático configurado.
 - Tradução pt/en e tema claro cobrem as superfícies principais; restantes textos herdados continuam em português.
+- A biblioteca fica em `%APPDATA%\PaperPC\wallpapers-library.json`; as cópias convertidas ficam em `%LOCALAPPDATA%\PaperPC\library\imports`. Não há ainda reprodução de cenas/partículas nem execução de `.dxs`.

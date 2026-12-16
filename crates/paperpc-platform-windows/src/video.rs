@@ -10,11 +10,88 @@ use paperpc_renderer::image::RgbaImage;
 use windows::core::{GUID, PCWSTR, PROPVARIANT};
 use windows::Win32::Media::MediaFoundation::{
     IMFAttributes, IMFMediaBuffer, IMFSourceReader, MFCreateAttributes, MFCreateMediaType,
-    MFCreateSourceReaderFromURL, MFMediaType_Video, MFStartup, MFVideoFormat_RGB32, MFSTARTUP_LITE,
-    MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
+    MFCreateSourceReaderFromURL, MFMediaType_Video, MFStartup, MFVideoFormat_AV1,
+    MFVideoFormat_H264, MFVideoFormat_HEVC, MFVideoFormat_MP4V, MFVideoFormat_RGB32,
+    MFVideoFormat_VP90, MFVideoFormat_WMV3, MFSTARTUP_LITE, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_RATE,
+    MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_PD_DURATION,
     MF_SOURCE_READERF_ENDOFSTREAM, MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING,
-    MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_VERSION,
+    MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READER_MEDIASOURCE, MF_VERSION,
 };
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct VideoMetadata {
+    pub width: u32,
+    pub height: u32,
+    pub duration_ms: Option<u64>,
+    pub source_fps: Option<f64>,
+    pub codec: Option<String>,
+}
+
+/// Lê dimensões/duração/fps/códec de um vídeo suportado pelo Media Foundation.
+pub fn probe_video(path: &Path) -> Result<VideoMetadata, String> {
+    let path_text = path
+        .to_str()
+        .ok_or_else(|| "caminho de vídeo não é UTF-8 válido".to_owned())?;
+    let wide: Vec<u16> = path_text.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        MFStartup(MF_VERSION, MFSTARTUP_LITE)
+            .map_err(|error| format!("MFStartup falhou: {error}"))?;
+    }
+    let result = (|| -> Result<VideoMetadata, String> {
+        unsafe {
+            let reader = MFCreateSourceReaderFromURL(PCWSTR(wide.as_ptr()), None::<&IMFAttributes>)
+                .map_err(|error| format!("MFCreateSourceReaderFromURL falhou: {error}"))?;
+            let stream = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
+            let native = reader
+                .GetNativeMediaType(stream, 0)
+                .map_err(|error| format!("GetNativeMediaType falhou: {error}"))?;
+            let packed = native
+                .GetUINT64(&MF_MT_FRAME_SIZE)
+                .map_err(|error| format!("dimensões do vídeo indisponíveis: {error}"))?;
+            let width = (packed >> 32) as u32;
+            let height = (packed & 0xFFFF_FFFF) as u32;
+            let source_fps = native.GetUINT64(&MF_MT_FRAME_RATE).ok().and_then(|rate| {
+                let numerator = (rate >> 32) as f64;
+                let denominator = (rate & 0xFFFF_FFFF) as f64;
+                (denominator > 0.0 && numerator > 0.0).then_some(numerator / denominator)
+            });
+            let codec = native.GetGUID(&MF_MT_SUBTYPE).ok().and_then(|subtype| {
+                let name = if subtype == MFVideoFormat_H264 {
+                    "H.264"
+                } else if subtype == MFVideoFormat_HEVC {
+                    "HEVC"
+                } else if subtype == MFVideoFormat_VP90 {
+                    "VP9"
+                } else if subtype == MFVideoFormat_AV1 {
+                    "AV1"
+                } else if subtype == MFVideoFormat_WMV3 {
+                    "WMV3"
+                } else if subtype == MFVideoFormat_MP4V {
+                    "MPEG-4"
+                } else {
+                    ""
+                };
+                (!name.is_empty()).then(|| name.to_owned())
+            });
+            let duration_ms = reader
+                .GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE.0 as u32, &MF_PD_DURATION)
+                .ok()
+                .and_then(|variant| u64::try_from(&variant).ok())
+                .map(|units| units / 10_000);
+            Ok(VideoMetadata {
+                width,
+                height,
+                duration_ms,
+                source_fps,
+                codec,
+            })
+        }
+    })();
+    unsafe {
+        let _ = windows::Win32::Media::MediaFoundation::MFShutdown();
+    }
+    result
+}
 
 // O leitor é mantido dentro de uma única thread de wallpaper; os objetos COM
 // do Media Foundation são usados apenas nessa thread.

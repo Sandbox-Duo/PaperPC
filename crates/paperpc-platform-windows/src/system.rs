@@ -177,6 +177,94 @@ pub fn attach_parent_console() -> bool {
     }
 }
 
+#[cfg(windows)]
+pub fn pick_file_dialog(title: &str) -> Option<std::path::PathBuf> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST,
+        OPENFILENAMEW,
+    };
+    let mut buffer = vec![0u16; 32768];
+    let filter: Vec<u16> = "Wallpapers (*.mp4;*.webm;*.mov;*.mkv;*.gif;*.png;*.jpg;*.bmp;*.pkg;*.tex)\0*.mp4;*.m4v;*.mov;*.wmv;*.avi;*.mkv;*.webm;*.bmp;*.png;*.jpg;*.jpeg;*.gif;*.pkg;*.tex\0Todos os ficheiros\0*.*\0\0"
+        .encode_utf16()
+        .collect();
+    let title_wide = wide(title);
+    let mut dialog = OPENFILENAMEW::default();
+    dialog.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    dialog.lpstrFilter = filter.as_ptr();
+    dialog.nFilterIndex = 1;
+    dialog.lpstrFile = buffer.as_mut_ptr();
+    dialog.nMaxFile = buffer.len() as u32;
+    dialog.lpstrTitle = title_wide.as_ptr();
+    dialog.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    let ok = unsafe { GetOpenFileNameW(&mut dialog) };
+    if ok == 0 {
+        return None;
+    }
+    let end = buffer.iter().position(|value| *value == 0).unwrap_or(0);
+    if end == 0 {
+        return None;
+    }
+    Some(std::path::PathBuf::from(OsString::from_wide(
+        &buffer[..end],
+    )))
+}
+
+#[cfg(windows)]
+pub fn pick_folder_dialog(title: &str) -> Option<std::path::PathBuf> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::Com::{
+        CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED,
+        COINIT_DISABLE_OLE1DDE,
+    };
+    use windows_sys::Win32::UI::Shell::{
+        SHBrowseForFolderW, SHGetPathFromIDListW, BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS,
+        BROWSEINFOW,
+    };
+    let initialized = unsafe {
+        CoInitializeEx(
+            std::ptr::null(),
+            (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32,
+        )
+    } >= 0;
+    let title_wide = wide(title);
+    let mut display = vec![0u16; 260];
+    let mut browse = BROWSEINFOW::default();
+    browse.pszDisplayName = display.as_mut_ptr();
+    browse.lpszTitle = title_wide.as_ptr();
+    browse.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+    let pidl = unsafe { SHBrowseForFolderW(&browse) };
+    if pidl.is_null() {
+        if initialized {
+            unsafe { CoUninitialize() };
+        }
+        return None;
+    }
+    let mut path_buffer = vec![0u16; 32768];
+    let ok = unsafe { SHGetPathFromIDListW(pidl, path_buffer.as_mut_ptr()) };
+    unsafe {
+        CoTaskMemFree(pidl as *const std::ffi::c_void);
+    }
+    if initialized {
+        unsafe { CoUninitialize() };
+    }
+    if ok == 0 {
+        return None;
+    }
+    let end = path_buffer
+        .iter()
+        .position(|value| *value == 0)
+        .unwrap_or(0);
+    if end == 0 {
+        return None;
+    }
+    Some(std::path::PathBuf::from(OsString::from_wide(
+        &path_buffer[..end],
+    )))
+}
+
 #[cfg(not(windows))]
 pub fn attach_parent_console() -> bool {
     false

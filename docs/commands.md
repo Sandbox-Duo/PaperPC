@@ -23,7 +23,7 @@ paperpc config disable <widget|plugin> <identificador>
 paperpc image preview <ficheiro.bmp>
 paperpc render bench
 paperpc render gpu <ficheiro.bmp>
-paperpc render wallpaper <ficheiro.bmp|png|jpg|mp4> [--contain] [--duration <segundos>]
+paperpc render wallpaper <ficheiro.bmp|png|jpg|gif|mp4|...> [--contain] [--duration <segundos>]
 ```
 
 | Comando | Efeito | Código de saída |
@@ -41,23 +41,23 @@ paperpc render wallpaper <ficheiro.bmp|png|jpg|mp4> [--contain] [--duration <seg
 | `image preview` | Abre uma janela GDI 640×360 durante 2 s | `0`, ou `1` em falha |
 | `render bench` | Mede o ciclo de frames sem janela nem backend gráfico | `0` |
 | `render gpu` | Apresenta um BMP numa janela de pré-visualização GPU durante 3 s | `0`, ou `1` se a inicialização/apresentação falhar |
-| `render wallpaper` | Mantém um overlay GPU de imagem (BMP/PNG/JPEG) ou vídeo MP4 em cada monitor; `--contain` preserva a imagem completa. Sem `--duration`, termina com Ctrl+C; duração de teste: 1–86400 s | `0` ao terminar, ou `1` se algum monitor falhar |
+| `render wallpaper` | Mantém um overlay GPU de imagem (BMP/PNG/JPEG), GIF animado ou vídeo (MP4/M4V/MOV/WMV/AVI/MKV/WebM/MPG/MPEG/TS/M2TS conforme codecs do Windows Media Foundation) em cada monitor; `--contain` preserva a imagem completa. Sem `--duration`, termina com Ctrl+C; duração de teste: 1–86400 s | `0` ao terminar, ou `1` se algum monitor falhar |
 
 Nota: `config watch` e `config apply` passam pelo worker isolado (`__validate-worker`/`__apply-worker`), que não aparece em `--help`.
 
-A UI altera o estado activo, não o ficheiro Lua original. Sem estado activo, permite criar uma configuração mínima com listas `widgets`/`plugins` vazias. O catálogo contém apenas o widget `windows-no-bar-helper` e o plugin `notchtiva`, ambos no mesmo host Tauri/WebView2 embutido no processo PaperPC; começam desactivados. A página Configuração inclui as definições gerais da aplicação (Auto Run, System Tray, Start Minimized, Hardware Acceleration, Auto Update, Language & Theme e Reset Settings), o wallpaper (imagem ou MP4, display, placement, FPS, quality, GPU, som/volume e efeito WGSL) e o Material Lab. O estado das definições globais fica em `%APPDATA%\PaperPC\settings.json`.
+A UI altera o estado activo, não o ficheiro Lua original. Sem estado activo, permite criar uma configuração mínima com listas `widgets`/`plugins` vazias. O catálogo contém apenas o widget `windows-no-bar-helper` e o plugin `notchtiva`, ambos no mesmo host Tauri/WebView2 embutido no processo PaperPC; começam desactivados. A página Configuração inclui as definições gerais da aplicação (Auto Run, System Tray, Start Minimized, Hardware Acceleration, Auto Update, Language & Theme e Reset Settings), aparência e Material Lab. A aba **Wallpapers** inclui a biblioteca local, o preview/painel do wallpaper selecionado e os controlos de wallpaper/RePKG. O estado das definições globais fica em `%APPDATA%\PaperPC\settings.json` e a biblioteca em `%APPDATA%\PaperPC\wallpapers-library.json`.
 
 O executável de release usa o subsistema Windows GUI (sem janela de consola). O comando `paperpc` sem argumentos abre a UI; a bandeja reabre a janela e **Sair** termina wallpaper, host embutido e workers. `--minimized`/`ui --minimized` arranca oculto; o auto-arranque no registo do utilizador acrescenta esse argumento quando Start Minimized está ativo.
 
 Notchtiva e WindowsNoBarHelper usam o mesmo host Tauri/WebView2 embutido no processo PaperPC (sem `notchtiva.exe`), iniciado apenas quando um dos itens está ativo. Corre com as permissões normais do utilizador; o WebView2 mantém processos de browser próprios, mas não há sandbox de ficheiros/rede. Uma instância standalone do Notchtiva continua a impedir o arranque embutido através do evento single-instance e não é terminada pelo host.
 
-O comando `render wallpaper` cria uma janela `WS_POPUP` não ativável por monitor, dimensionada com coordenadas DPI-aware. Reutiliza a política `Active`/`Reduced`/`Paused` e permanece ativa até Ctrl+C; `--duration 3` é útil para um smoke test. O overlay fica no fundo da ordem Z, pode cobrir os ícones, não é gerido pela UI/bandeja e não altera o wallpaper persistente do Windows. Aceita BMP/PNG/JPEG e MP4 (Media Foundation); `.dxs`/cenas proprietárias do Wallpaper Engine continuam fora do suporte.
+O comando `render wallpaper` cria uma janela `WS_POPUP` não ativável por monitor, dimensionada com coordenadas DPI-aware. Reutiliza a política `Active`/`Reduced`/`Paused` e permanece ativa até Ctrl+C; `--duration 3` é útil para um smoke test. O overlay fica no fundo da ordem Z, pode cobrir os ícones, não é gerido pela UI/bandeja e não altera o wallpaper persistente do Windows. Aceita BMP/PNG/JPEG, GIF animado (GIF87a/89a com transparência, interlace e disposal) e vídeo compatível com Media Foundation; o formato é detetado pela assinatura antes da extensão. `.dxs`/cenas proprietárias do Wallpaper Engine continuam fora do suporte.
 
 ## Builder de pacotes GitHub
 
 `builder.bat` cria/usa `.venv` com Python 3.14 e chama `builder.py`, que valida (`cargo fmt --check`), testa (`cargo test --workspace`), compila release e gera em `dist/github/` o pacote portátil (`PaperPC-<versao>-windows-x64-portable.zip`), o código-fonte (`PaperPC-<versao>-source.zip`), `PaperPC.exe`, `latest.json`, notas de release e `SHA256SUMS.txt`. Opções: `--skip-fmt`, `--skip-tests`, `--skip-build`, `--output-dir`, `--version`.
 
-A aba **Wallpapers** na UI contém os controlos de wallpaper; a página **Configuração** contém as definições gerais da aplicação, aparência e Material Lab.
+A aba **Wallpapers** na UI reúne a biblioteca local e os controlos de wallpaper. `Add wallpaper` e `Add folder` abrem diálogos nativos (`GetOpenFileNameW`/`SHBrowseForFolderW`); a biblioteca aceita imagens (BMP/PNG/JPEG), GIF, vídeo, `.pkg`/`.tex` e pastas de projeto (`project.json`), converte `.pkg`/`.tex` com RePKG para `%LOCALAPPDATA%\PaperPC\library\imports\<id>` e escolhe um único meio renderizável por projeto: vídeo extraído, depois imagem/GIF grande que não seja máscara/ícone, depois a pré-visualização do projeto. Guarda nome, tipo, pasta, tamanho, dimensões, duração/FPS/códice (vídeo), contagem de shaders/fontes e erros de conversão. A grelha tem pesquisa, ordenação (recentes/nome/tamanho), filtro por pasta, paginação de 24 itens, miniaturas (primeiro frame de imagem/GIF/vídeo) e badge Ativo; o painel direito mostra pré-visualização, metadados e controlos Display/Placement/FPS/Quality/GPU/Sound/Volume/efeito WGSL, Set wallpaper/Remove/Pause/Stop e Remove from library. A página **Configuração** contém as definições gerais da aplicação, aparência e Material Lab.
 
 ## Variáveis de ambiente
 

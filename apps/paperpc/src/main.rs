@@ -22,11 +22,13 @@ use paperpc_renderer_gpu::GpuRenderer;
 
 mod app_settings;
 mod extension_catalog;
+mod gif;
 mod library;
 mod plugin;
 mod repkg;
 mod ui;
 mod wallpaper;
+mod wallpaper_library;
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -1047,7 +1049,7 @@ fn print_help() {
     );
     println!("  gpu <ficheiro.bmp>      Pré-visualização GPU com shader WGSL por 3 s");
     println!(
-        "  wallpaper <ficheiro.bmp|.png|.jpg> Overlay GPU persistente em todos os monitores (--contain, --duration <s>)"
+        "  wallpaper <ficheiro.bmp|.png|.jpg|.gif|.mp4> Overlay GPU persistente em todos os monitores (--contain, --duration <s>)"
     );
     println!(
         "  convert <ficheiro.pkg|.tex|pasta> [--output <pasta>] [--force]  Extrai/converte com RePKG local e analisa project.json em lote"

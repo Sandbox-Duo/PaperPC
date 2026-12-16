@@ -1,20 +1,19 @@
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    mpsc, Arc, Mutex,
+    Arc, Mutex,
 };
-use std::thread;
 use std::time::Duration;
 
 use crate::app_settings::AppSettings;
 use crate::extension_catalog::{CatalogEntry, PLUGINS, WIDGETS};
-use crate::library::{self, LibraryReport};
 use crate::plugin::{
     extension_requires_host, NotchtivaPlugin, NotchtivaRuntimeState, NOTCHTIVA_PLUGIN_ID,
     WINDOWS_NO_BAR_HELPER_ID,
 };
-use crate::repkg::{self, ConversionReport};
 use crate::wallpaper::{WallpaperHost, WallpaperOptions, WallpaperStatus};
+use crate::wallpaper_library::{preview_image, WallpaperEntry, WallpaperLibrary};
 use eframe::egui::{self, Align, Color32, CornerRadius, Layout, RichText, Stroke, Vec2, Visuals};
 use paperpc_config::{
     store::{ConfigStore, ExtensionKind},
@@ -45,6 +44,26 @@ struct TrayMenu {
     status: MenuItem,
     pause: MenuItem,
     stop: MenuItem,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WallpaperSort {
+    Newest,
+    Name,
+    Size,
+}
+
+impl WallpaperSort {
+    fn label(self, en: bool) -> &'static str {
+        match (self, en) {
+            (Self::Newest, false) => "Adicionados recentemente",
+            (Self::Newest, true) => "Newest added",
+            (Self::Name, false) => "Nome",
+            (Self::Name, true) => "Name",
+            (Self::Size, false) => "Tamanho",
+            (Self::Size, true) => "File size",
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -224,10 +243,16 @@ struct SettingsApp {
     wallpaper_status: WallpaperStatus,
     wallpaper_config: WallpaperConfig,
     wallpaper_path: String,
-    repkg_input: String,
-    repkg_report: Option<ConversionReport>,
-    library_report: Option<LibraryReport>,
-    library_job: Option<mpsc::Receiver<Result<LibraryReport, String>>>,
+    wallpaper_library: WallpaperLibrary,
+    wallpaper_library_path: PathBuf,
+    selected_wallpaper: Option<String>,
+    wallpaper_search: String,
+    wallpaper_sort: WallpaperSort,
+    wallpaper_folder_filter: Option<PathBuf>,
+    wallpaper_page: usize,
+    wallpaper_textures: HashMap<String, egui::TextureHandle>,
+    wallpaper_preview_errors: HashMap<String, String>,
+    show_wallpaper_sites: bool,
     search_query: String,
     catalog_filter: CatalogFilter,
     filter_open: bool,
@@ -255,6 +280,12 @@ impl SettingsApp {
         if settings.auto_run {
             let _ = paperpc_platform_windows::system::set_autostart(true, settings.start_minimized);
         }
+        let wallpaper_library_path = settings_path.with_file_name("wallpapers-library.json");
+        let wallpaper_library = WallpaperLibrary::load(&wallpaper_library_path);
+        let selected_wallpaper = wallpaper_library
+            .entries
+            .first()
+            .map(|entry| entry.id.clone());
         let mut app = Self {
             store: ConfigStore::new(store_path),
             settings_path,
@@ -271,10 +302,16 @@ impl SettingsApp {
             wallpaper_status,
             wallpaper_config: WallpaperConfig::default(),
             wallpaper_path: String::new(),
-            repkg_input: String::new(),
-            repkg_report: None,
-            library_report: None,
-            library_job: None,
+            wallpaper_library,
+            wallpaper_library_path,
+            selected_wallpaper,
+            wallpaper_search: String::new(),
+            wallpaper_sort: WallpaperSort::Newest,
+            wallpaper_folder_filter: None,
+            wallpaper_page: 0,
+            wallpaper_textures: HashMap::new(),
+            wallpaper_preview_errors: HashMap::new(),
+            show_wallpaper_sites: false,
             search_query: String::new(),
             catalog_filter: CatalogFilter::All,
             filter_open: false,
@@ -288,9 +325,211 @@ impl SettingsApp {
             menu_handler_installed: false,
         };
         app.reload();
+        app.select_active_library_entry();
         app.sync_embedded_host();
         app.start_configured_wallpaper();
         app
+    }
+
+    fn select_active_library_entry(&mut self) {
+        let Some(path) = self.wallpaper_config.path.as_ref() else {
+            return;
+        };
+        if let Some(entry) = self
+            .wallpaper_library
+            .entries
+            .iter()
+            .find(|entry| entry.render_path.to_string_lossy() == path.as_str())
+        {
+            self.selected_wallpaper = Some(entry.id.clone());
+        }
+    }
+
+    fn save_wallpaper_library(&mut self) {
+        if let Err(error) = self.wallpaper_library.save(&self.wallpaper_library_path) {
+            self.notice = Some(format!("Biblioteca de wallpapers: {error}"));
+        }
+    }
+
+    fn ensure_wallpaper_texture(
+        &mut self,
+        ctx: &egui::Context,
+        entry: &WallpaperEntry,
+    ) -> Option<egui::TextureId> {
+        if let Some(texture) = self.wallpaper_textures.get(&entry.id) {
+            return Some(texture.id());
+        }
+        if self.wallpaper_preview_errors.contains_key(&entry.id) {
+            return None;
+        }
+        if entry.preview_source().is_none() {
+            return None;
+        }
+        match preview_image(entry, 480, 270) {
+            Ok(image) => {
+                let color = egui::ColorImage::from_rgba_unmultiplied(
+                    [image.width as usize, image.height as usize],
+                    &image.pixels,
+                );
+                let texture = ctx.load_texture(
+                    format!("paperpc-wallpaper-{}", entry.id),
+                    color,
+                    egui::TextureOptions::LINEAR,
+                );
+                let id = texture.id();
+                self.wallpaper_textures.insert(entry.id.clone(), texture);
+                Some(id)
+            }
+            Err(error) => {
+                self.wallpaper_preview_errors
+                    .insert(entry.id.clone(), error);
+                None
+            }
+        }
+    }
+
+    fn import_wallpaper_file(&mut self, path: PathBuf) {
+        match self.wallpaper_library.add_path(&path) {
+            Ok(entry) => {
+                self.selected_wallpaper = Some(entry.id.clone());
+                self.wallpaper_page = 0;
+                self.wallpaper_folder_filter = None;
+                self.wallpaper_textures.remove(&entry.id);
+                self.wallpaper_preview_errors.remove(&entry.id);
+                self.save_wallpaper_library();
+                let detail = entry
+                    .error
+                    .as_ref()
+                    .map(|error| format!(" ({error})"))
+                    .unwrap_or_default();
+                self.notice = Some(format!("Wallpaper adicionado: {}{detail}", entry.name));
+            }
+            Err(error) => self.notice = Some(format!("Adicionar wallpaper: {error}")),
+        }
+    }
+
+    fn import_wallpaper_folder(&mut self, folder: PathBuf) {
+        let before: BTreeSet<String> = self
+            .wallpaper_library
+            .entries
+            .iter()
+            .map(|entry| entry.id.clone())
+            .collect();
+        let mut progress = |_directory: &std::path::Path| {};
+        match self.wallpaper_library.add_folder(&folder, &mut progress) {
+            Ok(errors) => {
+                let added: Vec<WallpaperEntry> = self
+                    .wallpaper_library
+                    .entries
+                    .iter()
+                    .filter(|entry| !before.contains(&entry.id))
+                    .cloned()
+                    .collect();
+                if let Some(entry) = added.last() {
+                    self.selected_wallpaper = Some(entry.id.clone());
+                }
+                self.wallpaper_page = 0;
+                self.wallpaper_folder_filter = None;
+                self.wallpaper_textures.clear();
+                self.wallpaper_preview_errors.clear();
+                self.save_wallpaper_library();
+                let mut message =
+                    format!("Pasta adicionada: {} wallpaper(s) novo(s).", added.len());
+                if !errors.is_empty() {
+                    message.push_str(&format!(
+                        " {} erro(s); primeiro: {}",
+                        errors.len(),
+                        errors[0]
+                    ));
+                }
+                self.notice = Some(message);
+            }
+            Err(error) => self.notice = Some(format!("Adicionar pasta: {error}")),
+        }
+    }
+
+    fn apply_wallpaper_entry(&mut self, entry: &WallpaperEntry) {
+        if !entry.render_path.is_file() {
+            self.notice = Some(format!(
+                "Wallpaper indisponível: {}",
+                entry.render_path.display()
+            ));
+            return;
+        }
+        let render_text = entry.render_path.to_string_lossy().into_owned();
+        self.wallpaper_config.path = Some(render_text.clone());
+        self.wallpaper_path = render_text;
+        if let Some(mut config) = self.current_config() {
+            config.wallpaper = self.wallpaper_config.clone();
+            config.theme.mode = self.theme;
+            config.image.fit = self.image_fit;
+            if let Err(error) = self.store.apply(&config) {
+                self.notice = Some(format!("Wallpaper: {error}"));
+            } else {
+                self.reload();
+            }
+        }
+        if self.wallpaper_status.active() {
+            let _ = self.wallpaper.stop();
+        }
+        let options = WallpaperOptions::from_config(
+            &self.wallpaper_config,
+            self.settings.hardware_acceleration,
+        );
+        match self.wallpaper.start_with_options(&options) {
+            Ok(()) => {
+                self.notice = Some(format!("Wallpaper definido: {}", entry.name));
+            }
+            Err(error) => {
+                self.notice = Some(format!("Não foi possível iniciar o wallpaper: {error}"));
+            }
+        }
+        self.wallpaper_status = self.wallpaper.poll();
+    }
+
+    fn clear_active_wallpaper(&mut self) {
+        self.notice = match self.wallpaper.stop() {
+            Ok(()) => Some("Wallpaper removido do ambiente de trabalho.".to_owned()),
+            Err(error) => Some(format!("Não foi possível parar o wallpaper: {error}")),
+        };
+        self.wallpaper_config.path = None;
+        self.wallpaper_path.clear();
+        if let Some(mut config) = self.current_config() {
+            config.wallpaper = self.wallpaper_config.clone();
+            config.theme.mode = self.theme;
+            config.image.fit = self.image_fit;
+            if let Err(error) = self.store.apply(&config) {
+                self.notice = Some(format!("Wallpaper: {error}"));
+            } else {
+                self.reload();
+            }
+        }
+        self.wallpaper_status = self.wallpaper.poll();
+    }
+
+    fn remove_library_entry(&mut self, id: &str) {
+        let removed = self.wallpaper_library.entry(id).cloned();
+        if self.wallpaper_library.remove(id) {
+            self.wallpaper_textures.remove(id);
+            self.wallpaper_preview_errors.remove(id);
+            if removed.as_ref().is_some_and(|entry| {
+                self.wallpaper_config
+                    .path
+                    .as_deref()
+                    .is_some_and(|path| std::path::Path::new(path) == entry.render_path)
+            }) {
+                self.clear_active_wallpaper();
+            }
+            self.save_wallpaper_library();
+            if self.selected_wallpaper.as_deref() == Some(id) {
+                self.selected_wallpaper = self
+                    .wallpaper_library
+                    .entries
+                    .first()
+                    .map(|entry| entry.id.clone());
+            }
+            self.notice = Some("Wallpaper removido da biblioteca.".to_owned());
+        }
     }
 
     fn start_configured_wallpaper(&mut self) {
@@ -822,488 +1061,737 @@ impl SettingsApp {
 
     fn show_wallpaper_controls(&mut self, ui: &mut egui::Ui) {
         let en = self.settings.is_english();
-        ui.label(
-            RichText::new("WALLPAPER")
-                .size(10.0)
-                .strong()
-                .color(Color32::from_rgb(139, 165, 195)),
-        );
-        ui.add_space(8.0);
         let status = self.wallpaper_status.clone();
-        let active = status.active();
-        let monitor_count = monitors().map(|list| list.len()).unwrap_or(1);
-        let tint = self.material.tint;
-        let mut wp = self.wallpaper_config.clone();
-        let mut path = self.wallpaper_path.clone();
-        let mut action: Option<&'static str> = None;
-        card_frame(tint).show(ui, |ui| {
-            ui.label(
-                RichText::new(if en {
-                    "Wallpaper per monitor (image or MP4)"
-                } else {
-                    "Wallpaper por monitor (imagem ou MP4)"
-                })
-                .size(15.0)
-                .strong(),
-            );
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(format!(
-                    "{}: {}",
-                    if en { "Status" } else { "Estado" },
-                    wallpaper_status_label(&status, en)
-                ))
-                .color(Color32::from_rgb(163, 181, 203)),
-            );
-            ui.add_space(8.0);
-            ui.add_enabled_ui(!active, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(if en { "File:" } else { "Ficheiro:" });
-                    ui.add(
-                        egui::TextEdit::singleline(&mut path)
-                            .hint_text("C:\\caminho\\wallpaper.bmp, .png, .jpg ou .mp4")
-                            .desired_width(f32::INFINITY),
-                    );
-                });
-                ui.columns(2, |columns| {
-                    columns[0].label(if en { "Display" } else { "Display (monitor)" });
-                    egui::ComboBox::from_id_salt("wp-display")
-                        .selected_text(display_label(&wp.display, monitor_count, en))
-                        .width(columns[0].available_width())
-                        .show_ui(&mut columns[0], |ui| {
-                            ui.selectable_value(
-                                &mut wp.display,
-                                "all".to_owned(),
-                                if en {
-                                    format!("All displays ({monitor_count})")
-                                } else {
-                                    format!("Todos os ecrãs ({monitor_count})")
-                                },
-                            );
-                            for index in 1..=monitor_count {
-                                ui.selectable_value(
-                                    &mut wp.display,
-                                    index.to_string(),
-                                    if en {
-                                        format!("Display {index}")
-                                    } else {
-                                        format!("Ecrã {index}")
-                                    },
-                                );
-                            }
-                        });
-                    columns[1].label(if en { "Placement" } else { "Placement (posição)" });
-                    egui::ComboBox::from_id_salt("wp-placement")
-                        .selected_text(placement_label(wp.placement, en))
-                        .width(columns[1].available_width())
-                        .show_ui(&mut columns[1], |ui| {
-                            for placement in [
-                                WallpaperPlacement::Fill,
-                                WallpaperPlacement::Fit,
-                                WallpaperPlacement::Stretch,
-                                WallpaperPlacement::Center,
-                                WallpaperPlacement::Span,
-                            ] {
-                                ui.selectable_value(
-                                    &mut wp.placement,
-                                    placement,
-                                    placement_label(placement, en),
-                                );
-                            }
-                        });
-                });
-                ui.add_space(4.0);
-                ui.columns(3, |columns| {
-                    columns[0].label("FPS");
-                    egui::ComboBox::from_id_salt("wp-fps")
-                        .selected_text(fps_label(wp.fps, en))
-                        .width(columns[0].available_width())
-                        .show_ui(&mut columns[0], |ui| {
-                            for fps in [30u32, 60, 120, 0] {
-                                ui.selectable_value(&mut wp.fps, fps, fps_label(fps, en));
-                            }
-                        });
-                    columns[1].label(if en { "Quality" } else { "Qualidade" });
-                    egui::ComboBox::from_id_salt("wp-quality")
-                        .selected_text(quality_label(wp.quality, en))
-                        .width(columns[1].available_width())
-                        .show_ui(&mut columns[1], |ui| {
-                            for quality in [
-                                WallpaperQuality::Optimized,
-                                WallpaperQuality::High,
-                                WallpaperQuality::Low,
-                            ] {
-                                ui.selectable_value(
-                                    &mut wp.quality,
-                                    quality,
-                                    quality_label(quality, en),
-                                );
-                            }
-                        });
-                    columns[2].label("GPU");
-                    egui::ComboBox::from_id_salt("wp-gpu")
-                        .selected_text(gpu_label(wp.gpu, en))
-                        .width(columns[2].available_width())
-                        .show_ui(&mut columns[2], |ui| {
-                            for gpu in [
-                                WallpaperGpu::Auto,
-                                WallpaperGpu::Integrated,
-                                WallpaperGpu::Dedicated,
-                            ] {
-                                ui.selectable_value(&mut wp.gpu, gpu, gpu_label(gpu, en));
-                            }
-                        });
-                });
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.checkbox(
-                        &mut wp.sound,
-                        if en {
-                            "Sound (video audio)"
-                        } else {
-                            "Som (áudio de vídeo)"
-                        },
-                    );
-                    ui.add_enabled(
-                        wp.sound,
-                        egui::Slider::new(&mut wp.volume, 0..=100).text("Volume"),
-                    );
-                });
-                ui.horizontal(|ui| {
-                    ui.label(if en { "Shader effect" } else { "Efeito shader WGSL" });
-                    egui::ComboBox::from_id_salt("wp-effect")
-                        .selected_text(effect_label(&wp.effect, en))
-                        .width(220.0)
-                        .show_ui(ui, |ui| {
-                            for effect in WALLPAPER_EFFECTS {
-                                ui.selectable_value(
-                                    &mut wp.effect,
-                                    (*effect).to_owned(),
-                                    effect_label(effect, en),
-                                );
-                            }
-                        });
-                    ui.label(
-                        RichText::new(if en {
-                            "20 built-in variations"
-                        } else {
-                            "20 variações próprias"
-                        })
-                        .size(10.5)
-                        .color(Color32::from_rgb(145, 157, 175)),
-                    );
-                });
-                ui.label(
-                    RichText::new(if en {
-                        "Suggested sites: moewalls.com · motionbgs.com · desktophut.com"
-                    } else {
-                        "Sites sugeridos: moewalls.com · motionbgs.com · desktophut.com"
-                    })
-                    .size(10.5)
-                    .color(Color32::from_rgb(145, 157, 175)),
-                );
-            });
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                let can_start = !path.trim().is_empty();
-                if ui
-                    .add_enabled(
-                        can_start,
-                        egui::Button::new("Set wallpaper").fill(Color32::from_rgb(54, 117, 201)),
-                    )
-                    .clicked()
-                {
-                    action = Some("set");
-                }
-                if ui
-                    .add_enabled(
-                        active && !path.trim().is_empty(),
-                        egui::Button::new("Remove"),
-                    )
-                    .clicked()
-                {
-                    action = Some("remove");
-                }
-                if ui
-                    .add_enabled(
-                        active,
-                        egui::Button::new(if status.paused {
-                            if en { "Resume" } else { "Retomar" }
-                        } else if en {
-                            "Pause"
-                        } else {
-                            "Pausar"
-                        }),
-                    )
-                    .clicked()
-                {
-                    action = Some("pause");
-                }
-                if ui
-                    .add_enabled(active, egui::Button::new("Stop"))
-                    .clicked()
-                {
-                    action = Some("stop");
-                }
-            });
-            ui.add_space(8.0);
-            ui.separator();
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new("Traduzir pacote (.pkg/.tex) ou pasta de wallpapers com RePKG externo")
-                    .strong()
-                    .color(Color32::from_rgb(190, 210, 235)),
-            );
-            ui.horizontal(|ui| {
-                ui.label("Pacote ou pasta:");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.repkg_input)
-                        .hint_text("C:\\caminho\\scene.pkg ou C:\\caminho\\wallpapers")
-                        .desired_width(f32::INFINITY),
-                );
-            });
-            let can_convert =
-                !self.repkg_input.trim().is_empty() && self.library_job.is_none();
+        ui.horizontal(|ui| {
             if ui
-                .add_enabled(
-                    can_convert,
-                    egui::Button::new("Converter/analisar com RePKG"),
+                .add(
+                    egui::Button::new(RichText::new("Add wallpaper").strong())
+                        .fill(Color32::from_rgb(214, 94, 38)),
                 )
                 .clicked()
             {
-                let input = PathBuf::from(self.repkg_input.trim());
-                if input.is_dir() {
-                    match repkg::default_library_output_root() {
-                        Ok(output) => {
-                            let (sender, receiver) = mpsc::channel();
-                            thread::spawn(move || {
-                                let _ =
-                                    sender.send(library::convert_library(&input, &output, false));
-                            });
-                            self.library_job = Some(receiver);
-                            self.notice = Some(
-                                "Conversão/análise em lote iniciada em segundo plano…".to_owned(),
-                            );
-                        }
-                        Err(error) => {
-                            self.notice = Some(format!("Biblioteca: {error}"));
-                            self.library_report = None;
-                        }
-                    }
+                if let Some(path) = paperpc_platform_windows::system::pick_file_dialog(if en {
+                    "Add wallpaper"
                 } else {
-                    let result = repkg::default_output_dir(&input).and_then(|output| {
-                        let is_scene_pkg = input
-                            .file_name()
-                            .and_then(|name| name.to_str())
-                            .is_some_and(|name| name.eq_ignore_ascii_case("scene.pkg"));
-                        if let Some(parent) = input
-                            .parent()
-                            .filter(|dir| is_scene_pkg && dir.join("project.json").is_file())
-                        {
-                            library::convert_project(parent, &output, false).and_then(|analysis| {
-                                if let Some(error) = analysis.conversion.error {
-                                    return Err(error);
-                                }
-                                let conversion = analysis.conversion;
-                                Ok((
-                                    analysis.render_support,
-                                    analysis.notes,
-                                    ConversionReport {
-                                        output_dir: conversion.output_dir,
-                                        images: conversion.images,
-                                        gifs: conversion.gifs,
-                                        videos: conversion.videos,
-                                        other_files: conversion.other_files,
-                                        log_tail: String::new(),
-                                    },
-                                ))
-                            })
-                        } else {
-                            repkg::convert(&input, &output).map(|report| {
-                                (String::new(), Vec::new(), report)
-                            })
-                        }
-                    });
-                    match result {
-                        Ok((support, notes, report)) => {
-                            let mut message = format!("RePKG: {}", report.summary());
-                            if !support.is_empty() {
-                                message.push_str(&format!(" | {support}"));
-                            }
-                            if let Some(note) = notes.first() {
-                                message.push_str(&format!(" | {note}"));
-                            }
-                            self.notice = Some(message);
-                            self.repkg_report = Some(report);
-                            self.library_report = None;
-                        }
-                        Err(error) => {
-                            self.notice = Some(format!("RePKG: {error}"));
-                            self.repkg_report = None;
-                        }
-                    }
+                    "Adicionar wallpaper"
+                }) {
+                    self.import_wallpaper_file(path);
                 }
             }
-            if self.library_job.is_some() {
-                ui.small("Conversão/análise em lote em curso; podes continuar a usar a UI.");
-            }
-            let library_view = self.library_report.as_ref().map(|report| {
-                let entries = report
-                    .wallpapers
-                    .iter()
-                    .take(16)
-                    .map(|wallpaper| {
-                        (
-                            wallpaper
-                                .title
-                                .clone()
-                                .unwrap_or_else(|| wallpaper.folder_name.clone()),
-                            wallpaper.project_type.clone(),
-                            wallpaper.render_support.clone(),
-                            wallpaper.conversion.recommended_image.clone(),
-                        )
-                    })
-                    .collect::<Vec<_>>();
-                (report.summary(), report.output_root.clone(), entries)
-            });
-            if let Some((summary, output_root, entries)) = library_view {
-                ui.label(format!("Saída da biblioteca: {}", output_root.display()));
-                ui.label(summary);
-                ui.label(format!(
-                    "Relatório: {}",
-                    output_root.join("paperpc-library.json").display()
-                ));
-                for (title, kind, support, recommended) in entries {
-                    ui.horizontal(|ui| {
-                        ui.label(format!("{title} [{kind} | {support}]"));
-                        if let Some(image) = recommended {
-                            if ui.small_button("Usar imagem").clicked() {
-                                path = image.display().to_string();
-                                self.notice = Some(format!(
-                                    "Wallpaper definido para {}",
-                                    image.display()
-                                ));
-                            }
-                        }
-                    });
-                }
-                if self.library_report.as_ref().is_some_and(|report| report.total > 16) {
-                    ui.small("Lista limitada a 16 entradas; consulta paperpc-library.json para todas.");
+            if ui.button("Add folder").clicked() {
+                if let Some(folder) = paperpc_platform_windows::system::pick_folder_dialog(if en {
+                    "Add wallpapers folder"
+                } else {
+                    "Adicionar pasta de wallpapers"
+                }) {
+                    self.import_wallpaper_folder(folder);
                 }
             }
-            if let Some(report) = self.repkg_report.clone() {
-                ui.label(format!("Saída: {}", report.output_dir.display()));
-                ui.label(report.summary());
-                if report.images.is_empty() {
-                    ui.small("Nenhuma imagem estática PNG/BMP/JPG extraída.");
-                }
-                for image in report.images.iter().take(8) {
-                    let label = image
-                        .file_name()
-                        .and_then(|name| name.to_str())
-                        .unwrap_or("imagem");
-                    if ui
-                        .small_button(format!("Usar {label} como wallpaper"))
-                        .clicked()
-                    {
-                        path = image.display().to_string();
-                        self.notice = Some(format!(
-                            "Wallpaper definido para {}",
-                            image.display()
-                        ));
-                    }
-                }
-                for video in report.videos.iter().take(8) {
-                    let label = video
-                        .file_name()
-                        .and_then(|name| name.to_str())
-                        .unwrap_or("vídeo");
-                    if ui
-                        .small_button(format!("Usar {label} como wallpaper"))
-                        .clicked()
-                    {
-                        path = video.display().to_string();
-                        self.notice = Some(format!(
-                            "Wallpaper definido para {}",
-                            video.display()
-                        ));
-                    }
-                }
-                if !report.gifs.is_empty() {
-                    ui.small("GIFs foram extraídos para a pasta de saída, mas ainda não são reproduzidos.");
-                }
+            if ui
+                .button(if en {
+                    "Where to find wallpapers"
+                } else {
+                    "Onde encontrar wallpapers"
+                })
+                .clicked()
+            {
+                self.show_wallpaper_sites = !self.show_wallpaper_sites;
             }
+            let _ = &status;
+        });
+        if self.show_wallpaper_sites {
             ui.add_space(4.0);
-            ui.small(
-                "Aceita BMP, PNG, JPEG e vídeo MP4; o overlay pode cobrir os ícones e não altera o wallpaper do Windows. \
-                 Pausar é uma preferência manual separada de fullscreen/energia.",
+            ui.label(
+                RichText::new(
+                    "Sites sugeridos: moewalls.com · motionbgs.com · desktophut.com (descarrega os teus próprios wallpapers)",
+                )
+                .size(11.0)
+                .color(Color32::from_rgb(145, 157, 175)),
             );
-            ui.small(
-                "RePKG é uma CLI externa local (MIT) que interpreta .pkg/.tex por engenharia reversa independente; \
-                 não é distribuída pelo PaperPC e não executa shaders .dxs nem cenas animadas.",
+        }
+        ui.add_space(8.0);
+        let total_w = ui.available_width();
+        let right_w = (total_w * 0.36)
+            .clamp(310.0, 430.0)
+            .min((total_w - 300.0).max(260.0));
+        let left_w = (total_w - right_w - 16.0).max(280.0);
+        let panel_height = ui.available_height().max(560.0);
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(
+                Vec2::new(left_w, panel_height),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    self.show_wallpaper_library_panel(ui, left_w);
+                },
+            );
+            ui.add_space(16.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(right_w, panel_height),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    self.show_selected_wallpaper_panel(ui, right_w, &status);
+                },
             );
         });
-        self.wallpaper_config = wp;
-        self.wallpaper_path = path;
-        match action {
-            Some("set") => {
-                let trimmed = self.wallpaper_path.trim().to_owned();
-                self.wallpaper_config.path = if trimmed.is_empty() {
-                    None
-                } else {
-                    Some(trimmed)
-                };
-                if self.wallpaper_status.active() {
-                    let _ = self.wallpaper.stop();
-                }
-                let next_config = self.wallpaper_config.clone();
-                if let Some(mut config) = self.current_config() {
-                    config.wallpaper = next_config.clone();
-                    config.theme.mode = self.theme;
-                    config.image.fit = self.image_fit;
-                    if let Err(error) = self.store.apply(&config) {
-                        self.notice = Some(format!("Wallpaper: {error}"));
+        ui.add_space(10.0);
+        ui.separator();
+        ui.add_space(4.0);
+        let running = if en {
+            format!("{} playing/paused monitor(s)", status.running)
+        } else {
+            format!("{} monitor(es) em reprodução/pausa", status.running)
+        };
+        ui.label(
+            RichText::new(format!(
+                "{} · {} · {}",
+                wallpaper_status_label(&status, en),
+                running,
+                if self.wallpaper_config.sound {
+                    if en {
+                        "Sound: On"
                     } else {
-                        self.reload();
+                        "Som: Ligado"
                     }
+                } else if en {
+                    "Sound: Off"
+                } else {
+                    "Som: Desligado"
                 }
-                let options = WallpaperOptions::from_config(
-                    &next_config,
-                    self.settings.hardware_acceleration,
-                );
-                match self.wallpaper.start_with_options(&options) {
-                    Ok(()) => {
-                        if self.notice.is_none() {
-                            self.notice = Some("Wallpaper definido e iniciado.".to_owned());
+            ))
+            .size(11.0),
+        );
+        if let Some(entry) = self
+            .selected_wallpaper
+            .as_deref()
+            .and_then(|id| self.wallpaper_library.entry(id))
+            .cloned()
+        {
+            ui.label(
+                RichText::new(format!(
+                    "{} · FPS configurado: {}{}",
+                    format_entry_summary(&entry, en),
+                    fps_label(self.wallpaper_config.fps, en),
+                    if entry.shader_count > 0 {
+                        format!(" · {} shader(s)", entry.shader_count)
+                    } else {
+                        String::new()
+                    }
+                ))
+                .size(10.0)
+                .color(Color32::from_rgb(150, 156, 170)),
+            );
+        }
+    }
+
+    fn show_wallpaper_library_panel(&mut self, ui: &mut egui::Ui, width: f32) {
+        let en = self.settings.is_english();
+        ui.label(
+            RichText::new(if en { "Library" } else { "Biblioteca" })
+                .size(20.0)
+                .strong(),
+        );
+        ui.label(
+            RichText::new(if en {
+                "Bring your own live wallpapers."
+            } else {
+                "Adiciona os teus wallpapers (imagens, vídeo, GIF, PKG ou projetos)."
+            })
+            .size(10.5)
+            .color(Color32::from_rgb(150, 156, 170)),
+        );
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let search_w = (width * 0.42).clamp(130.0, 250.0);
+            ui.add(
+                egui::TextEdit::singleline(&mut self.wallpaper_search)
+                    .hint_text(if en {
+                        "Search by filename"
+                    } else {
+                        "Pesquisar por nome"
+                    })
+                    .desired_width(search_w),
+            );
+            egui::ComboBox::from_id_salt("wallpaper-sort")
+                .selected_text(self.wallpaper_sort.label(en))
+                .width(150.0)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut self.wallpaper_sort,
+                        WallpaperSort::Newest,
+                        WallpaperSort::Newest.label(en),
+                    );
+                    ui.selectable_value(
+                        &mut self.wallpaper_sort,
+                        WallpaperSort::Name,
+                        WallpaperSort::Name.label(en),
+                    );
+                    ui.selectable_value(
+                        &mut self.wallpaper_sort,
+                        WallpaperSort::Size,
+                        WallpaperSort::Size.label(en),
+                    );
+                });
+        });
+        let folders: BTreeSet<PathBuf> = self
+            .wallpaper_library
+            .entries
+            .iter()
+            .map(|entry| entry.folder.clone())
+            .collect();
+        if self
+            .wallpaper_folder_filter
+            .as_ref()
+            .is_some_and(|folder| !folders.contains(folder))
+        {
+            self.wallpaper_folder_filter = None;
+        }
+        egui::ComboBox::from_id_salt("wallpaper-folder")
+            .selected_text(
+                self.wallpaper_folder_filter
+                    .as_ref()
+                    .map(|folder| folder_label(folder))
+                    .unwrap_or_else(|| {
+                        if en {
+                            "All folders".to_owned()
+                        } else {
+                            "Todas as pastas".to_owned()
                         }
-                    }
-                    Err(error) => {
-                        self.notice =
-                            Some(format!("Não foi possível iniciar o wallpaper: {error}"));
-                    }
+                    }),
+            )
+            .width((width - 8.0).max(160.0))
+            .show_ui(ui, |ui| {
+                ui.selectable_value(
+                    &mut self.wallpaper_folder_filter,
+                    None,
+                    if en { "All folders" } else { "Todas as pastas" },
+                );
+                for folder in &folders {
+                    ui.selectable_value(
+                        &mut self.wallpaper_folder_filter,
+                        Some(folder.clone()),
+                        folder_label(folder),
+                    );
                 }
-                self.wallpaper_status = self.wallpaper.poll();
+            });
+        ui.add_space(6.0);
+
+        let query = self.wallpaper_search.trim().to_lowercase();
+        let mut entries: Vec<WallpaperEntry> = self
+            .wallpaper_library
+            .entries
+            .iter()
+            .filter(|entry| {
+                let matches_query = query.is_empty()
+                    || entry.name.to_lowercase().contains(&query)
+                    || entry
+                        .render_path
+                        .to_string_lossy()
+                        .to_lowercase()
+                        .contains(&query);
+                let matches_folder = self
+                    .wallpaper_folder_filter
+                    .as_ref()
+                    .is_none_or(|folder| &entry.folder == folder);
+                matches_query && matches_folder
+            })
+            .cloned()
+            .collect();
+        match self.wallpaper_sort {
+            WallpaperSort::Newest => entries.sort_by(|a, b| {
+                b.added_at
+                    .cmp(&a.added_at)
+                    .then_with(|| a.name.cmp(&b.name))
+            }),
+            WallpaperSort::Name => {
+                entries.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
             }
-            Some("remove") => {
-                if let Err(error) = self.wallpaper.stop() {
-                    self.notice = Some(format!("Não foi possível parar o wallpaper: {error}"));
-                } else {
-                    self.notice = Some("Wallpaper removido.".to_owned());
-                }
-                self.wallpaper_config.path = None;
-                self.wallpaper_path.clear();
-                if let Some(mut config) = self.current_config() {
-                    config.wallpaper = self.wallpaper_config.clone();
-                    config.theme.mode = self.theme;
-                    config.image.fit = self.image_fit;
-                    if let Err(error) = self.store.apply(&config) {
-                        self.notice = Some(format!("Wallpaper: {error}"));
+            WallpaperSort::Size => entries.sort_by(|a, b| {
+                b.file_size
+                    .cmp(&a.file_size)
+                    .then_with(|| a.name.cmp(&b.name))
+            }),
+        }
+        if entries.is_empty() {
+            card_frame(self.material.tint).show(ui, |ui| {
+                ui.label(
+                    RichText::new(if self.wallpaper_library.entries.is_empty() {
+                        if en {
+                            "Your library is empty. Use Add wallpaper or Add folder."
+                        } else {
+                            "A biblioteca está vazia. Usa Add wallpaper ou Add folder."
+                        }
+                    } else if en {
+                        "No wallpapers match the search/filter."
                     } else {
-                        self.reload();
+                        "Nenhum wallpaper corresponde à pesquisa/filtro."
+                    })
+                    .size(12.0),
+                );
+            });
+            return;
+        }
+        let page_size = 24usize;
+        let pages = entries.len().div_ceil(page_size).max(1);
+        if self.wallpaper_page >= pages {
+            self.wallpaper_page = pages - 1;
+        }
+        let start = self.wallpaper_page * page_size;
+        let end = (start + page_size).min(entries.len());
+        let page_entries: Vec<WallpaperEntry> = entries[start..end].to_vec();
+        let ctx = ui.ctx().clone();
+        for entry in &page_entries {
+            let _ = self.ensure_wallpaper_texture(&ctx, entry);
+        }
+
+        let dark = UI_DARK.load(Ordering::Acquire);
+        let tile_w = 146.0_f32;
+        let tile_h = 124.0_f32;
+        let gap = 10.0_f32;
+        let cols = (((width + gap) / (tile_w + gap)).floor() as usize).max(1);
+        let mut clicked_selection: Option<String> = None;
+        for chunk in page_entries.chunks(cols) {
+            ui.horizontal(|ui| {
+                for entry in chunk {
+                    let selected = self.selected_wallpaper.as_deref() == Some(entry.id.as_str());
+                    let active_entry =
+                        self.wallpaper_status.active()
+                            && self.wallpaper_config.path.as_deref().is_some_and(|path| {
+                                std::path::Path::new(path) == entry.render_path
+                            });
+                    let texture_id = self
+                        .wallpaper_textures
+                        .get(&entry.id)
+                        .map(|texture| texture.id());
+                    let (rect, response) =
+                        ui.allocate_exact_size(Vec2::new(tile_w, tile_h), egui::Sense::click());
+                    let painter = ui.painter_at(rect);
+                    let background = if dark {
+                        Color32::from_rgb(28, 29, 34)
+                    } else {
+                        Color32::from_rgb(255, 255, 255)
+                    };
+                    let border = if selected {
+                        Color32::from_rgb(232, 108, 48)
+                    } else if response.hovered() {
+                        Color32::from_rgb(120, 132, 152)
+                    } else if dark {
+                        Color32::from_rgb(55, 58, 68)
+                    } else {
+                        Color32::from_rgb(205, 212, 224)
+                    };
+                    painter.rect(
+                        rect,
+                        CornerRadius::same(9),
+                        background,
+                        Stroke::new(if selected { 2.0_f32 } else { 1.0_f32 }, border),
+                        egui::StrokeKind::Inside,
+                    );
+                    let thumb_rect = egui::Rect::from_min_max(
+                        egui::pos2(rect.left() + 6.0, rect.top() + 6.0),
+                        egui::pos2(rect.right() - 6.0, rect.top() + 86.0),
+                    );
+                    painter.rect_filled(
+                        thumb_rect,
+                        CornerRadius::same(6),
+                        Color32::from_rgb(10, 11, 15),
+                    );
+                    if let Some(texture_id) = texture_id {
+                        painter.image(
+                            texture_id,
+                            thumb_rect,
+                            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                            Color32::WHITE,
+                        );
+                    } else {
+                        painter.text(
+                            thumb_rect.center(),
+                            egui::Align2::CENTER_CENTER,
+                            if en { "No preview" } else { "Sem preview" },
+                            egui::FontId::proportional(10.0),
+                            Color32::from_rgb(145, 152, 166),
+                        );
+                    }
+                    if active_entry {
+                        let badge_rect = egui::Rect::from_min_size(
+                            egui::pos2(thumb_rect.right() - 48.0, thumb_rect.top() + 5.0),
+                            Vec2::new(43.0, 17.0),
+                        );
+                        painter.rect_filled(
+                            badge_rect,
+                            CornerRadius::same(4),
+                            Color32::from_rgb(224, 104, 42),
+                        );
+                        painter.text(
+                            badge_rect.center(),
+                            egui::Align2::CENTER_CENTER,
+                            if en { "Active" } else { "Ativo" },
+                            egui::FontId::proportional(9.0),
+                            Color32::WHITE,
+                        );
+                    }
+                    let text_color = ui
+                        .visuals()
+                        .override_text_color
+                        .unwrap_or_else(|| ui.visuals().text_color());
+                    painter.text(
+                        egui::pos2(rect.left() + 8.0, rect.bottom() - 22.0),
+                        egui::Align2::LEFT_CENTER,
+                        truncate_with_ellipsis(&entry.name, 19),
+                        egui::FontId::proportional(11.0),
+                        text_color,
+                    );
+                    painter.text(
+                        egui::pos2(rect.left() + 8.0, rect.bottom() - 8.0),
+                        egui::Align2::LEFT_CENTER,
+                        format!(
+                            "{} · {}x{}",
+                            media_kind_label(&entry.kind, en),
+                            entry.width,
+                            entry.height
+                        ),
+                        egui::FontId::proportional(8.8),
+                        Color32::from_rgb(140, 147, 160),
+                    );
+                    if response.clicked() {
+                        clicked_selection = Some(entry.id.clone());
                     }
                 }
-                self.wallpaper_status = self.wallpaper.poll();
+            });
+            ui.add_space(gap);
+        }
+        if let Some(id) = clicked_selection {
+            self.selected_wallpaper = Some(id);
+        }
+        ui.add_space(2.0);
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(
+                    self.wallpaper_page > 0,
+                    egui::Button::new(if en { "Previous" } else { "Anterior" }),
+                )
+                .clicked()
+            {
+                self.wallpaper_page -= 1;
             }
+            if ui
+                .add_enabled(
+                    self.wallpaper_page + 1 < pages,
+                    egui::Button::new(if en { "Next" } else { "Seguinte" }),
+                )
+                .clicked()
+            {
+                self.wallpaper_page += 1;
+            }
+            ui.label(format!(
+                "{} {} {}",
+                if en { "Page" } else { "Página" },
+                self.wallpaper_page + 1,
+                if en {
+                    format!("of {pages}")
+                } else {
+                    format!("de {pages}")
+                }
+            ));
+        });
+    }
+
+    fn show_selected_wallpaper_panel(
+        &mut self,
+        ui: &mut egui::Ui,
+        width: f32,
+        status: &WallpaperStatus,
+    ) {
+        let en = self.settings.is_english();
+        let monitor_count = monitors().map(|list| list.len()).unwrap_or(1);
+        let Some(entry) = self
+            .selected_wallpaper
+            .as_deref()
+            .and_then(|id| self.wallpaper_library.entry(id))
+            .cloned()
+        else {
+            ui.label(
+                RichText::new(if en {
+                    "Selected wallpaper"
+                } else {
+                    "Wallpaper selecionado"
+                })
+                .size(16.0)
+                .strong(),
+            );
+            ui.label(
+                RichText::new(if en {
+                    "Select or add a wallpaper to preview it."
+                } else {
+                    "Seleciona ou adiciona um wallpaper para ver o preview."
+                })
+                .size(11.0)
+                .color(Color32::from_rgb(150, 156, 170)),
+            );
+            return;
+        };
+        let ctx = ui.ctx().clone();
+        let preview_id = self.ensure_wallpaper_texture(&ctx, &entry);
+
+        ui.label(
+            RichText::new(if en {
+                "Selected wallpaper"
+            } else {
+                "Wallpaper selecionado"
+            })
+            .size(16.0)
+            .strong(),
+        );
+        ui.add_space(4.0);
+        let preview_h = (width * 0.56).clamp(150.0, 230.0);
+        let (preview_rect, _) =
+            ui.allocate_exact_size(Vec2::new(width, preview_h), egui::Sense::hover());
+        let painter = ui.painter_at(preview_rect);
+        painter.rect_filled(
+            preview_rect,
+            CornerRadius::same(8),
+            Color32::from_rgb(10, 11, 15),
+        );
+        if let Some(texture_id) = preview_id {
+            painter.image(
+                texture_id,
+                preview_rect.shrink(2.0),
+                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
+        } else {
+            let error_text = self
+                .wallpaper_preview_errors
+                .get(&entry.id)
+                .cloned()
+                .unwrap_or_else(|| {
+                    if en {
+                        "No preview available".to_owned()
+                    } else {
+                        "Sem pré-visualização disponível".to_owned()
+                    }
+                });
+            painter.text(
+                preview_rect.center(),
+                egui::Align2::CENTER_CENTER,
+                truncate_with_ellipsis(&error_text, 42),
+                egui::FontId::proportional(10.5),
+                Color32::from_rgb(150, 156, 170),
+            );
+        }
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(truncate_with_ellipsis(&entry.name, 38))
+                .size(12.5)
+                .strong(),
+        );
+        ui.label(
+            RichText::new(format_entry_summary(&entry, en))
+                .size(10.0)
+                .color(Color32::from_rgb(150, 156, 170)),
+        );
+        if let Some(error) = &entry.error {
+            ui.label(
+                RichText::new(error)
+                    .size(10.0)
+                    .color(Color32::from_rgb(242, 156, 120)),
+            );
+        }
+        if !entry.details.is_empty() {
+            ui.label(
+                RichText::new(&entry.details)
+                    .size(10.0)
+                    .color(Color32::from_rgb(150, 156, 170)),
+            );
+        }
+        ui.add_space(6.0);
+
+        let mut wp = self.wallpaper_config.clone();
+        let tint = self.material.tint;
+        card_frame(tint).show(ui, |ui| {
+            ui.label(if en { "Display" } else { "Display (monitor)" });
+            egui::ComboBox::from_id_salt("wp-library-display")
+                .selected_text(display_label(&wp.display, monitor_count, en))
+                .width(ui.available_width())
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut wp.display,
+                        "all".to_owned(),
+                        if en {
+                            format!("All displays ({monitor_count})")
+                        } else {
+                            format!("Todos os ecrãs ({monitor_count})")
+                        },
+                    );
+                    for index in 1..=monitor_count {
+                        ui.selectable_value(
+                            &mut wp.display,
+                            index.to_string(),
+                            if en {
+                                format!("Display {index}")
+                            } else {
+                                format!("Ecrã {index}")
+                            },
+                        );
+                    }
+                });
+            ui.add_space(4.0);
+            ui.label(if en {
+                "Placement"
+            } else {
+                "Placement (posição)"
+            });
+            egui::ComboBox::from_id_salt("wp-library-placement")
+                .selected_text(placement_label(wp.placement, en))
+                .width(ui.available_width())
+                .show_ui(ui, |ui| {
+                    for placement in [
+                        WallpaperPlacement::Fill,
+                        WallpaperPlacement::Fit,
+                        WallpaperPlacement::Stretch,
+                        WallpaperPlacement::Center,
+                        WallpaperPlacement::Span,
+                    ] {
+                        ui.selectable_value(
+                            &mut wp.placement,
+                            placement,
+                            placement_label(placement, en),
+                        );
+                    }
+                });
+            ui.add_space(4.0);
+            ui.columns(2, |columns| {
+                columns[0].label("FPS");
+                egui::ComboBox::from_id_salt("wp-library-fps")
+                    .selected_text(fps_label(wp.fps, en))
+                    .width(columns[0].available_width())
+                    .show_ui(&mut columns[0], |ui| {
+                        for fps in [30u32, 60, 120, 0] {
+                            ui.selectable_value(&mut wp.fps, fps, fps_label(fps, en));
+                        }
+                    });
+                columns[1].label(if en { "Quality" } else { "Qualidade" });
+                egui::ComboBox::from_id_salt("wp-library-quality")
+                    .selected_text(quality_label(wp.quality, en))
+                    .width(columns[1].available_width())
+                    .show_ui(&mut columns[1], |ui| {
+                        for quality in [
+                            WallpaperQuality::Optimized,
+                            WallpaperQuality::High,
+                            WallpaperQuality::Low,
+                        ] {
+                            ui.selectable_value(
+                                &mut wp.quality,
+                                quality,
+                                quality_label(quality, en),
+                            );
+                        }
+                    });
+            });
+            ui.add_space(4.0);
+            ui.label("GPU");
+            egui::ComboBox::from_id_salt("wp-library-gpu")
+                .selected_text(gpu_label(wp.gpu, en))
+                .width(ui.available_width())
+                .show_ui(ui, |ui| {
+                    for gpu in [
+                        WallpaperGpu::Auto,
+                        WallpaperGpu::Integrated,
+                        WallpaperGpu::Dedicated,
+                    ] {
+                        ui.selectable_value(&mut wp.gpu, gpu, gpu_label(gpu, en));
+                    }
+                });
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut wp.sound, if en { "Sound" } else { "Som" });
+                ui.add_enabled(
+                    wp.sound,
+                    egui::Slider::new(&mut wp.volume, 0..=100).show_value(false),
+                );
+                ui.label(format!("{}%", wp.volume));
+            });
+            ui.add_space(4.0);
+            ui.label(if en {
+                "Shader effect"
+            } else {
+                "Efeito shader WGSL"
+            });
+            egui::ComboBox::from_id_salt("wp-library-effect")
+                .selected_text(effect_label(&wp.effect, en))
+                .width(ui.available_width())
+                .show_ui(ui, |ui| {
+                    for effect in WALLPAPER_EFFECTS {
+                        ui.selectable_value(
+                            &mut wp.effect,
+                            (*effect).to_owned(),
+                            effect_label(effect, en),
+                        );
+                    }
+                });
+        });
+        self.wallpaper_config = wp;
+        ui.add_space(8.0);
+        let mut action: Option<&'static str> = None;
+        let can_set = entry.exists();
+        if ui
+            .add_enabled(
+                can_set,
+                egui::Button::new(
+                    RichText::new(if en { "Set wallpaper" } else { "Set wallpaper" }).strong(),
+                )
+                .fill(Color32::from_rgb(214, 94, 38)),
+            )
+            .clicked()
+        {
+            action = Some("set");
+        }
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(status.active(), egui::Button::new("Remove"))
+                .clicked()
+            {
+                action = Some("remove");
+            }
+            if ui
+                .add_enabled(
+                    status.active(),
+                    egui::Button::new(if status.paused {
+                        if en {
+                            "Resume"
+                        } else {
+                            "Retomar"
+                        }
+                    } else if en {
+                        "Pause"
+                    } else {
+                        "Pausar"
+                    }),
+                )
+                .clicked()
+            {
+                action = Some("pause");
+            }
+            if ui
+                .add_enabled(status.active(), egui::Button::new("Stop"))
+                .clicked()
+            {
+                action = Some("stop");
+            }
+        });
+        if ui
+            .button(if en {
+                "Remove from library"
+            } else {
+                "Remover da biblioteca"
+            })
+            .clicked()
+        {
+            action = Some("delete");
+        }
+        match action {
+            Some("set") => self.apply_wallpaper_entry(&entry),
+            Some("remove") => self.clear_active_wallpaper(),
             Some("pause") => {
                 self.wallpaper.toggle_pause();
                 self.wallpaper_status = self.wallpaper.poll();
@@ -1315,9 +1803,9 @@ impl SettingsApp {
                 };
                 self.wallpaper_status = self.wallpaper.poll();
             }
+            Some("delete") => self.remove_library_entry(&entry.id),
             _ => {}
         }
-        ui.add_space(14.0);
     }
 
     fn show_wallpapers(&mut self, ui: &mut egui::Ui) {
@@ -2898,32 +3386,6 @@ impl eframe::App for SettingsApp {
         if self.wallpaper_status.active() {
             ctx.request_repaint_after(Duration::from_millis(500));
         }
-        let library_job_result = self.library_job.as_ref().map(mpsc::Receiver::try_recv);
-        match library_job_result {
-            Some(Ok(result)) => {
-                self.library_job = None;
-                match result {
-                    Ok(report) => {
-                        self.notice = Some(format!("Biblioteca: {}", report.summary()));
-                        self.library_report = Some(report);
-                        self.repkg_report = None;
-                    }
-                    Err(error) => {
-                        self.notice = Some(format!("Biblioteca: {error}"));
-                        self.library_report = None;
-                    }
-                }
-            }
-            Some(Err(mpsc::TryRecvError::Empty)) => {
-                ctx.request_repaint_after(Duration::from_millis(200));
-            }
-            Some(Err(mpsc::TryRecvError::Disconnected)) => {
-                self.library_job = None;
-                self.notice = Some("A análise da biblioteca terminou sem resultado.".to_owned());
-            }
-            None => {}
-        }
-
         if ctx.input(|input| input.viewport().close_requested())
             && !self.quit_requested.load(Ordering::Acquire)
             && self.settings.system_tray
@@ -2998,6 +3460,46 @@ impl eframe::App for SettingsApp {
     }
 }
 
+fn install_unicode_fallback_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    let mut installed = false;
+    let families: [(&str, &[&str]); 2] = [
+        (
+            "paperpc-cjk",
+            &["msyh.ttc", "msyh.ttf", "simsun.ttc", "malgun.ttf"],
+        ),
+        ("paperpc-symbols", &["seguisym.ttf"]),
+    ];
+    for (name, candidates) in families {
+        let Some(bytes) = candidates.iter().find_map(|file| {
+            std::fs::read(
+                std::path::Path::new(
+                    &std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".to_owned()),
+                )
+                .join("Fonts")
+                .join(file),
+            )
+            .ok()
+        }) else {
+            continue;
+        };
+        fonts
+            .font_data
+            .insert(name.to_owned(), Arc::new(egui::FontData::from_owned(bytes)));
+        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+            if let Some(list) = fonts.families.get_mut(&family) {
+                if !list.iter().any(|existing| existing == name) {
+                    list.push(name.to_owned());
+                }
+            }
+        }
+        installed = true;
+    }
+    if installed {
+        ctx.set_fonts(fonts);
+    }
+}
+
 pub fn run(store_path: PathBuf, minimized: bool, settings_path: PathBuf) -> Result<(), String> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -3011,7 +3513,8 @@ pub fn run(store_path: PathBuf, minimized: bool, settings_path: PathBuf) -> Resu
     eframe::run_native(
         "PaperPC",
         options,
-        Box::new(move |_| {
+        Box::new(move |creation| {
+            install_unicode_fallback_fonts(&creation.egui_ctx);
             let (tray, tray_menu) = build_tray()
                 .map_err(|error| std::io::Error::new(std::io::ErrorKind::Other, error))?;
             Ok(Box::new(SettingsApp::new(
@@ -3035,6 +3538,45 @@ impl Drop for SettingsApp {
             eprintln!("Não foi possível terminar o wallpaper ao sair: {error}");
         }
     }
+}
+
+fn folder_label(folder: &std::path::Path) -> String {
+    folder
+        .file_name()
+        .and_then(|value| value.to_str())
+        .map(str::to_owned)
+        .unwrap_or_else(|| folder.display().to_string())
+}
+
+fn media_kind_label(kind: &str, en: bool) -> &'static str {
+    match (kind, en) {
+        ("video", false) => "Vídeo",
+        ("video", true) => "Video",
+        ("gif", _) => "GIF",
+        (_, false) => "Imagem",
+        (_, true) => "Image",
+    }
+}
+
+fn format_duration_ms(ms: u64) -> String {
+    let total_secs = ms / 1000;
+    format!("{}:{:02}", total_secs / 60, total_secs % 60)
+}
+
+fn format_entry_summary(entry: &WallpaperEntry, _en: bool) -> String {
+    let mut parts = vec![format!("{}x{}", entry.width, entry.height)];
+    if let Some(fps) = entry.source_fps {
+        parts.push(format!("{fps:.0} FPS"));
+    }
+    if let Some(codec) = &entry.codec {
+        parts.push(codec.clone());
+    }
+    if let Some(duration) = entry.duration_ms {
+        parts.push(format_duration_ms(duration));
+    }
+    parts.push(format!("{:.1} MB", entry.file_size as f64 / 1_048_576.0));
+    parts.push(entry.source_type.clone());
+    parts.join(" · ")
 }
 
 fn wallpaper_status_label(status: &WallpaperStatus, en: bool) -> String {

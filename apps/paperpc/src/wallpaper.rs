@@ -22,6 +22,7 @@ use paperpc_renderer::image::RgbaImage;
 use paperpc_renderer::{decode_bmp, decode_jpeg, decode_png, uv, UvTransform};
 use paperpc_renderer_gpu::{effect_index, GpuRenderer, RendererPreferences};
 
+use crate::gif::{decode_gif_file, decode_gif_first_frame, GifImage};
 use crate::report_render_stats;
 
 /// Alteração planeada para o monitor de um worker.
@@ -127,23 +128,120 @@ impl WallpaperOptions {
     }
 }
 
-fn is_video_path(path: &Path) -> bool {
+fn extension_lower(path: &Path) -> String {
     path.extension()
         .and_then(|value| value.to_str())
-        .is_some_and(|extension| {
-            matches!(
-                extension.to_ascii_lowercase().as_str(),
-                "mp4" | "m4v" | "mov"
-            )
-        })
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default()
 }
 
-fn decode_image_file(path: &Path, bytes: &[u8]) -> Result<RgbaImage, String> {
-    let extension = path
-        .extension()
-        .and_then(|value| value.to_str())
-        .map(str::to_ascii_lowercase)
-        .unwrap_or_default();
+fn read_magic(path: &Path) -> [u8; 16] {
+    use std::io::Read;
+    let mut magic = [0u8; 16];
+    if let Ok(mut file) = std::fs::File::open(path) {
+        let _ = file.read(&mut magic);
+    }
+    magic
+}
+
+fn magic_is_gif(magic: &[u8; 16]) -> bool {
+    &magic[0..6] == b"GIF87a" || &magic[0..6] == b"GIF89a"
+}
+
+fn magic_is_png(magic: &[u8; 16]) -> bool {
+    &magic[0..8] == b"\x89PNG\r\n\x1a\n"
+}
+
+fn magic_is_jpeg(magic: &[u8; 16]) -> bool {
+    magic[0] == 0xFF && magic[1] == 0xD8 && magic[2] == 0xFF
+}
+
+fn magic_is_bmp(magic: &[u8; 16]) -> bool {
+    &magic[0..2] == b"BM"
+}
+
+pub fn is_video_path(path: &Path) -> bool {
+    let extension = extension_lower(path);
+    if matches!(
+        extension.as_str(),
+        "mp4" | "m4v" | "mov" | "wmv" | "avi" | "mkv" | "webm" | "mpg" | "mpeg" | "ts" | "m2ts"
+    ) {
+        return true;
+    }
+    // Alguns contentores MP4/MOV chegam sem extensão reconhecida; a assinatura
+    // `ftyp` no offset 4 ou o cabeçalho EBML identificam-nos sem confundir
+    // imagens/GIF.
+    let magic = read_magic(path);
+    if magic_is_gif(&magic) || magic_is_png(&magic) || magic_is_jpeg(&magic) || magic_is_bmp(&magic)
+    {
+        return false;
+    }
+    &magic[4..8] == b"ftyp" || &magic[0..4] == b"\x1a\x45\xdf\xa3"
+}
+
+/// Identifica o formato pelo conteúdo (assinatura) antes da extensão. Isto é
+/// necessário para pacotes Wallpaper Engine que extraem PNGs que na verdade
+/// são GIFs animados ou ficheiros com extensão trocada.
+pub fn sniff_media_kind(path: &Path) -> Option<&'static str> {
+    let magic = read_magic(path);
+    if magic_is_gif(&magic)
+        || (!magic_is_png(&magic)
+            && !magic_is_jpeg(&magic)
+            && !magic_is_bmp(&magic)
+            && extension_lower(path) == "gif")
+    {
+        return Some("gif");
+    }
+    if magic_is_png(&magic) || magic_is_jpeg(&magic) || magic_is_bmp(&magic) {
+        return Some("image");
+    }
+    let extension = extension_lower(path);
+    if matches!(extension.as_str(), "bmp" | "png" | "jpg" | "jpeg") {
+        return Some("image");
+    }
+    if is_video_path(path) {
+        return Some("video");
+    }
+    None
+}
+
+pub fn is_gif_path(path: &Path) -> bool {
+    sniff_media_kind(path) == Some("gif")
+}
+
+pub fn is_image_path(path: &Path) -> bool {
+    sniff_media_kind(path) == Some("image")
+}
+
+pub fn is_supported_media(path: &Path) -> bool {
+    sniff_media_kind(path).is_some()
+}
+
+pub(crate) fn decode_image_file(path: &Path, bytes: &[u8]) -> Result<RgbaImage, String> {
+    let magic = read_magic(path);
+    if magic_is_gif(&magic)
+        || (bytes.len() >= 6 && (&bytes[0..6] == b"GIF87a" || &bytes[0..6] == b"GIF89a"))
+    {
+        return decode_gif_first_frame(bytes)?
+            .frames
+            .into_iter()
+            .next()
+            .map(|frame| frame.image)
+            .ok_or_else(|| "GIF sem frames".to_owned());
+    }
+    if magic_is_png(&magic) || bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return decode_png(bytes)
+            .map_err(|error| format!("Não foi possível decodificar o PNG: {error}"));
+    }
+    if magic_is_jpeg(&magic) || (bytes.len() >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8) {
+        return decode_jpeg(bytes)
+            .map_err(|error| format!("Não foi possível decodificar o JPEG: {error}"));
+    }
+    if magic_is_bmp(&magic) || bytes.starts_with(b"BM") {
+        return decode_bmp(bytes)
+            .map_err(|error| format!("Não foi possível decodificar o BMP: {error}"));
+    }
+    let extension = extension_lower(path);
     match extension.as_str() {
         "bmp" => decode_bmp(bytes)
             .map_err(|error| format!("Não foi possível decodificar o BMP: {error}")),
@@ -151,7 +249,13 @@ fn decode_image_file(path: &Path, bytes: &[u8]) -> Result<RgbaImage, String> {
             .map_err(|error| format!("Não foi possível decodificar o PNG: {error}")),
         "jpg" | "jpeg" => decode_jpeg(bytes)
             .map_err(|error| format!("Não foi possível decodificar o JPEG: {error}")),
-        _ => Err("formato de imagem não suportado: usa BMP, PNG, JPEG ou MP4".to_owned()),
+        "gif" => decode_gif_first_frame(bytes)?
+            .frames
+            .into_iter()
+            .next()
+            .map(|frame| frame.image)
+            .ok_or_else(|| "GIF sem frames".to_owned()),
+        _ => Err("formato de imagem não suportado: usa BMP, PNG, JPEG, GIF ou vídeo".to_owned()),
     }
 }
 
@@ -296,6 +400,11 @@ enum MediaSource {
         decoder: Mp4Decoder,
         dimensions: (u32, u32),
     },
+    Gif {
+        gif: GifImage,
+        index: usize,
+        next_change: Instant,
+    },
 }
 
 impl MediaSource {
@@ -303,6 +412,7 @@ impl MediaSource {
         match self {
             Self::Image(image) => (image.width, image.height),
             Self::Video { dimensions, .. } => *dimensions,
+            Self::Gif { gif, .. } => (gif.width, gif.height),
         }
     }
 }
@@ -442,6 +552,19 @@ fn run_wallpaper_monitor(
                 decoder,
                 dimensions,
             }
+        } else if is_gif_path(&options.path) {
+            let gif = decode_gif_file(&options.path)?;
+            let delay = gif
+                .frames
+                .first()
+                .map(|frame| frame.delay_ms)
+                .unwrap_or(100);
+            renderer.upload(&gif.frames[0].image)?;
+            MediaSource::Gif {
+                gif,
+                index: 0,
+                next_change: Instant::now() + Duration::from_millis(u64::from(delay)),
+            }
         } else {
             let image = Arc::new(load_source(&options.path)?);
             renderer.upload(&image)?;
@@ -514,14 +637,28 @@ fn run_wallpaper_monitor(
         }
         let mut state = state.borrow_mut();
         let (renderer, source) = &mut *state;
-        if let MediaSource::Video {
-            decoder,
-            dimensions,
-        } = source
-        {
-            let frame = decoder.next_frame()?;
-            *dimensions = (frame.width, frame.height);
-            renderer.upload(&frame)?;
+        match source {
+            MediaSource::Video {
+                decoder,
+                dimensions,
+            } => {
+                let frame = decoder.next_frame()?;
+                *dimensions = (frame.width, frame.height);
+                renderer.upload(&frame)?;
+            }
+            MediaSource::Gif {
+                gif,
+                index,
+                next_change,
+            } => {
+                if gif.frames.len() > 1 && Instant::now() >= *next_change {
+                    *index = (*index + 1) % gif.frames.len();
+                    renderer.upload(&gif.frames[*index].image)?;
+                    let delay = u64::from(gif.frames[*index].delay_ms.max(20));
+                    *next_change = Instant::now() + Duration::from_millis(delay);
+                }
+            }
+            MediaSource::Image(_) => {}
         }
         let source_dimensions = source.dimensions();
         renderer.resize(current_width, current_height);
@@ -741,18 +878,11 @@ impl WallpaperHost {
                 options.path.display()
             ));
         }
-        if !is_video_path(&options.path)
-            && !matches!(
-                options
-                    .path
-                    .extension()
-                    .and_then(|value| value.to_str())
-                    .map(str::to_ascii_lowercase)
-                    .as_deref(),
-                Some("bmp" | "png" | "jpg" | "jpeg")
-            )
-        {
-            return Err("Formato não suportado: usa BMP, PNG, JPEG ou MP4.".to_owned());
+        if !is_supported_media(&options.path) {
+            return Err(
+                "Formato não suportado: usa imagem (BMP/PNG/JPEG), GIF ou vídeo (MP4/M4V/MOV/WMV/AVI/MKV/WebM/MPG/MPEG/TS/M2TS)."
+                    .to_owned(),
+            );
         }
         if !WALLPAPER_EFFECTS.contains(&options.effect.as_str()) {
             return Err(format!("Efeito desconhecido: {}", options.effect));
