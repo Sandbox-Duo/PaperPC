@@ -15,11 +15,11 @@ status:
     - "Editor Lua, efeitos do sistema e personalização de taskbar por APIs suportadas."
 
 branches:
-  main: "Integração local de settings-ui e wallpapers-gpu-system validada; publicação pendente."
+  main: "settings-ui e wallpapers-gpu-system integrados, validados e publicados em main."
   personalizacao: "Sem commits exclusivos face a main."
   settings-ui: "UI e catálogo integrados em main."
   wallpapers-gpu-system: "Renderer GPU e protótipo de wallpaper integrados em main."
-  windows-gpu-system: "Sem commits exclusivos face a main; remoção remota pendente."
+  windows-gpu-system: "Sem commits exclusivos face a main; branch remota apagada após integração."
 
 decisions:
   - "Sem DLL injection, hooks em processos alheios ou elevação silenciosa."
@@ -47,6 +47,6 @@ last_change:
     - "docs/project-map.md"
     - "PaperPC.md"
   tests: "cargo fmt --all -- --check, cargo test --workspace (101 passaram, 1 ignorado), cargo build -p paperpc, CLI --help e render bench passaram."
-  limitations: "Teste GPU real ignorado; branch windows-gpu-system ainda por remover remotamente."
+  limitations: "Teste GPU real ignorado; depende de adaptador GPU e janela interativa. A branch windows-gpu-system foi apagada."
 
 next_prompt: "Definir a fatia seguinte entre wallpaper persistente com APIs suportadas e configurações persistentes por extensão, sem iniciar runtimes de terceiros."

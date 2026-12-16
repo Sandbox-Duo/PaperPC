@@ -5,7 +5,7 @@
 - `settings-ui` foi integrado em `main`: UI egui liquid-inspired, bandeja e catálogo declarativo de extensões.
 - `wallpapers-gpu-system` foi integrado em `main`: renderer, backend wgpu/WGSL e comandos de preview/wallpaper temporário.
 - `personalizacao` não tinha commits exclusivos face a `main`.
-- `windows-gpu-system` não tinha commits exclusivos face a `main`; a branch remota está pendente de remoção.
+- `windows-gpu-system` não tinha commits exclusivos face a `main` e foi removida após a integração.
 
 ## Contratos preservados
 
