@@ -1,6 +1,7 @@
 //! Janela GDI mínima e recolha de factos de visibilidade do Windows.
 
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -24,8 +25,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowLongW, GetWindowRect, IsIconic, PeekMessageW, PostQuitMessage,
     RegisterClassExW, SetWindowPos, ShowWindow, TranslateMessage, CS_HREDRAW, CS_VREDRAW,
     CW_USEDEFAULT, GWL_STYLE, HWND_BOTTOM, PM_REMOVE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SW_SHOWNOACTIVATE, WM_CLOSE, WM_DESTROY, WM_QUIT, WNDCLASSEXW, WS_CAPTION, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_THICKFRAME, WS_VISIBLE,
+    SWP_NOZORDER, SW_SHOWNOACTIVATE, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_QUIT, WM_SIZE,
+    WNDCLASSEXW, WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW, WS_POPUP,
+    WS_THICKFRAME, WS_VISIBLE,
 };
 
 use crate::image::{Fit, StaticImage};
@@ -189,6 +191,17 @@ pub fn collect_power() -> PowerState {
     )
 }
 
+/// Sinaliza que uma janela recebeu `WM_DISPLAYCHANGE` ou `WM_SIZE` desde a
+/// última consulta. Não contém nenhuma lógica de rendering.
+static GEOMETRY_CHANGED: AtomicBool = AtomicBool::new(false);
+
+/// Consome o sinal de mudança de geometria (resolução, disposição de monitores
+/// ou tamanho da janela). Devolve `true` se tiver havido mudança desde a
+/// chamada anterior.
+pub fn take_geometry_change() -> bool {
+    GEOMETRY_CHANGED.swap(false, Ordering::AcqRel)
+}
+
 fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(std::iter::once(0)).collect()
 }
@@ -215,6 +228,10 @@ unsafe extern "system" fn window_proc(
         WM_DESTROY => {
             PostQuitMessage(0);
             0
+        }
+        WM_DISPLAYCHANGE | WM_SIZE => {
+            GEOMETRY_CHANGED.store(true, Ordering::Release);
+            DefWindowProcW(hwnd, message, wparam, lparam)
         }
         _ => DefWindowProcW(hwnd, message, wparam, lparam),
     }
@@ -318,6 +335,41 @@ impl Window {
 
     pub fn handle(&self) -> HWND {
         self.hwnd
+    }
+
+    /// Retângulo actual do monitor associado a esta janela, em coordenadas
+    /// físicas. Devolve `None` se o monitor já não puder ser consultado.
+    pub fn current_monitor_rect(&self) -> Option<Rect> {
+        monitor_for_window(self.hwnd).map(|monitor| monitor.rect)
+    }
+
+    /// Reposiciona e redimensiona a janela para acompanhar o retângulo actual
+    /// do monitor (mudança de resolução ou de disposição de monitores).
+    pub fn fit_to_monitor(&self, rect: Rect) -> Result<(), String> {
+        let (width, height) =
+            rect_dimensions(rect).ok_or_else(|| "dimensões do monitor inválidas".to_owned())?;
+        let width = i32::try_from(width)
+            .map_err(|_| "largura do monitor excede o limite do Windows".to_owned())?;
+        let height = i32::try_from(height)
+            .map_err(|_| "altura do monitor excede o limite do Windows".to_owned())?;
+        let placed = unsafe {
+            SetWindowPos(
+                self.hwnd,
+                std::ptr::null_mut(),
+                rect.left,
+                rect.top,
+                width,
+                height,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+        };
+        if placed == 0 {
+            return Err(format!(
+                "SetWindowPos falhou ao ajustar o wallpaper: {}",
+                io::Error::last_os_error()
+            ));
+        }
+        Ok(())
     }
 
     /// Janela de wallpaper sem moldura que cobre um monitor.
@@ -674,6 +726,53 @@ mod tests {
         let window = Window::new_wallpaper(rect).expect("janela de wallpaper deve existir");
         let (width, height) = window.client_size();
         assert!(width > 0 && height > 0);
+    }
+
+    #[test]
+    fn wallpaper_window_can_reposition_to_a_monitor_rect() {
+        let window = Window::new_wallpaper(Rect {
+            left: 0,
+            top: 0,
+            right: 200,
+            bottom: 150,
+        })
+        .expect("janela de wallpaper deve existir");
+
+        let target = Rect {
+            left: 10,
+            top: 20,
+            right: 330,
+            bottom: 260,
+        };
+        window.fit_to_monitor(target).expect("deve reposicionar");
+        let mut found = RECT::default();
+        assert_ne!(unsafe { GetWindowRect(window.handle(), &mut found) }, 0);
+        assert_eq!(
+            (found.left, found.top, found.right, found.bottom),
+            (10, 20, 330, 260)
+        );
+        assert!(window.current_monitor_rect().is_some());
+        assert_eq!(window.client_size(), (320, 240));
+
+        assert!(window
+            .fit_to_monitor(Rect {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            })
+            .is_err());
+    }
+
+    #[test]
+    fn geometry_change_signal_is_consumed_once() {
+        // O sinal é global e pode ter sido deixado por outro teste; consome-o
+        // antes de verificar o comportamento.
+        let _ = take_geometry_change();
+        assert!(!take_geometry_change());
+        GEOMETRY_CHANGED.store(true, Ordering::Release);
+        assert!(take_geometry_change());
+        assert!(!take_geometry_change());
     }
 
     #[test]

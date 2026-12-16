@@ -12,8 +12,8 @@ use paperpc_core::widget::{clock_state, Permissions, WidgetState};
 use paperpc_core::PRODUCT_NAME;
 use paperpc_platform_windows::image::{Fit, StaticImage};
 use paperpc_platform_windows::window::{
-    collect_visibility, monitors, rect_dimensions, set_per_monitor_dpi_awareness, FrameStats, Rect,
-    Window,
+    collect_visibility, monitors, rect_dimensions, set_per_monitor_dpi_awareness,
+    take_geometry_change, FrameStats, Rect, Window,
 };
 use paperpc_platform_windows::{run_isolated, ProcessLimits};
 use paperpc_renderer::decode_bmp;
@@ -704,7 +704,30 @@ fn run_wallpaper_monitor(
         return;
     }
 
+    let fit = if contain {
+        RenderImageFit::Contain
+    } else {
+        RenderImageFit::Cover
+    };
+    let mut texture_size = texture_size;
     let mut draw = || {
+        if take_geometry_change() {
+            if let Some(rect) = window.current_monitor_rect() {
+                window.fit_to_monitor(rect)?;
+                if let Some((width, height)) = rect_dimensions(rect) {
+                    let monitor_image =
+                        image.fit_to_resolution(width, height, fit, [0, 0, 0, 255])?;
+                    renderer.upload(&monitor_image)?;
+                    texture_size = (monitor_image.width, monitor_image.height);
+                    println!(
+                        "Monitor {}: geometria alterada; janela e textura ajustadas para {}x{}.",
+                        index + 1,
+                        texture_size.0,
+                        texture_size.1
+                    );
+                }
+            }
+        }
         let (current_width, current_height) = window.client_size();
         if current_width == 0 || current_height == 0 {
             return Ok(());
