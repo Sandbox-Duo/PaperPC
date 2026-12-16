@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 11
+current_turn: 12
 completed:
   - "Inspecionadas as referências públicas e corrigida a atribuição de Lua ao Hyprland."
   - "Organizado o inventário de requisitos em backlog por domínio."
@@ -21,6 +21,16 @@ completed:
   - "Testes: 7 na CLI, 18 em paperpc-config, 4 em paperpc-core e 14 em paperpc-platform-windows; `cargo test --workspace` e `cargo fmt --all -- --check` passam."
   - "Validação manual: config apply/show/validate, help/version e `image preview` com BMP de teste (janela fecha após 2 s, saída 0)."
   - "Atualizados PaperPC.md, README.md, docs/architecture.md e ADRs 0002-0008."
+  - "Criadas e enviadas as branches `personalizacao` (agente) e `wallpapers-gpu-system` (colega), ambas a partir de main; commit inicial a795f4e."
+branches:
+  personalizacao:
+    owner: "agente"
+    base: main
+    scope: "configuração, hot reload, rollback, visibilidade, CLI e integração de sistema; sem renderização GPU"
+  wallpapers-gpu-system:
+    owner: "colega"
+    base: main
+    scope: "sistema de renderização e wallpapers com GPU; sem alterar configuração/hot reload"
 pending:
   - "Definir hot reload com watcher, concorrência entre applies e rollback de efeitos no sistema."
   - "Mais tarde: overlay/widgets, plugins com capacidades e taskbar dentro de APIs suportadas."
@@ -35,12 +45,13 @@ decisions:
   - "Protótipo gráfico usa GDI via windows-sys; janela normal com StretchBlt e ajuste Cover por omissão."
   - "image.fit é opcional e retrocompatível; não houve bump de schema_version."
   - "Regra acrescentada: cada alteração concluída deve ser commitada e enviada para o GitHub."
+  - "Divisão de trabalho: agente em `personalizacao`, colega em `wallpapers-gpu-system`; integrar por PR com revisão mútua."
 known_issues:
   - "Job Object não nega ficheiros/rede; a contenção de acesso depende da remoção de APIs Lua."
   - "Substituição do ficheiro de estado não é atómica (remove + rename); usar MoveFileExW com MOVEFILE_REPLACE_EXISTING no futuro."
   - "Sem watcher/hot reload, concorrência de applies, migração de schema nem efeitos no sistema."
   - "Protótipo GDI suporta apenas BMP; Cover pode cortar conteúdo e Contain não é escolhível por UI."
   - "Testes de pausa usam factos injectados, não uma janela real minimizada; janela não é Send/Sync."
-  - "Não existe repositório Git nem remote configurado; é necessário pedido/URL explícitos para inicializar ou configurar."
+  - "Trabalho paralelo em branches exige integração via PR; `personalizacao` não altera renderização GPU e `wallpapers-gpu-system` não altera configuração."
   - "A construção exige compilador C e Windows; ainda não existe wallpaper, overlay, widgets, plugins ou taskbar."
 next_prompt: "Definir hot reload com watcher e rollback de efeitos, mantendo a última configuração válida e diagnosticando reloads concorrentes."
