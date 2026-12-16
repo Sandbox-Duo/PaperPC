@@ -1117,6 +1117,19 @@ impl Drop for EmbeddedNotchtiva {
 
 /// Starts the embedded Notchtiva UI in this process. WebView2 still uses its
 /// own browser child processes, but there is no separate notchtiva.exe.
+#[cfg(test)]
+mod embedded_config_tests {
+    #[test]
+    fn embedded_config_uses_bundled_frontend_in_debug_builds() {
+        let config = include_str!("../tauri.conf.json");
+        assert!(
+            !config.contains("\"devUrl\""),
+            "sem devUrl para o build debug carregar dist/ embutido"
+        );
+        assert!(config.contains("\"frontendDist\": \"dist\""));
+    }
+}
+
 pub fn start_embedded() -> Result<EmbeddedNotchtiva, String> {
     let Some(single_instance) = platform::acquire_single_instance_or_wake() else {
         return Err(

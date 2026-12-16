@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 45
+current_turn: 46
 branch: liquid-glass-ui
 
 status:
@@ -69,10 +69,12 @@ known_issues:
   - "O antigo Job Object do Notchtiva já não é usado por este plugin; o `managed_process` continua disponível para outros processos geridos. O Job dos workers Lua limita processos/tempo/memória mas não nega ficheiros/rede."
 
 last_change:
-  summary: "Corrige o layout da UI conforme estrutura pedida: raiz em coluna top-aligned sem centragem vertical, cabeçalho fixo em TopBottomPanel com marca fixa 40x40 à esquerda e 4 botões de navegação à direita com ícones vectoriais desenhados (sem glifos placeholder), conteúdo em CentralPanel+ScrollArea próprio; Secção A com busca/funil/lista, cartões 2 colunas, botões Detalhes/Remover com ícones e toggle azul; Secção B com metadados version/autor/escopo vectoriais, utilizadores e 5 estrelas amarelas vectoriais; popup de filtro e modal de detalhes."
+  summary: "Corrige a página de erro `127.0.0.1 recusou-se a ligar` no Notchtiva embutido: removido `devUrl`/`beforeDevCommand` do `tauri.conf.json` para o build debug usar `frontendDist: dist` embutido; teste de regressão adicionado e binário reconstruído."
   files:
-    - "apps/paperpc/src/ui.rs"
+    - "crates/notchtiva-embedded/tauri.conf.json"
+    - "crates/notchtiva-embedded/src/lib.rs"
+    - "docs/decisions/0022-notchtiva-embedded-in-process.md"
     - "paperpc_state.yaml"
-  tests: "cargo fmt --all -- --check, cargo test --workspace (147 passaram; 2 ignorados) e cargo build -p paperpc passaram; smoke do novo `paperpc.exe ui` permaneceu vivo 5 s sem crash após parar a instância antiga que bloqueava o executável. Sem validação visual manual/interacção de rato."
-  limitations: "Em egui os ícones são vectoriais desenhados no painter (formas geométricas), não SVG inline literal; botões genéricos das páginas de Configuração/modal continuam com estilo egui simples. Busca/filtro/layout/modal não persistem; contagem de utilizadores é estática local e não há avaliações online. Notchtiva embutido mantém limitações do ADR 0022."
-  next_prompt: "Abrir `cargo run -p paperpc -- ui` e validar visualmente a barra fixa, alinhamento topo, ícones vectoriais, grelha/lista, busca/filtro, toggle, remover, detalhes e modal; testar Notchtiva embutido e confirmar ausência de WebView2 órfão após parar/sair."
+  tests: "cargo fmt --all -- --check e cargo test --workspace passaram (148 passaram, incluindo o novo teste de configuração embutida; 2 ignorados); cargo build -p paperpc passou; binário verificado sem `127.0.0.1:1420`; smoke do novo binário com `plugin=notchtiva` criou WebView2 e terminou sem processos WebView2 pendentes."
+  limitations: "A validação visual manual da página Notchtiva carregada e da nova UI continua pendente; WebView2 mantém processos de browser filhos e o plugin continua sem isolamento de processo/sandbox (ADR 0022). Busca/filtro/layout/modal da UI continuam sem persistência."
+  next_prompt: "Executar `cargo run -p paperpc -- ui` ou o binário reconstruído, confirmar que o Notchtiva mostra a UI React embutida em vez da página de erro e validar visualmente/interactivamente a nova UI; confirmar ausência de WebView2 órfão após Parar/Sair."
