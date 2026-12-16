@@ -1,8 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use paperpc_config::store::ConfigStore;
+use paperpc_config::watch::{fingerprint, Debounce};
 use paperpc_config::ImageFit;
 use paperpc_core::PRODUCT_NAME;
 use paperpc_platform_windows::image::{Fit, StaticImage};
@@ -16,6 +18,7 @@ enum Command {
     Validate(PathBuf),
     Apply(PathBuf),
     Show,
+    Watch(PathBuf),
     Preview(PathBuf),
     /// Comandos internos usados apenas pelo processo isolado; não aparecem em `--help`.
     ValidateWorker(PathBuf),
@@ -42,19 +45,9 @@ fn main() -> ExitCode {
             };
             run_isolated_worker(&["__validate-worker", argument])
         }
-        Ok(Command::Apply(path)) => {
-            let argument = match path.to_str() {
-                Some(path) => path,
-                None => return invalid_path(),
-            };
-            let store = store_path();
-            let store_argument = match store.to_str() {
-                Some(store) => store,
-                None => return invalid_path(),
-            };
-            run_isolated_worker(&["__apply-worker", argument, store_argument])
-        }
+        Ok(Command::Apply(path)) => apply_isolated(&path),
         Ok(Command::Show) => show_config(),
+        Ok(Command::Watch(path)) => watch_config(&path),
         Ok(Command::Preview(path)) => preview_image(&path),
         Ok(Command::ValidateWorker(path)) => validate_and_report(&path),
         Ok(Command::ApplyWorker { file, store }) => apply_and_report(&file, &store),
@@ -137,6 +130,59 @@ fn show_config() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn apply_isolated(path: &Path) -> ExitCode {
+    let argument = match path.to_str() {
+        Some(path) => path,
+        None => return invalid_path(),
+    };
+    let store = store_path();
+    let store_argument = match store.to_str() {
+        Some(store) => store,
+        None => return invalid_path(),
+    };
+    run_isolated_worker(&["__apply-worker", argument, store_argument])
+}
+
+fn watch_config(path: &Path) -> ExitCode {
+    let seconds = std::env::var("PAPERPC_WATCH_SECONDS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(30);
+    let deadline = Instant::now() + Duration::from_secs(seconds);
+
+    let initial = match fingerprint(path) {
+        Ok(initial) => initial,
+        Err(error) => {
+            eprintln!("Não foi possível observar a configuração: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("A observar '{}' durante {} s.", path.display(), seconds);
+    let _ = apply_isolated(path);
+
+    let mut baseline = Some(initial);
+    let mut debounce = Debounce::new();
+    while Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(200));
+        let current = match fingerprint(path) {
+            Ok(current) => current,
+            Err(_) => continue,
+        };
+        if let Some(stable) = debounce.observe(current, 2) {
+            if baseline.as_ref() != Some(&stable) {
+                println!("Alteração detetada; a validar e aplicar.");
+                let _ = apply_isolated(path);
+                // Mesmo uma versão inválida é registada: não repetimos o erro
+                // enquanto o ficheiro não voltar a mudar.
+                baseline = Some(stable);
+            }
+        }
+    }
+
+    println!("Observação terminada.");
+    ExitCode::SUCCESS
 }
 
 fn active_fit() -> Fit {
@@ -227,7 +273,7 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> Result<Command, Stri
         Some("config") => {
             let action = args
                 .next()
-                .ok_or_else(|| "uso: paperpc config <validate|apply|show>".to_owned())?;
+                .ok_or_else(|| "uso: paperpc config <validate|apply|show|watch>".to_owned())?;
             match action.as_str() {
                 "validate" => {
                     let path = args
@@ -246,6 +292,13 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> Result<Command, Stri
                 "show" => {
                     reject_extra(args)?;
                     Ok(Command::Show)
+                }
+                "watch" => {
+                    let path = args
+                        .next()
+                        .ok_or_else(|| "uso: paperpc config watch <ficheiro.lua>".to_owned())?;
+                    reject_extra(args)?;
+                    Ok(Command::Watch(PathBuf::from(path)))
                 }
                 other => Err(format!("ação desconhecida em 'config': {other}")),
             }
@@ -310,11 +363,13 @@ fn print_help() {
     println!("  validate <ficheiro.lua>  Valida sem aplicar");
     println!("  apply <ficheiro.lua>     Valida e guarda como ativa se for válida");
     println!("  show                     Mostra a configuração ativa");
+    println!("  watch <ficheiro.lua>     Observa alterações e reaplica configurações válidas");
     println!();
     println!("Imagem:");
     println!("  preview <ficheiro.bmp>   Abre uma janela por 2 s com a imagem estática");
     println!();
     println!("PAPERPC_CONFIG_PATH permite escolher o ficheiro de estado ativo.");
+    println!("PAPERPC_WATCH_SECONDS define a duração de `config watch` (por omissão: 30).");
 }
 
 #[cfg(test)]
@@ -367,6 +422,16 @@ mod tests {
         assert_eq!(parse(&["config", "show"]), Ok(Command::Show));
         assert!(parse(&["config", "apply"]).is_err());
         assert!(parse(&["config", "show", "extra"]).is_err());
+    }
+
+    #[test]
+    fn parses_config_watch() {
+        assert_eq!(
+            parse(&["config", "watch", "config.lua"]),
+            Ok(Command::Watch(PathBuf::from("config.lua")))
+        );
+        assert!(parse(&["config", "watch"]).is_err());
+        assert!(parse(&["config", "watch", "a.lua", "b.lua"]).is_err());
     }
 
     #[test]

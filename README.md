@@ -11,6 +11,8 @@ Base open source para uma aplicação modular de personalização segura do Wind
 - [ADR 0006 — janela GDI e visibilidade](docs/decisions/0006-gdi-window-visibility.md)
 - [ADR 0007 — ajuste de imagem sem distorção](docs/decisions/0007-image-fit.md)
 - [ADR 0008 — ajuste de imagem na configuração](docs/decisions/0008-image-fit-in-config.md)
+- [ADR 0009 — hot reload com watcher](docs/decisions/0009-config-watch.md)
+- [Prompt do branch `wallpapers-gpu-system`](docs/branches/wallpapers-gpu-system-prompt.md)
 - [Backlog de widgets, plugins e funcionalidades](docs/backlog.md)
 - [Análise das referências](docs/references.md)
 - [Fluxo de trabalho e poupança de contexto](docs/agent-workflow.md)
@@ -29,6 +31,7 @@ cargo run -p paperpc -- --help
 cargo run -p paperpc -- config validate config.lua
 cargo run -p paperpc -- config apply config.lua
 cargo run -p paperpc -- config show
+cargo run -p paperpc -- config watch config.lua
 cargo run -p paperpc -- image preview imagem.bmp
 ```
 

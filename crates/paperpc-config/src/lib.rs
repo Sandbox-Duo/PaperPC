@@ -5,6 +5,7 @@
 //! redução da superfície de ataque, não uma sandbox processual: ver o ADR 0002.
 
 pub mod store;
+pub mod watch;
 
 use std::cell::Cell;
 use std::fmt;

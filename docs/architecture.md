@@ -44,7 +44,7 @@ apps/paperpc -> paperpc-config -> mlua (Lua 5.4 vendored)
 2. Validar sintaxe, versão e valores permitidos em `paperpc-config`, dentro do Job Object.
 3. Preparar recursos sem alterar a configuração ativa.
 4. Aplicar como operação substituível; se falhar, manter a última versão válida e reportar o erro (implementado no estado ativo, ADR 0004).
-5. Testar reload concorrente e rollback de efeitos no sistema antes de ligar ao watcher de ficheiros.
+5. Observar alterações e reaplicar apenas versões estáveis (implementado em `config watch`, ADR 0009). Testar reload concorrente entre processos e rollback de efeitos no sistema antes de dar o ciclo por fechado.
 
 A validação Lua usa bibliotecas mínimas, APIs removidas e limites de instruções/memória na VM (ADR 0002), e corre dentro de um Job Object com timeout de parede, limite de memória e no máximo um processo (ADR 0003). O Job não nega ficheiros/rede. O estado ativo e o rollback estão implementados (ADR 0004); hot reload, efeitos no sistema e plugins continuam fora de âmbito.
 

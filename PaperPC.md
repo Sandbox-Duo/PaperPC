@@ -21,7 +21,7 @@ Esta entrega prepara o repositório, um workspace Rust mínimo e o ciclo inicial
 
 Estrutura executável atual:
 
-- `apps/paperpc`: CLI com `--help`, `--version`, `config validate|apply|show` e `image preview`.
+- `apps/paperpc`: CLI com `--help`, `--version`, `config validate|apply|show|watch` e `image preview`.
 - `crates/paperpc-core`: constantes e tipos independentes da plataforma.
 - `crates/paperpc-config`: leitura, validação e estado ativo de configuração Lua, com rollback.
 - `crates/paperpc-platform-windows`: isolamento de processos com Job Objects e protótipo GDI de imagem estática; o resto do workspace não depende de APIs Windows.
@@ -32,6 +32,7 @@ Estrutura executável atual:
 - Lua é uma opção de configuração do PaperPC, não uma característica herdada do Hyprland. A validação usa limites na VM (ADR 0002), corre num Job Object (ADR 0003), a aplicação mantém a última válida (ADR 0004) e o ajuste de imagem é opcional e retrocompatível (ADR 0008); hot reload e efeitos no sistema continuam por definir.
 - A API de mods do PaperPC será própria. Windhawk serve de referência funcional, não de base para copiar hooks, injection ou compatibilidade binária.
 - `wgpu` e LiquidRust são candidatos, não dependências já aprovadas. Confirmar versões, suporte Windows, licenças e custo antes de os adicionar.
+- O trabalho de renderização/wallpapers com GPU decorre na branch `wallpapers-gpu-system`; o trabalho de configuração, CLI e integração decorre na branch `personalizacao`. Ver `docs/branches/wallpapers-gpu-system-prompt.md`.
 - A personalização da taskbar depende do que as APIs públicas e suportadas do Windows permitem; apresentar limites ao utilizador em vez de prometer qualquer alteração.
 - Os objetivos de CPU, memória, latência e FPS são provisórios até haver protótipo, hardware de referência e medições repetíveis.
 
