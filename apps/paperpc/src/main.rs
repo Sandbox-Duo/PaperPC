@@ -125,15 +125,29 @@ fn store_path() -> PathBuf {
         .unwrap_or_else(|| std::env::temp_dir().join("paperpc-active.conf"))
 }
 
+fn widget_options_summary(config: &paperpc_config::Config) -> String {
+    config
+        .widget_options
+        .iter()
+        .flat_map(|(widget, settings)| {
+            settings
+                .iter()
+                .map(move |(key, value)| format!("{widget}.{key}={value}"))
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn validate_and_report(path: &Path) -> ExitCode {
     match paperpc_config::validate_file(path) {
         Ok(config) => {
             println!(
-                "Configuração válida: schema_version = {}, theme.mode = {}, image.fit = {}, widgets = [{}], plugins = [{}]",
+                "Configuração válida: schema_version = {}, theme.mode = {}, image.fit = {}, widgets = [{}], widget_options = [{}], plugins = [{}]",
                 config.schema_version,
                 config.theme.mode.as_str(),
                 config.image.fit.as_str(),
                 config.widgets.enabled.join(", "),
+                widget_options_summary(&config),
                 config.plugins.enabled.join(", ")
             );
             ExitCode::SUCCESS
@@ -149,11 +163,12 @@ fn apply_and_report(file: &Path, store: &Path) -> ExitCode {
     match ConfigStore::new(store).apply_lua_file(file) {
         Ok(config) => {
             println!(
-                "Configuração aplicada: schema_version = {}, theme.mode = {}, image.fit = {}, widgets = [{}], plugins = [{}]",
+                "Configuração aplicada: schema_version = {}, theme.mode = {}, image.fit = {}, widgets = [{}], widget_options = [{}], plugins = [{}]",
                 config.schema_version,
                 config.theme.mode.as_str(),
                 config.image.fit.as_str(),
                 config.widgets.enabled.join(", "),
+                widget_options_summary(&config),
                 config.plugins.enabled.join(", ")
             );
             ExitCode::SUCCESS
@@ -169,11 +184,12 @@ fn show_config() -> ExitCode {
     match ConfigStore::new(store_path()).current() {
         Ok(Some(config)) => {
             println!(
-                "Configuração ativa: schema_version = {}, theme.mode = {}, image.fit = {}, widgets = [{}], plugins = [{}]",
+                "Configuração ativa: schema_version = {}, theme.mode = {}, image.fit = {}, widgets = [{}], widget_options = [{}], plugins = [{}]",
                 config.schema_version,
                 config.theme.mode.as_str(),
                 config.image.fit.as_str(),
                 config.widgets.enabled.join(", "),
+                widget_options_summary(&config),
                 config.plugins.enabled.join(", ")
             );
             ExitCode::SUCCESS
@@ -280,6 +296,16 @@ fn show_tree() -> ExitCode {
             }
             for widget in &config.widgets.enabled {
                 println!("    - {widget}");
+            }
+            println!("  widget_options:");
+            if config.widget_options.is_empty() {
+                println!("    (nenhuma)");
+            }
+            for (widget, settings) in &config.widget_options {
+                println!("    - {widget}");
+                for (key, value) in settings {
+                    println!("      {key} = {value}");
+                }
             }
             println!("  plugins:");
             if config.plugins.enabled.is_empty() {

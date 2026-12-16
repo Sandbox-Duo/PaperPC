@@ -68,8 +68,9 @@ Começar por imagem estática e lifecycle observável antes de vídeo, web, shad
 
 ## Decisões ainda abertas
 
-- Próximo caminho vertical: gestão do overlay pela UI/bandeja, ou primeira fatia real de widgets.
-- Expansão da UI, rendering Windows, backend gráfico, Lua para aplicação/hot reload versus configuração declarativa.
+- Primeiro runtime de widget, começando por dados locais e mantendo capacidades negadas por omissão.
+- Ligar as opções Lua declarativas a ciclos de vida e rendering sem executar código Lua arbitrário como widget.
+- Concessão de capacidades e APIs Windows necessárias aos widgets de sistema, multimédia e rede.
 - Modelo de processos/permissões, instalação e atualização.
 - Alcance realista e suportado da personalização da taskbar.
 

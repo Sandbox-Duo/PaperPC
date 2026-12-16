@@ -17,7 +17,7 @@ Aplicação open source em Rust para personalização segura do Windows: wallpap
 ## O que existe
 
 - `apps/paperpc`: CLI de configuração/diagnóstico, UI egui com páginas de configuração, widgets, plugins e Material Lab, e pré-visualização de imagens.
-- `paperpc ui`: catálogo informativo de sete widgets e quatro plugins, com valores base não persistidos; não há runtime de extensões.
+- `paperpc ui`: catálogo de sete widgets e quatro plugins; opções Lua tipadas podem ser validadas, persistidas e inspeccionadas, mas ainda não há runtime de extensões.
 - `crates/paperpc-config`: validação Lua isolada, estado activo, hot reload e diagnóstico.
 - `crates/paperpc-core`: política de visibilidade e modelos declarativos; Clock sem rendering.
 - `crates/paperpc-renderer`: ciclo de frames, leitor BMP, UV e métricas sem dependência de backend.

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -8,7 +9,7 @@ use crate::extension_catalog::{CatalogEntry, PLUGINS, WIDGETS};
 use eframe::egui::{self, Align, Color32, CornerRadius, Layout, RichText, Stroke, Vec2, Visuals};
 use paperpc_config::{
     store::{ConfigStore, ExtensionKind},
-    ActiveList, Config, ImageConfig, ImageFit, Theme, ThemeMode,
+    ActiveList, Config, ImageConfig, ImageFit, Theme, ThemeMode, WidgetOptionValue,
 };
 use tray_icon::{
     menu::{Menu, MenuEvent, MenuItem},
@@ -514,7 +515,7 @@ impl SettingsApp {
         let config = self.current_config();
         catalog_notice(
             ui,
-            "Os valores base são informativos. Declarar um ID só altera a lista no estado activo; não executa o widget nem concede capacidades.",
+            "Edite opções em widget_options no ficheiro Lua e aplique com config apply/watch. A UI mostra as opções ativas; declarar um ID não executa o widget nem concede capacidades.",
         );
         if config.is_none() {
             self.show_config_unavailable(ui);
@@ -531,7 +532,10 @@ impl SettingsApp {
             let enabled = config
                 .as_ref()
                 .map(|config| config.widgets.contains(entry.id));
-            self.show_catalog_entry(ui, entry, ExtensionKind::Widget, enabled);
+            let options = config
+                .as_ref()
+                .and_then(|config| config.widget_options.get(entry.id));
+            self.show_catalog_entry(ui, entry, ExtensionKind::Widget, enabled, options);
         }
 
         if let Some(config) = config {
@@ -601,7 +605,7 @@ impl SettingsApp {
             let enabled = config
                 .as_ref()
                 .map(|config| config.plugins.contains(entry.id));
-            self.show_catalog_entry(ui, entry, ExtensionKind::Plugin, enabled);
+            self.show_catalog_entry(ui, entry, ExtensionKind::Plugin, enabled, None);
         }
 
         if let Some(config) = config {
@@ -647,6 +651,7 @@ impl SettingsApp {
         entry: &CatalogEntry,
         kind: ExtensionKind,
         enabled: Option<bool>,
+        options: Option<&BTreeMap<String, WidgetOptionValue>>,
     ) {
         let unavailable_status = match &self.state {
             ConfigState::Missing => "SEM CONFIG",
@@ -683,11 +688,26 @@ impl SettingsApp {
                     .size(11.0)
                     .color(Color32::from_rgb(159, 178, 200)),
             );
+            if let Some(options) = options {
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new("OPÇÕES EXPLÍCITAS NO LUA")
+                        .size(10.0)
+                        .strong()
+                        .color(Color32::from_rgb(139, 165, 195)),
+                );
+                for (key, value) in options {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(key).monospace().size(11.0));
+                        ui.label(value.to_string());
+                    });
+                }
+            }
             egui::CollapsingHeader::new("Ver valores base sugeridos")
                 .id_salt((kind.label(), entry.id))
                 .show(ui, |ui| {
                     ui.label(
-                        RichText::new("Informativos; não são guardados no Lua nem executados.")
+                        RichText::new("Sugestões apenas; o runtime dos widgets ainda não aplica estes valores.")
                             .size(10.0)
                             .color(Color32::from_rgb(145, 169, 197)),
                     );
@@ -1426,6 +1446,7 @@ fn minimal_config() -> Config {
         },
         image: ImageConfig::default(),
         widgets: ActiveList::default(),
+        widget_options: paperpc_config::WidgetOptions::default(),
         plugins: ActiveList::default(),
     }
 }

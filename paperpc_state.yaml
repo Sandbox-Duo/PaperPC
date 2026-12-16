@@ -1,30 +1,31 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 33
-branch: liquid-glass-ui
+current_turn: 34
+branch: main
 
 status:
   implemented:
     - "CLI de configuração: validação Lua isolada, estado ativo, hot reload, diagnóstico, gestão declarativa de widgets/plugins."
     - "UI egui com bandeja, catálogo de sete widgets e quatro plugins, e Material Lab liquid-inspired com quatro presets e 18 controlos de preview local."
+    - "Opções explícitas Lua para os sete widgets: validação tipada, persistência no estado ativo e apresentação na UI/CLI, sem defaults nem ativação implícita."
     - "Ciclo de rendering com política Active/Reduced/Paused, métricas e protótipo GDI."
     - "Backend wgpu/WGSL para BMP, preview GPU e overlay persistente por monitor; o overlay reage a mudanças de resolução (WM_DISPLAYCHANGE/WM_SIZE)."
   missing:
-    - "Runtime de wallpaper/widgets/plugins, persistência de opções por extensão e concessão segura de capacidades."
+    - "Runtime visual/funcional de widgets/plugins, ligação das opções Lua ao runtime e concessão segura de capacidades."
     - "Controlo do overlay pela UI/bandeja, arranque automático opcional e hot-plug completo (monitores adicionados/removidos durante execução)."
     - "Editor Lua, efeitos do sistema e personalização de taskbar por APIs suportadas."
 
 branches:
-  main: "settings-ui e wallpapers-gpu-system integrados, validados e publicados em main."
+  main: "settings-ui, wallpapers-gpu-system e liquid-glass-ui integrados localmente e validados; publicação pendente."
   personalizacao: "Integrada em main; branch local/remota eliminada após confirmar ancestralidade."
   settings-ui: "UI e catálogo integrados em main; branch local/remota eliminada após confirmar ancestralidade."
   wallpapers-gpu-system: "Renderer GPU e protótipo integrados em main; branch local/remota eliminada após confirmar ancestralidade."
   windows-gpu-system: "Sem commits exclusivos face a main; branch remota apagada após integração."
-  liquid-glass-ui: "Material Lab Liquid Glass com preview local, sem blur/refração de framebuffer."
+  liquid-glass-ui: "Integrada localmente em main; inclui Material Lab e alterações de wallpaper/qualidade, sem blur/refração de framebuffer."
 
 decisions:
   - "Sem DLL injection, hooks em processos alheios ou elevação silenciosa."
-  - "O catálogo de extensões não executa código, não persiste opções individuais e começa desativado."
+  - "O catálogo de extensões não executa código; opções individuais só são persistidas quando explicitamente declaradas e os widgets começam desativados."
   - "A UI usa egui; não há LiquidRust, blur ou transparência nativa."
   - "O Material Lab é uma simulação visual local; não aplica refração/blur de framebuffer nem efeitos ao desktop."
   - "wgpu 26.0.1 usa DX12/Vulkan sem alterar o MSRV 1.85 do workspace."
@@ -37,18 +38,21 @@ known_issues:
   - "O overlay fica ativo apenas enquanto o comando CLI permanece em execução; a UI/bandeja ainda não o gere."
   - "Mudança de resolução com o overlay ativo já reposiciona a janela e regenera a textura; hot-plug completo (adicionar/remover monitores) continua sem implementação."
   - "O backend GPU suporta BMP sem compressão e o teste de pipeline GPU está ignorado por depender de adaptador/janela."
-  - "As entradas do catálogo não têm runtime nem persistência de configurações individuais."
+  - "As entradas do catálogo não têm runtime; opções individuais são apenas configuradas, validadas, persistidas e apresentadas."
   - "O Job Object limita processo/tempo/memória, mas não nega acesso a ficheiros ou rede."
 
 last_change:
-  summary: "Resolução do wallpaper sem alterar o ecrã: corrige o UV do modo Contain (usava cover), evita regenerar a textura quando a resolução não muda e melhora a ampliação com bicúbico Mitchell-Netravali (mantém a redução por área ponderada)."
+summary: "Integra liquid-glass-ui em main e conclui opções explícitas Lua para widgets: validação tipada, persistência e apresentação na UI/CLI sem defaults ou ativação automática."
   files:
-    - "apps/paperpc/src/main.rs"
-    - "crates/paperpc-renderer/src/image.rs"
-    - "docs/decisions/0019-wallpaper-resolution-quality.md"
-    - "docs/architecture.md"
+  - "apps/paperpc/src/main.rs"
+  - "apps/paperpc/src/ui.rs"
+  - "crates/paperpc-config/src/lib.rs"
+  - "crates/paperpc-config/src/store.rs"
+  - "crates/paperpc-config/src/diagnose.rs"
+  - "docs/commands.md"
+  - "docs/decisions/0016-active-extensions.md"
+  - "docs/branches/integration.md"
     - "paperpc_state.yaml"
-  tests: "`cargo fmt --all -- --check`; `cargo test --workspace` (114 passam, 1 ignorado, incluindo 27 em paperpc-renderer e 17 em paperpc) e `cargo build -p paperpc`; smoke test GPU: `render wallpaper` e `--contain` durante 2-3 s em 1920x1080 sem falhas e com o ecrã inalterado."
-  limitations: "O working tree inclui WIP alheio em `ui.rs`, `paperpc-config` (widget_options) e `diagnose.rs`, restaurado de um stash e mantido; só foi ajustado o mínimo para compilar/formatar e um teste incoerente (`widget_options = {}` passa a ser aceite como ausência de opções). A resolução do Windows nunca é alterada; não há vídeo/GIF nem cache em disco. A qualidade é melhorada na geração da textura (CPU); a amostragem no shader continua linear. 2K/4K real e hot-plug completo continuam por validar."
-
-next_prompt: "Terminar o WIP de widget_options em paperpc-config, confirmar visualmente o wallpaper no desktop e avaliar 2K/4K real; manter a proibição de alterar a resolução do ecrã."
+tests: "No main integrado: `cargo fmt --all -- --check`, `cargo test --workspace` (111 passaram, 1 ignorado) e `cargo build -p paperpc`; executar novamente após incorporar as opções Lua."
+limitations: "Os widgets ainda não têm runtime visual/funcional; as opções não concedem permissões e não executam ações. O teste GPU depende de adaptador/janela; 2K/4K real e hot-plug completo continuam por validar. A publicação de main fica pendente até validar e integrar o WIP."
+next_prompt: "Implementar um primeiro runtime original e local-only para widgets, ligando opções explícitas sem defaults, rede ou capacidades concedidas por omissão; depois validar rendering em hardware e 2K/4K."

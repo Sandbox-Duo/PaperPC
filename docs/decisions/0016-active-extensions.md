@@ -13,15 +13,17 @@ O ADR 0015 criou o modelo declarativo de widgets. Faltava representar na configu
   - `widgets = { "clock", "weather" }`
   - `plugins = { "theme-engine" }`
   - cada um é uma sequência contínua de identificadores (sem chaves nomeadas, sem duplicados, máx. 256), com minúsculas, dígitos, `-` e `_` até 64 caracteres; a omissão significa lista vazia.
+- O schema também aceita `widget_options = { clock = { ... } }`. As opções são primitivas tipadas, validadas por widget e opcionais; não são gerados defaults e podem ser guardadas sem activar o widget.
 - O estado ativo passa a registrar linhas repetíveis `widget=<id>` e `plugin=<id>`; estados antigos sem essas linhas são lidos como listas vazias (retrocompatível).
+- As opções explícitas são persistidas como `widget-option.<id>.<chave>=<valor>`; duplicados, tipos errados, valores fora do intervalo e acções ainda não suportadas são rejeitados.
 - Os identificadores são consistentes entre Lua e o modelo core: minúsculas, dígitos, `-` e `_`, até 64 caracteres.
 - `ConfigStore::enable` / `disable` (`ExtensionKind::{Widget, Plugin}`) atualizam o estado ativo de forma idempotente, passando pela mesma validação, lock e substituição atómica do `apply`. Sem estado ativo devolvem erro a pedir `config apply` primeiro.
 - CLI: `paperpc config enable <widget|plugin> <id>`, `config disable <widget|plugin> <id>` e `config tree` (vista em árvore da configuração ativa).
-- `config validate`/`config show`/`config doctor` mostram também as listas.
+- `config validate`/`config show`/`config doctor` mostram também as listas e opções explícitas.
 
 ## Limites
 
-- Isto **não carrega nem executa** widgets/plugins. Só mantém a lista declarativa de ativos no estado.
+- Isto **não carrega nem executa** widgets/plugins. Só mantém listas declarativas e opções tipadas; não lhes concede capacidades.
 - Não há verificação de existência do widget/plugin (essa validação pertence ao registo/host, quando existir).
 - O pedido de capacidades (`Capability`/`Permissions`) do ADR 0015 não está ainda ligado ao schema Lua; um plugin ativo não é uma concessão de permissões.
 - Não há migração de schema; o campo opcional mantém `schema_version = 1`.

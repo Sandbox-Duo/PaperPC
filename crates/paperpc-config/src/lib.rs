@@ -9,6 +9,7 @@ pub mod store;
 pub mod watch;
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::path::Path;
@@ -128,11 +129,37 @@ impl ActiveList {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WidgetOptionValue {
+    Text(String),
+    Boolean(bool),
+    Integer(i64),
+}
+
+pub type WidgetOptions = BTreeMap<String, BTreeMap<String, WidgetOptionValue>>;
+
+impl WidgetOptionValue {
+    pub(crate) fn as_store_text(&self) -> String {
+        match self {
+            Self::Text(value) => value.clone(),
+            Self::Boolean(value) => value.to_string(),
+            Self::Integer(value) => value.to_string(),
+        }
+    }
+}
+
+impl fmt::Display for WidgetOptionValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.as_store_text())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub schema_version: u32,
     pub theme: Theme,
     pub image: ImageConfig,
     pub widgets: ActiveList,
+    pub widget_options: WidgetOptions,
     pub plugins: ActiveList,
 }
 
@@ -365,6 +392,7 @@ fn parse_config(value: Value) -> Result<Config, ConfigError> {
     };
 
     let widgets = parse_active_list(&table, "widgets")?;
+    let widget_options = parse_widget_options(&table)?;
     let plugins = parse_active_list(&table, "plugins")?;
 
     Ok(Config {
@@ -372,8 +400,292 @@ fn parse_config(value: Value) -> Result<Config, ConfigError> {
         theme: Theme { mode },
         image,
         widgets,
+        widget_options,
         plugins,
     })
+}
+
+fn parse_widget_options(table: &mlua::Table) -> Result<WidgetOptions, ConfigError> {
+    let value = table
+        .get::<Value>("widget_options")
+        .map_err(|error| ConfigError::new(format!("widget_options: {error}")))?;
+    let options = match value {
+        Value::Nil => return Ok(WidgetOptions::new()),
+        Value::Table(options) => options,
+        other => {
+            return Err(ConfigError::new(format!(
+                "widget_options deve ser uma tabela (recebido {})",
+                type_name(&other)
+            )))
+        }
+    };
+
+    let mut parsed = WidgetOptions::new();
+    for pair in options.pairs::<Value, Value>() {
+        let (widget_value, settings_value) =
+            pair.map_err(|error| ConfigError::new(format!("widget_options: {error}")))?;
+        let widget = match widget_value {
+            Value::String(text) => text.to_str().map_err(|error| {
+                ConfigError::new(format!(
+                    "widget_options tem um id que não é UTF-8 válido: {error}"
+                ))
+            })?,
+            other => {
+                return Err(ConfigError::new(format!(
+                    "widget_options deve usar ids de widget como chaves (recebido {})",
+                    type_name(&other)
+                )))
+            }
+        };
+        let widget = widget.as_ref();
+        if !is_supported_widget(widget) {
+            return Err(ConfigError::new(format!(
+                "widget_options contém um widget não suportado: '{widget}'"
+            )));
+        }
+        let settings = match settings_value {
+            Value::Table(settings) => settings,
+            other => {
+                return Err(ConfigError::new(format!(
+                    "widget_options.{widget} deve ser uma tabela (recebido {})",
+                    type_name(&other)
+                )))
+            }
+        };
+
+        let mut parsed_settings = BTreeMap::new();
+        for pair in settings.pairs::<Value, Value>() {
+            let (key_value, value) = pair
+                .map_err(|error| ConfigError::new(format!("widget_options.{widget}: {error}")))?;
+            let key = match key_value {
+                Value::String(text) => text.to_str().map_err(|error| {
+                    ConfigError::new(format!(
+                        "widget_options.{widget} tem uma chave que não é UTF-8 válida: {error}"
+                    ))
+                })?,
+                other => {
+                    return Err(ConfigError::new(format!(
+                    "widget_options.{widget} deve usar nomes de opções como chaves (recebido {})",
+                    type_name(&other)
+                )))
+                }
+            };
+            let key = key.as_ref();
+            let path = format!("widget_options.{widget}.{key}");
+            let value = parse_widget_option_value(&path, value)?;
+            validate_widget_option(widget, key, &value)?;
+            if parsed_settings.insert(key.to_owned(), value).is_some() {
+                return Err(ConfigError::new(format!(
+                    "{path} está definido mais do que uma vez"
+                )));
+            }
+        }
+        if parsed_settings.is_empty() {
+            return Err(ConfigError::new(format!(
+                "widget_options.{widget} não contém opções; omite a entrada até haver uma configuração explícita"
+            )));
+        }
+        parsed.insert(widget.to_owned(), parsed_settings);
+    }
+
+    Ok(parsed)
+}
+
+fn parse_widget_option_value(path: &str, value: Value) -> Result<WidgetOptionValue, ConfigError> {
+    match value {
+        Value::String(text) => {
+            let text = text
+                .to_str()
+                .map_err(|error| ConfigError::new(format!("{path} não é UTF-8 válido: {error}")))?;
+            let text = text.as_ref();
+            if text.is_empty()
+                || text.len() > 128
+                || text.trim() != text
+                || text.chars().any(char::is_control)
+            {
+                return Err(ConfigError::new(format!(
+                    "{path} deve ser texto sem espaços exteriores, controlos ou exceder 128 bytes"
+                )));
+            }
+            Ok(WidgetOptionValue::Text(text.to_owned()))
+        }
+        Value::Boolean(value) => Ok(WidgetOptionValue::Boolean(value)),
+        Value::Integer(value) => Ok(WidgetOptionValue::Integer(value)),
+        Value::Number(value) if value.fract() == 0.0 && value.is_finite() => {
+            if value < i64::MIN as f64 || value >= -(i64::MIN as f64) {
+                return Err(ConfigError::new(format!(
+                    "{path} excede o intervalo de inteiros suportado"
+                )));
+            }
+            Ok(WidgetOptionValue::Integer(value as i64))
+        }
+        other => Err(ConfigError::new(format!(
+            "{path} deve ser texto, booleano ou inteiro (recebido {})",
+            type_name(&other)
+        ))),
+    }
+}
+
+pub(crate) fn parse_widget_option_text(
+    widget: &str,
+    key: &str,
+    value: &str,
+) -> Result<WidgetOptionValue, ConfigError> {
+    let path = format!("widget_options.{widget}.{key}");
+    let option = match option_kind(widget, key) {
+        Some(WidgetOptionKind::Text) => WidgetOptionValue::Text(value.to_owned()),
+        Some(WidgetOptionKind::Boolean) => WidgetOptionValue::Boolean(
+            value
+                .parse()
+                .map_err(|_| ConfigError::new(format!("{path} deve ser true ou false")))?,
+        ),
+        Some(WidgetOptionKind::Integer) => WidgetOptionValue::Integer(
+            value
+                .parse()
+                .map_err(|_| ConfigError::new(format!("{path} deve ser um inteiro")))?,
+        ),
+        None => {
+            return Err(ConfigError::new(format!(
+                "{path} não é uma opção reconhecida"
+            )))
+        }
+    };
+    validate_widget_option(widget, key, &option)?;
+    Ok(option)
+}
+
+pub(crate) fn validate_widget_options(options: &WidgetOptions) -> Result<(), ConfigError> {
+    for (widget, settings) in options {
+        if !is_supported_widget(widget) {
+            return Err(ConfigError::new(format!(
+                "widget_options contém um widget não suportado: '{widget}'"
+            )));
+        }
+        if settings.is_empty() {
+            return Err(ConfigError::new(format!(
+                "widget_options.{widget} não contém opções explícitas"
+            )));
+        }
+        for (key, value) in settings {
+            validate_widget_option(widget, key, value)?;
+        }
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum WidgetOptionKind {
+    Text,
+    Boolean,
+    Integer,
+}
+
+fn option_kind(widget: &str, key: &str) -> Option<WidgetOptionKind> {
+    use WidgetOptionKind::{Boolean, Integer, Text};
+
+    match (widget, key) {
+        ("clock", "time_format" | "timezone")
+        | ("calendar", "week_starts_on" | "source")
+        | ("weather", "units" | "location" | "network")
+        | ("system-monitor", "metrics")
+        | ("volume-mixer", "scope")
+        | ("media-controls", "source") => Some(Text),
+        ("clock", "show_seconds")
+        | ("calendar", "show_week_numbers")
+        | ("battery-power", "automatic_actions")
+        | ("volume-mixer", "remember_app_levels" | "automatic_changes")
+        | ("media-controls", "show_album_art" | "autoplay") => Some(Boolean),
+        ("weather", "refresh_minutes")
+        | ("system-monitor", "refresh_seconds")
+        | ("battery-power", "refresh_seconds")
+        | ("battery-power", "low_battery_percent") => Some(Integer),
+        _ => None,
+    }
+}
+
+fn is_supported_widget(widget: &str) -> bool {
+    matches!(
+        widget,
+        "clock"
+            | "calendar"
+            | "weather"
+            | "system-monitor"
+            | "battery-power"
+            | "volume-mixer"
+            | "media-controls"
+    )
+}
+
+fn validate_widget_option(
+    widget: &str,
+    key: &str,
+    value: &WidgetOptionValue,
+) -> Result<(), ConfigError> {
+    use WidgetOptionValue::{Boolean, Integer, Text};
+
+    let path = format!("widget_options.{widget}.{key}");
+    if let Text(value) = value {
+        if value.is_empty()
+            || value.len() > 128
+            || value.trim() != value
+            || value.chars().any(char::is_control)
+        {
+            return Err(ConfigError::new(format!(
+                "{path} deve ser texto sem espaços exteriores, controlos ou exceder 128 bytes"
+            )));
+        }
+    }
+    let invalid = || {
+        ConfigError::new(format!(
+            "{path} tem um valor inválido ou ainda não suportado"
+        ))
+    };
+    let valid = match (widget, key, value) {
+        ("clock", "time_format", Text(value)) => matches!(value.as_str(), "12h" | "24h"),
+        ("clock", "timezone", Text(value)) => value == "local",
+        ("clock", "show_seconds", Boolean(_)) => true,
+        ("calendar", "week_starts_on", Text(value)) => {
+            matches!(value.as_str(), "monday" | "sunday")
+        }
+        ("calendar", "show_week_numbers", Boolean(_)) => true,
+        ("calendar", "source", Text(value)) => value == "local",
+        ("weather", "units", Text(value)) => matches!(value.as_str(), "metric" | "imperial"),
+        ("weather", "location", Text(_)) => true,
+        ("weather", "refresh_minutes", Integer(value)) => (5..=120).contains(value),
+        ("weather", "network", Text(value)) => value == "off",
+        ("system-monitor", "metrics", Text(value)) => valid_metrics(value),
+        ("system-monitor", "refresh_seconds", Integer(value)) => (1..=60).contains(value),
+        ("battery-power", "refresh_seconds", Integer(value)) => (1..=300).contains(value),
+        ("battery-power", "low_battery_percent", Integer(value)) => (1..=100).contains(value),
+        ("battery-power", "automatic_actions", Boolean(value)) => !value,
+        ("volume-mixer", "scope", Text(value)) => value == "active_apps",
+        ("volume-mixer", "remember_app_levels" | "automatic_changes", Boolean(value)) => !value,
+        ("media-controls", "source", Text(value)) => value == "system_media_sessions",
+        ("media-controls", "show_album_art", Boolean(_)) => true,
+        ("media-controls", "autoplay", Boolean(value)) => !value,
+        _ => {
+            return Err(ConfigError::new(format!(
+                "{path} não é uma opção reconhecida"
+            )))
+        }
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err(invalid())
+    }
+}
+
+fn valid_metrics(value: &str) -> bool {
+    let metrics: Vec<_> = value.split(',').collect();
+    !metrics.is_empty()
+        && metrics
+            .iter()
+            .all(|metric| matches!(*metric, "cpu" | "memory"))
+        && metrics
+            .iter()
+            .enumerate()
+            .all(|(index, metric)| metrics[..index].iter().all(|previous| previous != metric))
 }
 
 /// Valida uma lista de identificadores: tabela de sequência de textos, sem duplicados.
@@ -498,6 +810,7 @@ mod tests {
                 },
                 image: ImageConfig::default(),
                 widgets: ActiveList::default(),
+                widget_options: WidgetOptions::default(),
                 plugins: ActiveList::default(),
             }
         );
@@ -567,6 +880,71 @@ mod tests {
         let minimal = validate_lua(MINIMAL_CONFIG).unwrap();
         assert!(minimal.widgets.enabled.is_empty());
         assert!(minimal.plugins.enabled.is_empty());
+    }
+
+    #[test]
+    fn accepts_explicit_options_for_all_catalog_widgets_without_activating_them() {
+        let config = validate_lua(
+            r#"return {
+                schema_version = 1,
+                theme = { mode = "dark" },
+                widgets = {},
+                widget_options = {
+                    clock = { time_format = "12h", timezone = "local", show_seconds = true },
+                    calendar = { week_starts_on = "sunday", show_week_numbers = true, source = "local" },
+                    weather = { units = "imperial", location = "Porto", refresh_minutes = 45, network = "off" },
+                    ["system-monitor"] = { metrics = "cpu", refresh_seconds = 5 },
+                    ["battery-power"] = { refresh_seconds = 15, low_battery_percent = 25, automatic_actions = false },
+                    ["volume-mixer"] = { scope = "active_apps", remember_app_levels = false, automatic_changes = false },
+                    ["media-controls"] = { source = "system_media_sessions", show_album_art = true, autoplay = false },
+                },
+            }"#,
+        )
+        .unwrap();
+
+        assert!(config.widgets.enabled.is_empty());
+        assert_eq!(config.widget_options.len(), 7);
+        assert_eq!(
+            config.widget_options["clock"]["show_seconds"],
+            WidgetOptionValue::Boolean(true)
+        );
+        assert_eq!(
+            config.widget_options["weather"]["refresh_minutes"],
+            WidgetOptionValue::Integer(45)
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_widget_options_and_unsupported_actions() {
+        for source in [
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { unknown = { value = true } } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { clock = { show_seconds = "true" } } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { ["media-controls"] = { autoplay = true } } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { weather = { refresh_minutes = 2 } } }"#,
+        ] {
+            assert!(validate_lua(source).is_err(), "devia rejeitar: {source}");
+        }
+    }
+
+    #[test]
+    fn rejects_empty_or_unknown_widget_option_tables() {
+        // `widget_options = {}` é uma tabela explícita sem entradas: equivalente
+        // a omitir `widget_options` (nenhuma opção definida).
+        assert!(validate_lua(
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = {} }"#
+        )
+        .is_ok());
+        for source in [
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { clock = {} } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { clock = { unknown = "value" } } }"#,
+        ] {
+            let result = validate_lua(source);
+            if source.contains("clock = {}") {
+                assert!(result.unwrap_err().message().contains("não contém opções"));
+            } else {
+                assert!(result.is_err(), "devia rejeitar: {source}");
+            }
+        }
     }
 
     #[test]

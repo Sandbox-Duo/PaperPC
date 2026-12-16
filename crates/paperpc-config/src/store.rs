@@ -9,8 +9,8 @@ use std::time::Duration;
 use paperpc_platform_windows::file_lock::{lock_file, lock_path_for, replace_file};
 
 use super::{
-    validate_file, ActiveList, Config, ImageConfig, ImageFit, Theme, ThemeMode,
-    SUPPORTED_SCHEMA_VERSION,
+    parse_widget_option_text, validate_file, validate_widget_options, ActiveList, Config,
+    ImageConfig, ImageFit, Theme, ThemeMode, WidgetOptions, SUPPORTED_SCHEMA_VERSION,
 };
 
 /// Tempo máximo de espera por outra aplicação em curso.
@@ -61,7 +61,8 @@ impl std::error::Error for StoreError {}
 ///
 /// O formato é deliberadamente simples e texto: `schema_version=N`,
 /// `theme.mode=...`, `image.fit=...` (opcional em estados antigos) e listas
-/// `widget=...`/`plugin=...` (repetíveis; ausência = lista vazia).
+/// `widget=...`/`plugin=...` (repetíveis; ausência = lista vazia), mais
+/// `widget-option.<id>.<chave>=<valor>` para opções explicitamente definidas.
 /// O ficheiro só é substituído depois de a nova configuração
 /// passar na validação e de a escrita temporária terminar sem erros.
 pub struct ConfigStore {
@@ -146,6 +147,8 @@ impl ConfigStore {
         }
         validate_active_list("widget", &config.widgets.enabled)?;
         validate_active_list("plugin", &config.plugins.enabled)?;
+        validate_widget_options(&config.widget_options)
+            .map_err(|error| StoreError::new(format!("opções de widget inválidas: {error}")))?;
 
         let mut text = format!(
             "schema_version={}\ntheme.mode={}\nimage.fit={}\n",
@@ -157,6 +160,17 @@ impl ConfigStore {
             text.push_str("widget=");
             text.push_str(widget);
             text.push('\n');
+        }
+        for (widget, settings) in &config.widget_options {
+            for (key, value) in settings {
+                text.push_str("widget-option.");
+                text.push_str(widget);
+                text.push('.');
+                text.push_str(key);
+                text.push('=');
+                text.push_str(&value.as_store_text());
+                text.push('\n');
+            }
         }
         for plugin in &config.plugins.enabled {
             text.push_str("plugin=");
@@ -226,6 +240,7 @@ fn parse_snapshot(text: &str) -> Result<Config, StoreError> {
     let mut mode = None;
     let mut fit = None;
     let mut widgets: Vec<String> = Vec::new();
+    let mut widget_options = WidgetOptions::new();
     let mut plugins: Vec<String> = Vec::new();
 
     for (index, line) in text.lines().enumerate() {
@@ -238,7 +253,8 @@ fn parse_snapshot(text: &str) -> Result<Config, StoreError> {
         })?;
         let value = value.trim();
 
-        match key.trim() {
+        let key = key.trim();
+        match key {
             "schema_version" => {
                 if schema_version.is_some() {
                     return Err(StoreError::new("schema_version duplicado no estado ativo"));
@@ -294,6 +310,20 @@ fn parse_snapshot(text: &str) -> Result<Config, StoreError> {
                 }
                 list.push(value.to_owned());
             }
+            _ if key.starts_with("widget-option.") => {
+                let option = key.trim_start_matches("widget-option.");
+                let (widget, setting) = option.split_once('.').ok_or_else(|| {
+                    StoreError::new(format!("opção de widget inválida no estado ativo: '{key}'"))
+                })?;
+                let parsed = parse_widget_option_text(widget, setting, value)
+                    .map_err(|error| StoreError::new(error.to_string()))?;
+                let settings = widget_options.entry(widget.to_owned()).or_default();
+                if settings.insert(setting.to_owned(), parsed).is_some() {
+                    return Err(StoreError::new(format!(
+                        "opção de widget duplicada no estado ativo: '{key}'"
+                    )));
+                }
+            }
             other => {
                 return Err(StoreError::new(format!(
                     "chave desconhecida no estado ativo: '{other}'"
@@ -305,6 +335,8 @@ fn parse_snapshot(text: &str) -> Result<Config, StoreError> {
     let schema_version =
         schema_version.ok_or_else(|| StoreError::new("schema_version em falta no estado ativo"))?;
     let mode = mode.ok_or_else(|| StoreError::new("theme.mode em falta no estado ativo"))?;
+    validate_widget_options(&widget_options)
+        .map_err(|error| StoreError::new(format!("opções de widget inválidas: {error}")))?;
 
     Ok(Config {
         schema_version,
@@ -313,6 +345,7 @@ fn parse_snapshot(text: &str) -> Result<Config, StoreError> {
             fit: fit.unwrap_or(ImageFit::Cover),
         },
         widgets: ActiveList { enabled: widgets },
+        widget_options,
         plugins: ActiveList { enabled: plugins },
     })
 }
@@ -320,6 +353,8 @@ fn parse_snapshot(text: &str) -> Result<Config, StoreError> {
 #[cfg(test)]
 mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    use crate::WidgetOptionValue;
 
     use super::*;
 
@@ -340,6 +375,7 @@ mod tests {
             theme: Theme { mode },
             image: ImageConfig::default(),
             widgets: ActiveList::default(),
+            widget_options: WidgetOptions::default(),
             plugins: ActiveList::default(),
         }
     }
@@ -404,6 +440,38 @@ mod tests {
         store.apply(&expected).unwrap();
         assert_eq!(store.current().unwrap(), Some(expected));
         let _ = fs::remove_file(store.path());
+    }
+
+    #[test]
+    fn widget_options_roundtrip_and_survive_disabling_the_widget() {
+        let store = ConfigStore::new(temp_path("widget-options"));
+        let mut expected = config(ThemeMode::Dark);
+        expected.widgets.enabled.push("clock".to_owned());
+        expected.widget_options.insert(
+            "clock".to_owned(),
+            [
+                ("show_seconds".to_owned(), WidgetOptionValue::Boolean(true)),
+                (
+                    "time_format".to_owned(),
+                    WidgetOptionValue::Text("12h".to_owned()),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        );
+
+        store.apply(&expected).unwrap();
+        assert_eq!(store.current().unwrap(), Some(expected.clone()));
+        let serialized = fs::read_to_string(store.path()).unwrap();
+        assert!(serialized.contains("widget-option.clock.show_seconds=true"));
+        assert!(serialized.contains("widget-option.clock.time_format=12h"));
+
+        let disabled = store.disable(ExtensionKind::Widget, "clock").unwrap();
+        assert!(disabled.widgets.enabled.is_empty());
+        assert_eq!(disabled.widget_options, expected.widget_options);
+
+        let _ = fs::remove_file(store.path());
+        let _ = fs::remove_file(lock_path_for(store.path()));
     }
 
     #[test]
@@ -523,6 +591,22 @@ mod tests {
             ..config(ThemeMode::Dark)
         };
         assert!(store.apply(&too_many).is_err());
+
+        let unsafe_text = Config {
+            widget_options: [(
+                "weather".to_owned(),
+                [(
+                    "location".to_owned(),
+                    WidgetOptionValue::Text("Porto\nmalformed".to_owned()),
+                )]
+                .into_iter()
+                .collect(),
+            )]
+            .into_iter()
+            .collect(),
+            ..config(ThemeMode::Dark)
+        };
+        assert!(store.apply(&unsafe_text).is_err());
         let _ = fs::remove_file(store.path());
         let _ = fs::remove_file(lock_path_for(store.path()));
     }

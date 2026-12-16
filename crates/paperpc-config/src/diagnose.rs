@@ -49,11 +49,12 @@ impl fmt::Display for Diagnosis {
 
 fn summary(config: &super::Config) -> String {
     format!(
-        "schema_version = {}, theme.mode = {}, image.fit = {}, widgets = [{}], plugins = [{}]",
+        "schema_version = {}, theme.mode = {}, image.fit = {}, widgets = [{}], widget_options = {:?}, plugins = [{}]",
         config.schema_version,
         config.theme.mode.as_str(),
         config.image.fit.as_str(),
         config.widgets.enabled.join(", "),
+        config.widget_options,
         config.plugins.enabled.join(", ")
     )
 }
@@ -155,6 +156,7 @@ mod tests {
                 },
                 image: ImageConfig::default(),
                 widgets: crate::ActiveList::default(),
+                widget_options: crate::WidgetOptions::default(),
                 plugins: crate::ActiveList::default(),
             })
             .unwrap();
