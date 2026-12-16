@@ -39,7 +39,7 @@ paperpc image preview <ficheiro.bmp>
 
 Nota: `config watch` e `config apply` passam pelo worker isolado (`__validate-worker`/`__apply-worker`), que não aparece em `--help`.
 
-A UI altera o estado activo, não o ficheiro Lua original. Sem estado activo, permite criar uma configuração mínima com listas `widgets`/`plugins` vazias. Mostra ids activos, permite desactivá-los, e só expõe o Clock como widget conhecido; não concede permissões nem activa plugins sem catálogo.
+A UI altera o estado activo, não o ficheiro Lua original. Sem estado activo, permite criar uma configuração mínima com listas `widgets`/`plugins` vazias. O catálogo identifica Clock, Calendar, Weather, System Monitor, Battery/Power, Volume Mixer, Media Controls, Theme Engine, Liquid Glass Effects, Taskbar Customization e Hotkeys/Gestures. Cada entrada apresenta valores base sugeridos, que são apenas informativos: não são persistidos, executados nem concedem capacidades. Declarar um ID guarda apenas a sua presença na lista activa; todos ficam desactivados por omissão. IDs fora do catálogo podem ser desactivados, mas não declarados pela UI.
 
 ## Variáveis de ambiente
 
@@ -62,7 +62,7 @@ return {
 }
 ```
 
-`widgets` e `plugins` são listas opcionais: quando omitidas, ficam vazias. Só as declarar para activar extensões explicitamente escolhidas. Identificadores: minúsculas, dígitos, `-` e `_`, até 64 caracteres; cada lista tem de ser contínua, sem duplicados ou chaves nomeadas, e aceita até 256 ids.
+`widgets` e `plugins` são listas opcionais de IDs: quando omitidas, ficam vazias. O schema v1 não guarda definições individuais por extensão. Só declarar IDs para extensões explicitamente escolhidas. Identificadores: minúsculas, dígitos, `-` e `_`, até 64 caracteres; cada lista tem de ser contínua, sem duplicados ou chaves nomeadas, e aceita até 256 ids.
 
 Regras:
 
@@ -87,4 +87,4 @@ plugin=theme-engine
 
 `image.fit`, `widget` e `plugin` são opcionais ao ler estados antigos (assumem `cover` e listas vazias). O formato é interno e sem promessa de compatibilidade entre versões.
 
-O único widget declarativo implementado é o Clock (`id = "clock"`, capacidade `clock`, manifesto em `paperpc_core::widget::clock_manifest`). Num estado com `widget=clock`, `config widgets` mostra `widget clock (falhado: ...)` porque a CLI ainda não tem permissões concedidas; não ativa nem assume outros widgets.
+O único manifesto e regra de ciclo declarativos no core continuam a ser do Clock (`id = "clock"`, capacidade `clock`, manifesto em `paperpc_core::widget::clock_manifest`). As restantes entradas do catálogo são identificações e propostas de configuração base na UI, sem runtime nem concessão de permissões. Num estado com `widget=clock`, `config widgets` mostra `widget clock (falhado: ...)` porque a CLI ainda não tem permissões concedidas.

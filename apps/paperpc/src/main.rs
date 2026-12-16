@@ -12,6 +12,7 @@ use paperpc_platform_windows::image::{Fit, StaticImage};
 use paperpc_platform_windows::window::Window;
 use paperpc_platform_windows::{run_isolated, ProcessLimits};
 
+mod extension_catalog;
 mod ui;
 
 #[derive(Debug, PartialEq, Eq)]

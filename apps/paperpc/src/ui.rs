@@ -4,6 +4,7 @@ use std::sync::{
     Arc,
 };
 
+use crate::extension_catalog::{CatalogEntry, PLUGINS, WIDGETS};
 use eframe::egui::{self, Align, Color32, CornerRadius, Layout, RichText, Stroke, Vec2, Visuals};
 use paperpc_config::{
     store::{ConfigStore, ExtensionKind},
@@ -364,85 +365,68 @@ impl SettingsApp {
             ui,
             "EXTENSÕES",
             "Widgets",
-            "Elementos visuais declarados para o ambiente de trabalho.",
-            "CATÁLOGO LIMITADO",
+            "Identidades e valores base para os widgets previstos.",
+            "CATÁLOGO",
         );
         ui.add_space(20.0);
 
-        let Some(config) = self.current_config() else {
-            self.show_config_unavailable(
-                ui,
-                "Os widgets aparecem aqui quando existir uma configuração activa.",
-            );
-            return;
-        };
-
-        let mut clock_enabled = config.widgets.contains("clock");
-        let other_widgets: Vec<_> = config
-            .widgets
-            .enabled
-            .iter()
-            .filter(|id| id.as_str() != "clock")
-            .cloned()
-            .collect();
-        egui::Frame::default()
-            .fill(Color32::from_rgba_unmultiplied(48, 101, 153, 55))
-            .stroke(Stroke::new(
-                1.0_f32,
-                Color32::from_rgba_unmultiplied(115, 176, 230, 75),
-            ))
-            .corner_radius(CornerRadius::same(14))
-            .inner_margin(14.0)
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("i").strong().color(Color32::from_rgb(119, 190, 255)));
-                    ui.label("A selecção é declarativa: o Clock ainda não tem rendering nem capacidade concedida.");
-                });
-            });
-        ui.add_space(14.0);
+        let config = self.current_config();
+        catalog_notice(
+            ui,
+            "Os valores base são informativos. Declarar um ID só altera a lista no estado activo; não executa o widget nem concede capacidades.",
+        );
+        if config.is_none() {
+            self.show_config_unavailable(ui);
+        }
         ui.label(
-            RichText::new(format!("CONHECIDOS  ·  {}", other_widgets.len() + 1))
+            RichText::new(format!("CATÁLOGO  ·  {}", WIDGETS.len()))
                 .size(10.0)
                 .strong()
                 .color(Color32::from_rgb(139, 165, 195)),
         );
         ui.add_space(8.0);
 
-        card_frame().show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(RichText::new("Relógio").size(16.0).strong());
-                    ui.label(RichText::new("Clock  ·  Widget integrado").color(Color32::from_rgb(163, 181, 203)));
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.checkbox(&mut clock_enabled, "").changed() {
-                        self.change_extension(ExtensionKind::Widget, "clock", clock_enabled);
-                    }
-                    status_badge(ui, if clock_enabled { "DECLARADO" } else { "DESACTIVADO" });
-                });
-            });
-            ui.add_space(10.0);
-            ui.separator();
-            ui.add_space(6.0);
-            ui.label("O estado fica guardado, mas ainda não existe um motor de desenho para o apresentar.");
-        });
+        for entry in WIDGETS {
+            let enabled = config
+                .as_ref()
+                .map(|config| config.widgets.contains(entry.id));
+            self.show_catalog_entry(ui, entry, ExtensionKind::Widget, enabled);
+        }
 
-        for id in other_widgets {
-            ui.add_space(8.0);
-            card_frame().show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new(&id).size(15.0).strong());
-                        ui.label("Sem implementação disponível");
-                    });
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.small_button("Desactivar").clicked() {
-                            self.change_extension(ExtensionKind::Widget, &id, false);
-                        }
-                        status_badge(ui, "NÃO SUPORTADO");
+        if let Some(config) = config {
+            let unknown_ids: Vec<_> = config
+                .widgets
+                .enabled
+                .iter()
+                .filter(|id| !WIDGETS.iter().any(|entry| entry.id == id.as_str()))
+                .cloned()
+                .collect();
+            if !unknown_ids.is_empty() {
+                ui.add_space(16.0);
+                ui.label(
+                    RichText::new("IDS FORA DO CATÁLOGO")
+                        .size(10.0)
+                        .strong()
+                        .color(Color32::from_rgb(139, 165, 195)),
+                );
+            }
+            for id in unknown_ids {
+                ui.add_space(8.0);
+                card_frame().show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new(&id).size(15.0).strong());
+                            ui.label("Sem implementação disponível");
+                        });
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui.small_button("Desactivar").clicked() {
+                                self.change_extension(ExtensionKind::Widget, &id, false);
+                            }
+                            status_badge(ui, "NÃO SUPORTADO");
+                        });
                     });
                 });
-            });
+            }
         }
     }
 
@@ -451,83 +435,163 @@ impl SettingsApp {
             ui,
             "EXTENSÕES",
             "Plugins",
-            "Consulta os plugins actualmente declarados na configuração.",
-            "EM DESENVOLVIMENTO",
+            "Identidades e valores base para os plugins planeados.",
+            "CATÁLOGO",
         );
         ui.add_space(20.0);
 
-        let Some(config) = self.current_config() else {
-            self.show_config_unavailable(
-                ui,
-                "Os plugins aparecem aqui quando existir uma configuração activa.",
-            );
-            return;
-        };
-        egui::Frame::default()
-            .fill(Color32::from_rgba_unmultiplied(48, 101, 153, 55))
-            .stroke(Stroke::new(
-                1.0_f32,
-                Color32::from_rgba_unmultiplied(115, 176, 230, 75),
-            ))
-            .corner_radius(CornerRadius::same(14))
-            .inner_margin(14.0)
-            .show(ui, |ui| {
-                ui.label(RichText::new("Catálogo e runtime ainda não disponíveis").strong());
-                ui.add_space(4.0);
-                ui.label("Por segurança, a interface não activa identificadores desconhecidos nem concede permissões.");
-            });
-        ui.add_space(14.0);
+        let config = self.current_config();
+        catalog_notice(
+            ui,
+            "Os plugins ainda não têm runtime. Os valores base são sugestões informativas; declarar um ID não carrega código nem concede permissões.",
+        );
+        if config.is_none() {
+            self.show_config_unavailable(ui);
+        }
         ui.label(
-            RichText::new(format!("DECLARADOS  ·  {}", config.plugins.enabled.len()))
+            RichText::new(format!("CATÁLOGO  ·  {}", PLUGINS.len()))
                 .size(10.0)
                 .strong()
                 .color(Color32::from_rgb(139, 165, 195)),
         );
         ui.add_space(8.0);
-        if config.plugins.enabled.is_empty() {
-            card_frame().show(ui, |ui| {
-                ui.label(RichText::new("Ainda sem plugins").size(16.0).strong());
-                ui.add_space(4.0);
-                ui.label("Quando houver um catálogo seguro, os plugins compatíveis serão apresentados aqui.");
-            });
-            return;
+
+        for entry in PLUGINS {
+            let enabled = config
+                .as_ref()
+                .map(|config| config.plugins.contains(entry.id));
+            self.show_catalog_entry(ui, entry, ExtensionKind::Plugin, enabled);
         }
-        for id in config.plugins.enabled {
-            card_frame().show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new(&id).size(15.0).strong());
-                        ui.label("Apenas declarado  ·  não está a ser executado");
-                    });
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.small_button("Desactivar").clicked() {
-                            self.change_extension(ExtensionKind::Plugin, &id, false);
-                        }
-                        status_badge(ui, "DECLARADO");
+
+        if let Some(config) = config {
+            let unknown_ids: Vec<_> = config
+                .plugins
+                .enabled
+                .iter()
+                .filter(|id| !PLUGINS.iter().any(|entry| entry.id == id.as_str()))
+                .cloned()
+                .collect();
+            if !unknown_ids.is_empty() {
+                ui.add_space(16.0);
+                ui.label(
+                    RichText::new("IDS FORA DO CATÁLOGO")
+                        .size(10.0)
+                        .strong()
+                        .color(Color32::from_rgb(139, 165, 195)),
+                );
+            }
+            for id in unknown_ids {
+                card_frame().show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new(&id).size(15.0).strong());
+                            ui.label("Apenas declarado  ·  não está a ser executado");
+                        });
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui.small_button("Desactivar").clicked() {
+                                self.change_extension(ExtensionKind::Plugin, &id, false);
+                            }
+                            status_badge(ui, "DECLARADO");
+                        });
                     });
                 });
-            });
-            ui.add_space(8.0);
+                ui.add_space(8.0);
+            }
         }
     }
 
-    fn show_config_unavailable(&self, ui: &mut egui::Ui, message: &str) {
+    fn show_catalog_entry(
+        &mut self,
+        ui: &mut egui::Ui,
+        entry: &CatalogEntry,
+        kind: ExtensionKind,
+        enabled: Option<bool>,
+    ) {
+        let unavailable_status = match &self.state {
+            ConfigState::Missing => "SEM CONFIG",
+            ConfigState::Invalid(_) => "ESTADO INVÁLIDO",
+            ConfigState::Ready(_) => "DISPONÍVEL",
+        };
         card_frame().show(ui, |ui| {
-            ui.label(RichText::new("Configuração necessária").size(16.0).strong());
-            ui.add_space(5.0);
-            ui.label(message);
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(entry.name).size(16.0).strong());
+                    ui.label(entry.summary);
+                    ui.label(
+                        RichText::new(format!("ID  {}", entry.id))
+                            .monospace()
+                            .size(10.0)
+                            .color(Color32::from_rgb(145, 169, 197)),
+                    );
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| match enabled {
+                    Some(mut enabled) => {
+                        if ui.checkbox(&mut enabled, "Declarar").changed() {
+                            self.change_extension(kind, entry.id, enabled);
+                        }
+                        status_badge(ui, if enabled { "DECLARADO" } else { "DESACTIVADO" });
+                    }
+                    None => {
+                        status_badge(ui, unavailable_status);
+                    }
+                });
+            });
             ui.add_space(8.0);
+            ui.label(
+                RichText::new(entry.requirements)
+                    .size(11.0)
+                    .color(Color32::from_rgb(159, 178, 200)),
+            );
+            egui::CollapsingHeader::new("Ver valores base sugeridos")
+                .id_salt((kind.label(), entry.id))
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new("Informativos; não são guardados no Lua nem executados.")
+                            .size(10.0)
+                            .color(Color32::from_rgb(145, 169, 197)),
+                    );
+                    for (key, value) in entry.defaults {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(*key).monospace());
+                            ui.label("=");
+                            ui.label(RichText::new(*value).strong());
+                        });
+                    }
+                });
+        });
+    }
+
+    fn show_config_unavailable(&self, ui: &mut egui::Ui) {
+        card_frame().show(ui, |ui| {
+            ui.label(RichText::new("Sem configuração activa").size(15.0).strong());
+            ui.add_space(5.0);
             match &self.state {
                 ConfigState::Missing => {
-                    ui.label("Cria uma configuração mínima no separador Configuração.");
+                    ui.label("Cria uma configuração mínima para poderes declarar IDs do catálogo.");
                 }
                 ConfigState::Invalid(error) => {
                     ui.colored_label(Color32::LIGHT_RED, format!("Estado inválido: {error}"));
+                    ui.label("O catálogo continua visível; corrige o estado antes de declarar extensões.");
                 }
                 ConfigState::Ready(_) => {}
             }
         });
     }
+}
+
+fn catalog_notice(ui: &mut egui::Ui, message: &str) {
+    egui::Frame::default()
+        .fill(Color32::from_rgba_unmultiplied(48, 101, 153, 55))
+        .stroke(Stroke::new(
+            1.0_f32,
+            Color32::from_rgba_unmultiplied(115, 176, 230, 75),
+        ))
+        .corner_radius(CornerRadius::same(14))
+        .inner_margin(14.0)
+        .show(ui, |ui| {
+            ui.label(RichText::new(message).color(Color32::from_rgb(196, 216, 240)));
+        });
+    ui.add_space(12.0);
 }
 
 fn page_heading(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: &str, status: &str) {

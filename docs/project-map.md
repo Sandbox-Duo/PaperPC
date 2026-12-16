@@ -39,7 +39,7 @@ Este documento é o índice de orientação para humanos e agentes. Diz **onde e
 | Imagem estática GDI | Protótipo: BMP, Blit, Cover/Contain, janela 640×360 2 s | `paperpc-platform-windows::{image,window}` |
 | Widgets (modelo) | Feito: id, capacidades, permissões, falha contida, gate de desenho | `paperpc-core::widget` |
 | UI de configurações | Protótipo: editar estado activo, listar/desactivar extensões declaradas, bandeja | `apps/paperpc/src/ui.rs` |
-| UI de widgets/plugins | Parcial: Clock conhecido; sem catálogo de plugins, runtime ou concessão de permissões | `apps/paperpc/src/ui.rs` |
+| Catálogo de widgets/plugins | Feito: 7 widgets e 4 plugins identificados com valores base informativos; sem persistência individual, runtime ou concessão de permissões | `apps/paperpc/src/extension_catalog.rs`, `apps/paperpc/src/ui.rs` |
 | Renderização/wallpapers GPU | Em trabalho noutro branch | `wallpapers-gpu-system` |
 | Runtime de wallpaper/widgets/plugins, efeitos no sistema e taskbar | Não iniciado | — |
 

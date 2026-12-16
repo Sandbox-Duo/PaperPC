@@ -12,7 +12,7 @@ Aplicação open source em Rust para personalização segura do Windows: wallpap
 ## O que existe
 
 - `apps/paperpc`: CLI de configuração/diagnóstico e pré-visualização BMP GDI.
-- `paperpc ui`: painel egui com navegação lateral, cartões em camadas e brilho ambiente liquid-inspired; edita o estado activo e esconde-se na bandeja ao fechar. Não usa blur/transparência nativos.
+- `paperpc ui`: painel egui liquid-inspired com catálogo dos widgets/plugins básicos e valores base seguros apenas informativos; as listas activas continuam vazias por omissão e não há runtime de extensões.
 - `crates/paperpc-config`: validação Lua isolada, estado activo, hot reload e diagnóstico.
 - `crates/paperpc-core`: política de visibilidade e modelos declarativos; Clock sem rendering.
 - `crates/paperpc-platform-windows`: Job Objects, lock atómico, GDI e factos de visibilidade.
