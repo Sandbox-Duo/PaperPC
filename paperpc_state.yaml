@@ -1,7 +1,7 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 35
-branch: main
+current_turn: 36
+branch: liquid-glass-ui
 
 status:
   implemented:
@@ -42,6 +42,7 @@ known_issues:
   - "O overlay pode cobrir ícones; não usa WorkerW/Progman e não altera o wallpaper persistente do Windows."
   - "O overlay fica ativo apenas enquanto o comando CLI permanece em execução; a UI/bandeja ainda não o gere."
   - "Mudança de resolução com o overlay ativo já reposiciona a janela e regenera a textura; hot-plug completo (adicionar/remover monitores) continua sem implementação."
+  - "Risco a confirmar: WM_DISPLAYCHANGE/WM_SIZE sinaliza uma AtomicBool global partilhada pelos workers; um monitor pode consumir o evento de outro."
   - "O backend GPU suporta BMP sem compressão e o teste de pipeline GPU está ignorado por depender de adaptador/janela."
   - "Os restantes widgets/plugins não têm runtime; as opções dos widgets são apenas configuradas, validadas, persistidas e apresentadas."
   - "Notchtiva requer um executável instalado em `%APPDATA%\\PaperPC\\plugins\\notchtiva\\notchtiva.exe` ou `PAPERPC_NOTCHTIVA_EXE`; não é distribuído pelo PaperPC."
@@ -49,20 +50,9 @@ known_issues:
   - "O Job Object dos workers Lua limita processos/tempo/memória; não nega acesso a ficheiros ou rede. O Job do plugin Notchtiva só gere o ciclo de vida."
 
 last_change:
-  summary: "Adiciona Notchtiva ao catálogo de plugins e gere o seu executável Tauri/React/JavaScript como processo separado, com ativação explícita e encerramento por Job Object."
+  summary: "Analisa WallpaperLive como referência para o sistema de wallpapers e prepara um prompt de implementação; não reutiliza código, assets ou binários externos."
   files:
-    - "apps/paperpc/src/extension_catalog.rs"
-    - "apps/paperpc/src/main.rs"
-    - "apps/paperpc/src/plugin.rs"
-    - "apps/paperpc/src/ui.rs"
-    - "crates/paperpc-platform-windows/src/lib.rs"
-    - "crates/paperpc-platform-windows/src/managed_process.rs"
-    - "PaperPC.md"
-    - "docs/architecture.md"
-    - "docs/commands.md"
-    - "docs/decisions/0020-notchtiva-managed-plugin.md"
-    - "docs/branches/integration.md"
     - "paperpc_state.yaml"
-  tests: "`cargo fmt --all -- --check`; `cargo test -p paperpc -p paperpc-platform-windows` (42 passaram); `cargo build -p paperpc`; `npm run tauri -- build --no-bundle` (React/TypeScript e Tauri Release). O executável foi instalado localmente em `%APPDATA%\\PaperPC\\plugins\\notchtiva\\notchtiva.exe`."
-  limitations: "O processo usa permissões normais da conta; Job Object só gere ciclo de vida, não bloqueia ficheiros/rede. A distribuição do binário não está incluída no repositório. Outros widgets/plugins continuam sem runtime. A UI real do host ainda não foi exercitada manualmente."
-  next_prompt: "Validar a activação e o encerramento do Notchtiva pela UI com o binário local instalado; depois definir permissões granulares antes de integrar outros plugins."
+  tests: "Inspeção estática da arquitetura WallpaperLive e dos pontos relacionados no PaperPC; sem alterações de código, não foram executados testes."
+  limitations: "WallpaperLive é GPL-3.0-or-later e usa libmpv GPL-2.0-or-later; PaperPC não declara licença no workspace. O renderer PaperPC suporta apenas BMP e não executa cenas Wallpaper Engine. A gestão pela UI, hot-plug e validação física 2K/4K continuam pendentes."
+  next_prompt: "Corrigir e testar eventos geométricos específicos por monitor, lifecycle multi-monitor e recuperação do renderer; manter APIs suportadas, sem WorkerW/Progman, e só propor vídeo standard como fatia separada com decisão de licença/dependências."
