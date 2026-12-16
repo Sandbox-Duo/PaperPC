@@ -18,7 +18,7 @@ status:
     - "Editor Lua, efeitos do sistema e personalização de taskbar por APIs suportadas."
 
 branches:
-  main: "settings-ui, wallpapers-gpu-system, liquid-glass-ui e Notchtiva gerido integrados; publicação do commit atual pendente."
+  main: "settings-ui, wallpapers-gpu-system, liquid-glass-ui e Notchtiva gerido integrados, validados e publicados em main."
   personalizacao: "Integrada em main; branch local/remota eliminada após confirmar ancestralidade."
   settings-ui: "UI e catálogo integrados em main; branch local/remota eliminada após confirmar ancestralidade."
   wallpapers-gpu-system: "Renderer GPU e protótipo integrados em main; branch local/remota eliminada após confirmar ancestralidade."
