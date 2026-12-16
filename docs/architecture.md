@@ -23,7 +23,8 @@ Os componentes marcados como futuro são destinos possíveis, não trabalho apro
 
 ```text
 apps/paperpc -> paperpc-config -> mlua (Lua 5.4 vendored)
-             |
+             |               \
+             |                -> paperpc-platform-windows -> windows-sys
              +-> paperpc-platform-windows -> windows-sys
              |
              +-> paperpc-core
@@ -43,10 +44,10 @@ apps/paperpc -> paperpc-config -> mlua (Lua 5.4 vendored)
 1. Ler para um modelo temporário.
 2. Validar sintaxe, versão e valores permitidos em `paperpc-config`, dentro do Job Object.
 3. Preparar recursos sem alterar a configuração ativa.
-4. Aplicar como operação substituível; se falhar, manter a última versão válida e reportar o erro (implementado no estado ativo, ADR 0004).
-5. Observar alterações e reaplicar apenas versões estáveis (implementado em `config watch`, ADR 0009). Testar reload concorrente entre processos e rollback de efeitos no sistema antes de dar o ciclo por fechado.
+4. Aplicar como operação substituível e serializada; se falhar, manter a última versão válida e reportar o erro (estado ativo, ADR 0004; substituição atómica e lock, ADR 0010).
+5. Observar alterações e reaplicar apenas versões estáveis (implementado em `config watch`, ADR 0009). A serialização entre processos está implementada (ADR 0010); falta o rollback de efeitos no sistema, que ainda não existem.
 
-A validação Lua usa bibliotecas mínimas, APIs removidas e limites de instruções/memória na VM (ADR 0002), e corre dentro de um Job Object com timeout de parede, limite de memória e no máximo um processo (ADR 0003). O Job não nega ficheiros/rede. O estado ativo e o rollback estão implementados (ADR 0004); hot reload, efeitos no sistema e plugins continuam fora de âmbito.
+A validação Lua usa bibliotecas mínimas, APIs removidas e limites de instruções/memória na VM (ADR 0002), e corre dentro de um Job Object com timeout de parede, limite de memória e no máximo um processo (ADR 0003). O Job não nega ficheiros/rede. O estado ativo, o hot reload (ADR 0009) e a serialização de aplicações (ADR 0010) estão implementados; efeitos no sistema, rollback de efeitos e plugins continuam fora de âmbito.
 
 ## Segurança e plataforma
 

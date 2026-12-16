@@ -4,10 +4,16 @@ use std::fmt;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use paperpc_platform_windows::file_lock::{lock_file, lock_path_for, replace_file};
 
 use super::{
     validate_file, Config, ImageConfig, ImageFit, Theme, ThemeMode, SUPPORTED_SCHEMA_VERSION,
 };
+
+/// Tempo máximo de espera por outra aplicação em curso.
+const APPLY_LOCK_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoreError {
@@ -101,6 +107,10 @@ impl ConfigStore {
             })?;
         }
 
+        // Serializa aplicações concorrentes entre processos.
+        let _lock =
+            lock_file(&lock_path_for(&self.path), APPLY_LOCK_TIMEOUT).map_err(StoreError::new)?;
+
         fs::write(&temporary, &text).map_err(|error| {
             StoreError::new(format!(
                 "não foi possível escrever '{}': {error}",
@@ -108,24 +118,9 @@ impl ConfigStore {
             ))
         })?;
 
-        match fs::remove_file(&self.path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(error) => {
-                let _ = fs::remove_file(&temporary);
-                return Err(StoreError::new(format!(
-                    "não foi possível remover '{}': {error}",
-                    self.path.display()
-                )));
-            }
-        }
-
-        if let Err(error) = fs::rename(&temporary, &self.path) {
+        if let Err(error) = replace_file(&temporary, &self.path) {
             let _ = fs::remove_file(&temporary);
-            return Err(StoreError::new(format!(
-                "não foi possível substituir '{}': {error}",
-                self.path.display()
-            )));
+            return Err(StoreError::new(error));
         }
 
         Ok(())
@@ -286,6 +281,29 @@ mod tests {
         store.apply(&expected).unwrap();
         assert_eq!(store.current().unwrap(), Some(expected));
         let _ = fs::remove_file(store.path());
+    }
+
+    #[test]
+    fn concurrent_applies_are_serialized() {
+        let store = ConfigStore::new(temp_path("concurrent"));
+        let modes = [ThemeMode::Light, ThemeMode::Dark];
+        let handles: Vec<_> = modes
+            .iter()
+            .copied()
+            .map(|mode| {
+                let store = ConfigStore::new(store.path());
+                std::thread::spawn(move || store.apply(&config(mode)).unwrap())
+            })
+            .collect();
+        for handle in handles {
+            handle.join().unwrap();
+        }
+        // O estado final tem de ser um snapshot completo e válido de alguma das escritas.
+        let current = store.current().unwrap().unwrap();
+        assert!(modes.contains(&current.theme.mode));
+        assert_eq!(current.image.fit, ImageFit::Cover);
+        let _ = fs::remove_file(store.path());
+        let _ = fs::remove_file(lock_path_for(store.path()));
     }
 
     #[test]

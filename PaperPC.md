@@ -24,7 +24,7 @@ Estrutura executável atual:
 - `apps/paperpc`: CLI com `--help`, `--version`, `config validate|apply|show|watch` e `image preview`.
 - `crates/paperpc-core`: constantes e tipos independentes da plataforma.
 - `crates/paperpc-config`: leitura, validação e estado ativo de configuração Lua, com rollback.
-- `crates/paperpc-platform-windows`: isolamento de processos com Job Objects e protótipo GDI de imagem estática; o resto do workspace não depende de APIs Windows.
+- `crates/paperpc-platform-windows`: isolamento de processos com Job Objects, lock/substituição atómica de ficheiros e protótipo GDI de imagem estática; o resto do workspace continua independente de APIs Windows específicas.
 - As integrações Windows de renderização e plugins só serão extraídas para crates quando uma fatia concreta o justificar.
 
 ## Decisões e limites

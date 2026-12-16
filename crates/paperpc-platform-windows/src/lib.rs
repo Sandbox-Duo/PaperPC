@@ -3,6 +3,7 @@
 //! Esta crate existe para dar limites duros (tempo, processos e memória) a
 //! código que não deve correr no processo principal. Não concede privilégios.
 
+pub mod file_lock;
 pub mod image;
 pub mod window;
 

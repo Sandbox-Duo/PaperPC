@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 13
+current_turn: 14
 completed:
   - "Inspecionadas as referências públicas e corrigida a atribuição de Lua ao Hyprland."
   - "Organizado o inventário de requisitos em backlog por domínio."
@@ -10,21 +10,21 @@ completed:
   - "Adicionado `paperpc config validate <ficheiro.lua>` com saída 0/1/2; --help e --version preservados."
   - "Registadas decisão, limitações e alternativa segura no ADR 0002."
   - "Implementado isolamento processual em paperpc-platform-windows (Job Object: 1 processo, 256 MiB, timeout de 5 s); a validação da CLI corre num worker filho. ADR 0003."
-  - "Implementado estado ativo com rollback em paperpc-config::store e comandos `config apply` e `config show`, também executados no worker isolado. ADR 0004."
+  - "Implementado estado ativo com rollback em paperpc-config::store e comandos `config apply` e `config show`. ADR 0004."
   - "Adicionada política pura de visibilidade em paperpc-core::visibility (oculto/fullscreen/poupança, preferência do utilizador preservada)."
   - "Implementado protótipo GDI headless em paperpc-platform-windows::image: carrega BMP, lê dimensões e pixels em DC de memória. ADR 0005."
   - "Implementada janela Win32 com BitBlt, loop com duração, comando `image preview` e ligação da política de visibilidade a IsIconic/janela de primeiro plano. ADR 0006."
   - "Ligado GetSystemPowerStatus à política e adicionados testes de pausa com factos injectados."
   - "Adicionados EnumDisplayMonitors, MonitorFromWindow e fullscreen por monitor, com testes para dois monitores e listagem real."
   - "Adicionados Fit::{Cover, Contain}, funções puras fit_cover/fit_contain e StretchBlt com HALFTONE; janela de pré-visualização 640x360 sem distorção. ADR 0007."
-  - "Adicionado `image.fit` opcional ao schema Lua (cover por omissão), ao estado ativo e à pré-visualização; sem bump de schema. ADR 0008."
-  - "Testes: 7 na CLI, 18 em paperpc-config, 4 em paperpc-core e 14 em paperpc-platform-windows; `cargo test --workspace` e `cargo fmt --all -- --check` passam."
-  - "Validação manual: config apply/show/validate, help/version e `image preview` com BMP de teste (janela fecha após 2 s, saída 0)."
-  - "Atualizados PaperPC.md, README.md, docs/architecture.md e ADRs 0002-0008."
+  - "Adicionado `image.fit` opcional ao schema Lua (cover por omissão), ao estado ativo e à pré-visualização. ADR 0008."
   - "Criadas e enviadas as branches `personalizacao` (agente) e `wallpapers-gpu-system` (colega), ambas a partir de main; commit inicial a795f4e."
-  - "Implementado `paperpc config watch`: debounce puro, polling de 200 ms, aplicação via worker isolado e duração configurável por PAPERPC_WATCH_SECONDS; teste manual com alteração real do ficheiro."
+  - "Implementado `paperpc config watch`: debounce puro, polling de 200 ms, aplicação via worker isolado e duração configurável por PAPERPC_WATCH_SECONDS. ADR 0009."
   - "Criado `docs/branches/wallpapers-gpu-system-prompt.md` com prompt pronto a copiar para o colega do branch de renderização."
-  - "Testes: 8 na CLI, 21 em paperpc-config, 4 em paperpc-core e 14 em paperpc-platform-windows; `cargo test --workspace` e `cargo fmt --all -- --check` passam."
+  - "Implementado `file_lock` em paperpc-platform-windows (LockFileEx com espera de 2 s + MoveFileExW atómico) e usado em ConfigStore; teste de exclusividade entre threads e applies concorrentes. ADR 0010."
+  - "Testes: 8 na CLI, 22 em paperpc-config, 4 em paperpc-core e 16 em paperpc-platform-windows; `cargo test --workspace` e `cargo fmt --all -- --check` passam."
+  - "Validação manual: config apply/show/validate, help/version, `image preview` e `config watch` com alteração real do ficheiro."
+  - "Atualizados PaperPC.md, README.md, docs/architecture.md e ADRs 0002-0010."
 branches:
   personalizacao:
     owner: "agente"
@@ -35,7 +35,7 @@ branches:
     base: main
     scope: "sistema de renderização e wallpapers com GPU; sem alterar configuração/hot reload"
 pending:
-  - "Serializar applies entre processos e definir rollback de efeitos no sistema quando existirem efeitos reais."
+  - "Definir rollback de efeitos no sistema quando existirem efeitos reais."
   - "Integrar por PR o branch `wallpapers-gpu-system` quando o colega tiver o protótipo de rendering."
   - "Mais tarde: overlay/widgets, plugins com capacidades e taskbar dentro de APIs suportadas."
 decisions:
@@ -51,12 +51,13 @@ decisions:
   - "Regra acrescentada: cada alteração concluída deve ser commitada e enviada para o GitHub."
   - "Divisão de trabalho: agente em `personalizacao`, colega em `wallpapers-gpu-system`; integrar por PR com revisão mútua."
   - "Hot reload usa polling + debounce e reaplica pelo worker isolado; watcher não faz validação no processo observador."
+  - "Estado ativo usa lock interprocessos de 2 s e substituição atómica com MoveFileExW."
 known_issues:
   - "Job Object não nega ficheiros/rede; a contenção de acesso depende da remoção de APIs Lua."
-  - "Substituição do ficheiro de estado não é atómica (remove + rename); usar MoveFileExW com MOVEFILE_REPLACE_EXISTING no futuro."
-  - "Hot reload por polling; sem serialização entre dois processos `config watch`, sem sinais/Ctrl+C, migração de schema nem efeitos no sistema para rolar."
+  - "Um processo que retenha o lock mais de 2 s faz futuras aplicações falharem com erro explícito."
+  - "Sem migração de schema nem rollback de efeitos no sistema (ainda não existem efeitos aplicados)."
   - "Protótipo GDI suporta apenas BMP; Cover pode cortar conteúdo e Contain não é escolhível por UI."
   - "Testes de pausa usam factos injectados, não uma janela real minimizada; janela não é Send/Sync."
   - "Trabalho paralelo em branches exige integração via PR; `personalizacao` não altera renderização GPU e `wallpapers-gpu-system` não altera configuração."
   - "A construção exige compilador C e Windows; ainda não existe wallpaper, overlay, widgets, plugins ou taskbar."
-next_prompt: "Definir serialização entre applies concorrentes e rollback de efeitos no sistema; entretanto, rever e integrar PRs do branch `wallpapers-gpu-system`."
+next_prompt: "Rever/integrar PRs do branch `wallpapers-gpu-system` e definir rollback de efeitos no sistema quando existirem efeitos reais."

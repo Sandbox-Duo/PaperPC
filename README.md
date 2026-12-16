@@ -12,6 +12,7 @@ Base open source para uma aplicação modular de personalização segura do Wind
 - [ADR 0007 — ajuste de imagem sem distorção](docs/decisions/0007-image-fit.md)
 - [ADR 0008 — ajuste de imagem na configuração](docs/decisions/0008-image-fit-in-config.md)
 - [ADR 0009 — hot reload com watcher](docs/decisions/0009-config-watch.md)
+- [ADR 0010 — estado ativo atómico e serializado](docs/decisions/0010-atomic-state-and-lock.md)
 - [Prompt do branch `wallpapers-gpu-system`](docs/branches/wallpapers-gpu-system-prompt.md)
 - [Backlog de widgets, plugins e funcionalidades](docs/backlog.md)
 - [Análise das referências](docs/references.md)
