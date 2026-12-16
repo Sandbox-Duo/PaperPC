@@ -21,11 +21,11 @@ use windows_sys::Win32::UI::HiDpi::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
-    GetForegroundWindow, GetWindowRect, IsIconic, PeekMessageW, PostQuitMessage, RegisterClassExW,
-    SetWindowPos, ShowWindow, TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, HWND_BOTTOM,
-    PM_REMOVE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNOACTIVATE, WM_CLOSE, WM_DESTROY,
-    WM_QUIT, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW, WS_POPUP,
-    WS_VISIBLE,
+    GetForegroundWindow, GetWindowLongW, GetWindowRect, IsIconic, PeekMessageW, PostQuitMessage,
+    RegisterClassExW, SetWindowPos, ShowWindow, TranslateMessage, CS_HREDRAW, CS_VREDRAW,
+    CW_USEDEFAULT, GWL_STYLE, HWND_BOTTOM, PM_REMOVE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SW_SHOWNOACTIVATE, WM_CLOSE, WM_DESTROY, WM_QUIT, WNDCLASSEXW, WS_CAPTION, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_THICKFRAME, WS_VISIBLE,
 };
 
 use crate::image::{Fit, StaticImage};
@@ -91,8 +91,13 @@ pub fn fullscreen_from_rects(foreground: Rect, monitor: Rect) -> bool {
 }
 
 /// Só conta fullscreen se a janela de primeiro plano estiver no mesmo monitor.
-pub fn fullscreen_for_window(same_monitor: bool, foreground: Rect, monitor: Rect) -> bool {
-    same_monitor && fullscreen_from_rects(foreground, monitor)
+pub fn fullscreen_for_window(
+    same_monitor: bool,
+    borderless: bool,
+    foreground: Rect,
+    monitor: Rect,
+) -> bool {
+    same_monitor && borderless && fullscreen_from_rects(foreground, monitor)
 }
 
 /// Monitor associado a uma janela.
@@ -228,10 +233,15 @@ pub fn collect_visibility(hwnd: HWND) -> VisibilityInput {
         {
             false
         } else {
+            let style = unsafe { GetWindowLongW(foreground, GWL_STYLE) } as u32;
+            let borderless = style & (WS_CAPTION | WS_THICKFRAME) == 0;
             match (monitor_for_window(hwnd), monitor_for_window(foreground)) {
-                (Some(own), Some(other)) => {
-                    fullscreen_for_window(own.handle == other.handle, Rect::from(rect), own.rect)
-                }
+                (Some(own), Some(other)) => fullscreen_for_window(
+                    own.handle == other.handle,
+                    borderless,
+                    Rect::from(rect),
+                    own.rect,
+                ),
                 _ => false,
             }
         };
@@ -619,9 +629,21 @@ mod tests {
             right: 3840,
             bottom: 1080,
         };
-        assert!(fullscreen_for_window(true, monitor_a, monitor_a));
-        assert!(!fullscreen_for_window(false, monitor_a, monitor_a));
-        assert!(!fullscreen_for_window(false, monitor_a, monitor_b));
+        assert!(fullscreen_for_window(true, true, monitor_a, monitor_a));
+        assert!(!fullscreen_for_window(false, true, monitor_a, monitor_a));
+        assert!(!fullscreen_for_window(false, true, monitor_a, monitor_b));
+    }
+
+    #[test]
+    fn maximized_window_with_frame_does_not_pause_rendering() {
+        let monitor = Rect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        };
+        assert!(!fullscreen_for_window(true, false, monitor, monitor));
+        assert!(fullscreen_for_window(true, true, monitor, monitor));
     }
 
     #[test]

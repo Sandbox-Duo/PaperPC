@@ -18,6 +18,7 @@ use paperpc_platform_windows::window::{
 use paperpc_platform_windows::{run_isolated, ProcessLimits};
 use paperpc_renderer::decode_bmp;
 use paperpc_renderer::frame_loop::RenderLoop;
+use paperpc_renderer::image::ImageFit as RenderImageFit;
 use paperpc_renderer::surface::Surface;
 use paperpc_renderer::uv;
 use paperpc_renderer_gpu::GpuRenderer;
@@ -576,13 +577,15 @@ fn render_wallpaper(path: &Path, contain: bool, duration: Option<Duration>) -> E
         };
         workers.push(Some(worker));
         match ready_receiver.recv() {
-            Ok(Ok(())) => println!(
-                "Monitor {} pronto: {}x{} em ({}, {}).",
+            Ok(Ok((texture_width, texture_height))) => println!(
+                "Monitor {} pronto: {}x{} em ({}, {}); textura ajustada para {}x{}.",
                 index + 1,
                 width,
                 height,
                 rect.left,
-                rect.top
+                rect.top,
+                texture_width,
+                texture_height
             ),
             Ok(Err(error)) => {
                 eprintln!("Não foi possível iniciar o monitor {}: {error}", index + 1);
@@ -664,17 +667,24 @@ fn run_wallpaper_monitor(
     image: Arc<paperpc_renderer::image::RgbaImage>,
     contain: bool,
     duration: Option<Duration>,
-    ready_sender: mpsc::SyncSender<Result<(), String>>,
+    ready_sender: mpsc::SyncSender<Result<(u32, u32), String>>,
     finished_sender: mpsc::Sender<(usize, Result<FrameStats, String>)>,
 ) {
     let setup = (|| {
         set_per_monitor_dpi_awareness()?;
         let window = Window::new_wallpaper(rect)?;
         let mut renderer = unsafe { GpuRenderer::new(window.handle(), width, height) }?;
-        renderer.upload(&image)?;
-        Ok((window, renderer))
+        let fit = if contain {
+            RenderImageFit::Contain
+        } else {
+            RenderImageFit::Cover
+        };
+        let monitor_image = image.fit_to_resolution(width, height, fit, [0, 0, 0, 255])?;
+        let texture_size = (monitor_image.width, monitor_image.height);
+        renderer.upload(&monitor_image)?;
+        Ok((window, renderer, texture_size))
     })();
-    let (window, mut renderer) = match setup {
+    let (window, mut renderer, texture_size) = match setup {
         Ok(resources) => resources,
         Err(error) => {
             if ready_sender.send(Err(error)).is_err() {
@@ -686,7 +696,7 @@ fn run_wallpaper_monitor(
             return;
         }
     };
-    if ready_sender.send(Ok(())).is_err() {
+    if ready_sender.send(Ok(texture_size)).is_err() {
         eprintln!(
             "Não foi possível comunicar a inicialização do monitor {}.",
             index + 1
@@ -700,11 +710,12 @@ fn run_wallpaper_monitor(
             return Ok(());
         }
         renderer.resize(current_width, current_height);
-        let transform = if contain {
-            uv::contain(image.width, image.height, current_width, current_height)
-        } else {
-            uv::cover(image.width, image.height, current_width, current_height)
-        }
+        let transform = uv::cover(
+            texture_size.0,
+            texture_size.1,
+            current_width,
+            current_height,
+        )
         .ok_or_else(|| "transformação UV inválida".to_owned())?;
         renderer.render(transform)
     };

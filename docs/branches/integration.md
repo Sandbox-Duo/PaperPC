@@ -6,6 +6,7 @@
 - `wallpapers-gpu-system` foi integrado em `main`: renderer, backend wgpu/WGSL e comandos de preview/wallpaper temporário.
 - `personalizacao` não tinha commits exclusivos face a `main`.
 - `windows-gpu-system` não tinha commits exclusivos face a `main` e foi removida após a integração.
+- `personalizacao`, `settings-ui` e `wallpapers-gpu-system` foram removidas localmente e do remoto depois de confirmar que os seus commits estão contidos em `main`.
 
 ## Contratos preservados
 

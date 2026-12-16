@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 29
+current_turn: 31
 branch: main
 
 status:
@@ -16,9 +16,9 @@ status:
 
 branches:
   main: "settings-ui e wallpapers-gpu-system integrados, validados e publicados em main."
-  personalizacao: "Sem commits exclusivos face a main."
-  settings-ui: "UI e catálogo integrados em main."
-  wallpapers-gpu-system: "Renderer GPU e protótipo de wallpaper integrados em main."
+  personalizacao: "Integrada em main; branch local/remota eliminada após confirmar ancestralidade."
+  settings-ui: "UI e catálogo integrados em main; branch local/remota eliminada após confirmar ancestralidade."
+  wallpapers-gpu-system: "Renderer GPU e protótipo integrados em main; branch local/remota eliminada após confirmar ancestralidade."
   windows-gpu-system: "Sem commits exclusivos face a main; branch remota apagada após integração."
 
 decisions:
@@ -39,12 +39,15 @@ known_issues:
   - "O Job Object limita processo/tempo/memória, mas não nega acesso a ficheiros ou rede."
 
 last_change:
-  summary: "Corrigido o worker do overlay para carregar a textura BMP antes de apresentar frames."
+  summary: "Textura por monitor na resolução ativa, filtragem cover/contain e deteção fullscreen sem falso positivo de janela maximizada."
   files:
     - "apps/paperpc/src/main.rs"
+    - "crates/paperpc-renderer/src/image.rs"
+    - "crates/paperpc-platform-windows/src/window.rs"
     - "docs/decisions/0018-persistent-multimonitor-wallpaper-overlay.md"
+    - "docs/branches/integration.md"
     - "paperpc_state.yaml"
-  tests: "cargo fmt --all -- --check, cargo test --workspace (102 passaram, 1 ignorado) e cargo build -p paperpc passaram. Smoke test corrigido dos três previews com --duration 2 em 1920x1080: 64, 111 e 109 frames, 0 falhas de desenho."
-  limitations: "Confirmação visual da textura após a correção pendente; GPU real só verificada em 1920x1080, 2K/4K apenas no cálculo dimensional. Overlay ainda não é gerido pela UI/bandeja. Wallpaper Engine .pkg/.dxs não são suportados."
+  tests: "cargo fmt --all -- --check, cargo test --workspace (107 passaram, 1 ignorado), cargo build -p paperpc. Smoke test GPU dos três previews em 1920x1080: textura 1920x1080, 111 frames por preview, 0 pausas e 0 falhas; --contain: 112 frames, 0 pausas/falhas. Clippy com -D warnings apontou avisos preexistentes em paperpc-platform-windows."
+  limitations: "Confirmação visual manual da textura ainda pendente; GPU real só verificada em 1920x1080, 2K/4K apenas no cálculo dimensional. Mudança de resolução/hot-plug durante execução não reconfigura o overlay. UI/bandeja ainda não o gere. Wallpaper Engine .pkg/.dxs não são suportados."
 
-next_prompt: "Confirmar visualmente que o overlay apresenta a textura BMP após o upload no worker; depois adicionar controlo explícito pela UI/bandeja, mantendo auto-arranque desativado."
+next_prompt: "Confirmar visualmente o wallpaper no desktop e avaliar atualizações de resolução/hot-plug; depois integrar controlo do overlay na UI/bandeja, mantendo auto-arranque desativado e sem suporte especulativo a Wallpaper Engine."
