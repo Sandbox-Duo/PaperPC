@@ -11,13 +11,14 @@ crates/
   paperpc-core/            tipos e regras independentes do sistema operativo
   paperpc-platform-windows/ isolamento de processos com Job Objects; sem lógica de domínio
   paperpc-config/            leitura e validação de configuração Lua; sem aplicar nem reload
-  paperpc-renderer/          (futuro) superfície de renderização e ciclo de frames
+  paperpc-renderer/          superfície, ciclo de frames, UV e medições; sem backend nativo
+  paperpc-renderer-gpu/      backend wgpu, apresentação em HWND e shader WGSL
   paperpc-plugin-api/        (futuro) contratos declarativos e capacidades
 docs/
   decisions/                decisões que alterem contratos ou dependências
 ```
 
-Os componentes marcados como futuro são destinos possíveis, não trabalho aprovado. A implementação atual contém `apps/paperpc`, `crates/paperpc-core`, `crates/paperpc-config` (validação) e `crates/paperpc-platform-windows` (isolamento de processos).
+Os componentes marcados como futuro são destinos possíveis, não trabalho aprovado. A implementação atual contém `apps/paperpc`, `crates/paperpc-core`, `crates/paperpc-config` (validação), `crates/paperpc-renderer` (ciclo observável), `crates/paperpc-renderer-gpu` (backend `wgpu` e WGSL) e `crates/paperpc-platform-windows` (isolamento de processos e janela GDI).
 
 ## Direção das dependências
 
@@ -39,7 +40,7 @@ apps/paperpc -> paperpc-config -> mlua (Lua 5.4 vendored)
 - Adaptadores convertem eventos do sistema em tipos do core; não expõem handles nativos para toda a aplicação.
 - Preferir mensagens/eventos explícitos em vez de estado global partilhado.
 - Introduzir IPC apenas quando processos separados forem necessários para isolamento, ciclo de vida ou privilégios.
-- Não introduzir WebView2, Tokio ou Wasmtime até um protótipo provar a necessidade. O protótipo de UI usa eframe/egui; o renderer do branch `wallpapers-gpu-system` permanece separado.
+- Não introduzir daemon, WebView2, Tokio ou Wasmtime até um protótipo provar a necessidade. A UI usa eframe/egui; `wgpu` 26.0.1 foi adotado no ADR 0012 sem alterar o MSRV do workspace. Lua está limitada a `paperpc-config`; ver ADR 0002.
 
 ## Ciclo de configuração proposto
 
@@ -63,7 +64,7 @@ A validação Lua usa bibliotecas mínimas, APIs removidas e limites de instruç
 
 ## Rendering/performance
 
-Começar por imagem estática e lifecycle observável antes de vídeo, web, shaders ou efeitos de vidro. Existe um protótipo GDI que carrega BMP, lê pixels (ADR 0005), ajusta a imagem à janela sem distorção com `StretchBlt` (ADR 0007) e pausa o desenho quando oculto ou em fullscreen (ADR 0006); ainda é uma janela normal, não um wallpaper ou overlay. Suspender por ecrã quando possível; testar monitores múltiplos, fullscreen, bloqueio/suspensão e retomada. Definir orçamento de CPU/memória/FPS depois de medir um protótipo em hardware declarado.
+Começar por imagem estática e lifecycle observável antes de vídeo, web, shaders ou efeitos de vidro. Existe um protótipo GDI que carrega BMP, lê pixels (ADR 0005), ajusta a imagem à janela sem distorção com `StretchBlt` (ADR 0007) e pausa o desenho quando oculto ou em fullscreen (ADR 0006); ainda é uma janela normal, não um wallpaper ou overlay. `paperpc-renderer` acrescenta uma superfície lógica, um ciclo de frames com estados `Active`/`Reduced`/`Paused` e contadores de frames, saltos, falhas e tempo de desenho (ADR 0011); `paperpc render bench` imprime esse relatório sem janela. A janela GDI usa o mesmo ciclo e expõe `run_with_renderer` para adaptadores externos. O ADR 0012 acrescenta `paperpc-renderer-gpu`: superfície num `HWND`, leitor BMP puro, transformações UV e um shader WGSL que amostra a imagem; `paperpc render gpu <ficheiro.bmp>` apresenta a pré-visualização com métricas e `paperpc render wallpaper <ficheiro.bmp> [--contain]` usa uma janela `WS_POPUP` que cobre o monitor, com um segundo shader WGSL de gradiente como fallback (ADR 0013). Suspender por ecrã quando possível; testar monitores múltiplos, fullscreen, bloqueio/suspensão e retomada. Definir orçamento de CPU/memória/FPS depois de medir um protótipo em hardware declarado: `render bench` mede apenas o ciclo com desenho vazio, não o backend.
 
 ## Decisões ainda abertas
 

@@ -4,7 +4,10 @@ use std::io;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use paperpc_core::visibility::{decide, PowerState, Presence, RenderingState, VisibilityInput};
+use paperpc_core::visibility::{decide, PowerState, Presence, VisibilityInput};
+use paperpc_renderer::frame_loop::RenderLoop;
+pub use paperpc_renderer::stats::FrameStats;
+use paperpc_renderer::surface::Surface;
 use windows_sys::core::PCWSTR;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -16,8 +19,9 @@ use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATU
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
     GetForegroundWindow, GetWindowRect, IsIconic, PeekMessageW, PostQuitMessage, RegisterClassExW,
-    TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, PM_REMOVE, WM_CLOSE, WM_DESTROY,
-    WM_QUIT, WNDCLASSEXW, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    SetWindowPos, ShowWindow, TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, HWND_BOTTOM,
+    PM_REMOVE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOW, WM_CLOSE, WM_DESTROY, WM_QUIT,
+    WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
 };
 
 use crate::image::{Fit, StaticImage};
@@ -158,6 +162,14 @@ fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+fn client_width(rect: &RECT) -> u32 {
+    (rect.right - rect.left).max(0) as u32
+}
+
+fn client_height(rect: &RECT) -> u32 {
+    (rect.bottom - rect.top).max(0) as u32
+}
+
 unsafe extern "system" fn window_proc(
     hwnd: HWND,
     message: u32,
@@ -272,6 +284,73 @@ impl Window {
         self.hwnd
     }
 
+    /// Janela de wallpaper sem moldura que cobre um monitor.
+    ///
+    /// Não altera a configuração de ambiente de trabalho do Windows: é uma
+    /// janela `WS_POPUP` no fundo da ordem Z, sem aparecer na taskbar.
+    pub fn new_wallpaper(rect: Rect) -> Result<Self, String> {
+        let class = wide(CLASS_NAME);
+        let class_name = class.as_ptr() as PCWSTR;
+        let instance = unsafe { GetModuleHandleW(std::ptr::null()) };
+
+        let mut registration = WNDCLASSEXW::default();
+        registration.cbSize = std::mem::size_of::<WNDCLASSEXW>() as u32;
+        registration.style = CS_HREDRAW | CS_VREDRAW;
+        registration.lpfnWndProc = Some(window_proc);
+        registration.hInstance = instance;
+        registration.lpszClassName = class_name;
+
+        let atom = unsafe { RegisterClassExW(&registration) };
+        if atom == 0 {
+            let code = io::Error::last_os_error().raw_os_error().unwrap_or(0);
+            if code != ERROR_CLASS_ALREADY_EXISTS {
+                return Err(format!(
+                    "RegisterClassExW falhou: {}",
+                    io::Error::last_os_error()
+                ));
+            }
+        }
+
+        let title = wide("PaperPC — wallpaper");
+        let width = (rect.right - rect.left).max(1);
+        let height = (rect.bottom - rect.top).max(1);
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WS_EX_TOOLWINDOW,
+                class_name,
+                title.as_ptr() as PCWSTR,
+                WS_POPUP,
+                rect.left,
+                rect.top,
+                width,
+                height,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                instance,
+                std::ptr::null(),
+            )
+        };
+        if hwnd.is_null() {
+            return Err(format!(
+                "CreateWindowExW falhou ao criar o wallpaper: {}",
+                io::Error::last_os_error()
+            ));
+        }
+        unsafe {
+            SetWindowPos(
+                hwnd,
+                HWND_BOTTOM,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+            ShowWindow(hwnd, SW_SHOW);
+        }
+        Ok(Self { hwnd })
+    }
+
     fn paint_with(&self, image: &StaticImage, fit: Fit) -> Result<(), String> {
         let dc = unsafe { GetDC(self.hwnd) };
         if dc.is_null() {
@@ -308,23 +387,62 @@ impl Window {
         duration: Duration,
         fit: Fit,
     ) -> Result<(), String> {
-        self.run_with(duration, collect_visibility, || self.paint_with(image, fit))
+        let stats = self.run_with_report(image, duration, fit)?;
+        match stats.last_error {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
     }
 
-    /// Mesmo loop, com factos e desenho injectados para testes determinísticos.
-    fn run_with<F, P>(&self, duration: Duration, facts: F, mut paint: P) -> Result<(), String>
+    /// Mesma pré-visualização, mas devolve contadores e tempos do ciclo.
+    pub fn run_with_report(
+        &self,
+        image: &StaticImage,
+        duration: Duration,
+        fit: Fit,
+    ) -> Result<FrameStats, String> {
+        self.run_with_renderer(duration, collect_visibility, || self.paint_with(image, fit))
+    }
+
+    /// Tamanho da área de cliente da janela, em pixels lógicos.
+    pub fn client_size(&self) -> (u32, u32) {
+        let mut client = RECT::default();
+        if unsafe { GetClientRect(self.hwnd, &mut client) } == 0 {
+            return (0, 0);
+        }
+        (client_width(&client), client_height(&client))
+    }
+
+    /// Ciclo com superfície observável e desenho injectado. Serve para o
+    /// adaptador GDI e para backends externos como `wgpu`; falhas de desenho
+    /// ficam registadas e não impedem os ticks seguintes.
+    pub fn run_with_renderer<F, P>(
+        &self,
+        duration: Duration,
+        facts: F,
+        mut paint: P,
+    ) -> Result<FrameStats, String>
     where
         F: Fn(HWND) -> VisibilityInput,
         P: FnMut() -> Result<(), String>,
     {
-        let deadline = Instant::now() + duration;
+        let mut client = RECT::default();
+        if unsafe { GetClientRect(self.hwnd, &mut client) } == 0 {
+            return Err("GetClientRect falhou ao criar a superfície".to_owned());
+        }
+        let surface = Surface::new(client_width(&client), client_height(&client))
+            .ok_or_else(|| "área de cliente inválida".to_owned())?;
+        let mut cycle = RenderLoop::new(surface);
+
+        let started = Instant::now();
+        let deadline = started + duration;
         let mut message = windows_sys::Win32::UI::WindowsAndMessaging::MSG::default();
 
         loop {
             while unsafe { PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) } != 0
             {
                 if message.message == WM_QUIT {
-                    return Ok(());
+                    return Ok(cycle.into_stats(started.elapsed()));
                 }
                 unsafe {
                     TranslateMessage(&message);
@@ -332,16 +450,19 @@ impl Window {
                 }
             }
 
-            if Instant::now() >= deadline {
-                return Ok(());
+            let now = Instant::now();
+            if now >= deadline {
+                return Ok(cycle.into_stats(started.elapsed()));
             }
 
-            if matches!(
-                decide(facts(self.hwnd)),
-                RenderingState::Active | RenderingState::Reduced
-            ) {
-                paint()?;
+            if unsafe { GetClientRect(self.hwnd, &mut client) } != 0 {
+                let _ = cycle
+                    .surface_mut()
+                    .resize(client_width(&client), client_height(&client));
             }
+
+            let state = decide(facts(self.hwnd));
+            let _ = cycle.tick(state, now, || paint());
             thread::sleep(Duration::from_millis(16));
         }
     }
@@ -430,6 +551,19 @@ mod tests {
     }
 
     #[test]
+    fn wallpaper_window_has_a_client_area() {
+        let rect = Rect {
+            left: 0,
+            top: 0,
+            right: 320,
+            bottom: 240,
+        };
+        let window = Window::new_wallpaper(rect).expect("janela de wallpaper deve existir");
+        let (width, height) = window.client_size();
+        assert!(width > 0 && height > 0);
+    }
+
+    #[test]
     fn power_flags_map_to_low_power() {
         assert_eq!(power_from_status(1, 1, 0), PowerState::Normal);
         assert_eq!(power_from_status(0, 1, 0), PowerState::Normal);
@@ -441,23 +575,18 @@ mod tests {
     fn run_with_presence(presence: Presence) -> usize {
         let window =
             Window::new(64, 48, "PaperPC pausa", false).expect("janela oculta deve existir");
-        let draws = Arc::new(AtomicUsize::new(0));
-        let counter = Arc::clone(&draws);
-        window
-            .run_with(
+        let stats = window
+            .run_with_renderer(
                 Duration::from_millis(80),
                 move |_| VisibilityInput {
                     presence,
                     power: PowerState::Normal,
                     user_paused: false,
                 },
-                move || {
-                    counter.fetch_add(1, Ordering::SeqCst);
-                    Ok(())
-                },
+                || Ok(()),
             )
             .expect("loop deve terminar sem erro");
-        draws.load(Ordering::SeqCst)
+        stats.frames_drawn as usize
     }
 
     #[test]
@@ -473,5 +602,54 @@ mod tests {
     #[test]
     fn visible_window_paints() {
         assert!(run_with_presence(Presence::Visible) > 0);
+    }
+
+    #[test]
+    fn reduced_state_records_limited_frames() {
+        let window =
+            Window::new(64, 48, "PaperPC reduzido", false).expect("janela oculta deve existir");
+        let stats = window
+            .run_with_renderer(
+                Duration::from_millis(260),
+                |_| VisibilityInput {
+                    presence: Presence::Visible,
+                    power: PowerState::LowPower,
+                    user_paused: false,
+                },
+                || Ok(()),
+            )
+            .expect("loop reduzido deve terminar");
+
+        assert!(stats.frames_drawn >= 1);
+        assert_eq!(stats.reduced_draws, stats.frames_drawn);
+        assert!(stats.throttled_skips > 0);
+        assert_eq!(stats.paused_skips, 0);
+        assert!(stats.fps() > 0.0);
+    }
+
+    #[test]
+    fn paint_failure_is_contained_and_reported() {
+        let window =
+            Window::new(64, 48, "PaperPC falha", false).expect("janela oculta deve existir");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&calls);
+        let stats = window
+            .run_with_renderer(
+                Duration::from_millis(80),
+                |_| VisibilityInput {
+                    presence: Presence::Visible,
+                    power: PowerState::Normal,
+                    user_paused: false,
+                },
+                move || {
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    Err("falha injectada".to_owned())
+                },
+            )
+            .expect("uma falha de desenho não deve abortar o ciclo");
+
+        assert!(calls.load(Ordering::SeqCst) > 1);
+        assert_eq!(stats.failed_draws, calls.load(Ordering::SeqCst) as u64);
+        assert_eq!(stats.last_error.as_deref(), Some("falha injectada"));
     }
 }

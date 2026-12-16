@@ -1,0 +1,21 @@
+[package]
+name = "paperpc-renderer-gpu"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+paperpc-renderer = { path = "../paperpc-renderer" }
+bytemuck = "1"
+pollster = "0.4"
+raw-window-handle = "0.6"
+wgpu = { version = "26.0.1", default-features = false, features = [
+    "std",
+    "parking_lot",
+    "dx12",
+    "vulkan",
+    "wgsl",
+] }
+
+[dev-dependencies]
+paperpc-platform-windows = { path = "../paperpc-platform-windows" }

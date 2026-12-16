@@ -1,0 +1,430 @@
+//! Apresentação GPU num `HWND`, com um pipeline WGSL para imagem estática.
+
+use std::ffi::c_void;
+use std::num::NonZeroIsize;
+
+use paperpc_renderer::image::RgbaImage;
+use paperpc_renderer::UvTransform;
+use raw_window_handle::{
+    RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle,
+};
+use wgpu::{
+    BindGroup, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType,
+    Buffer, BufferBindingType, Color, ColorTargetState, ColorWrites, CommandEncoderDescriptor,
+    Device, DeviceDescriptor, Extent3d, Features, FragmentState, Instance, Limits, LoadOp,
+    MemoryHints, MultisampleState, Operations, Origin3d, PipelineLayoutDescriptor, PrimitiveState,
+    PrimitiveTopology, Queue, RenderPassColorAttachment, RenderPassDescriptor, RenderPipeline,
+    RenderPipelineDescriptor, RequestAdapterOptions, Sampler, SamplerBindingType,
+    ShaderModuleDescriptor, ShaderSource, ShaderStages, StoreOp, Surface, SurfaceConfiguration,
+    SurfaceError, SurfaceTargetUnsafe, TexelCopyBufferLayout, TexelCopyTextureInfo, Texture,
+    TextureAspect, TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType,
+    TextureUsages, TextureViewDescriptor, TextureViewDimension, VertexState,
+};
+
+use crate::{FALLBACK_SHADER, WALLPAPER_SHADER};
+
+const UNIFORM_BYTES: u64 = 32;
+const BACKGROUND: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+const GRADIENT_TOP: [f32; 4] = [0.06, 0.07, 0.10, 1.0];
+const GRADIENT_BOTTOM: [f32; 4] = [0.16, 0.18, 0.24, 1.0];
+
+fn create_pipeline(
+    device: &Device,
+    shader: &wgpu::ShaderModule,
+    layout: &BindGroupLayout,
+    format: TextureFormat,
+    label: &'static str,
+) -> RenderPipeline {
+    let pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
+        label: Some(label),
+        bind_group_layouts: &[layout],
+        push_constant_ranges: &[],
+    });
+    device.create_render_pipeline(&RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(&pipeline_layout),
+        vertex: VertexState {
+            module: shader,
+            entry_point: Some("vs_main"),
+            buffers: &[],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        fragment: Some(FragmentState {
+            module: shader,
+            entry_point: Some("fs_main"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &[Some(ColorTargetState {
+                format,
+                blend: None,
+                write_mask: ColorWrites::ALL,
+            })],
+        }),
+        primitive: PrimitiveState {
+            topology: PrimitiveTopology::TriangleList,
+            ..Default::default()
+        },
+        depth_stencil: None,
+        multisample: MultisampleState::default(),
+        multiview: None,
+        cache: None,
+    })
+}
+
+/// Renderizador GPU ligado a uma janela Win32.
+///
+/// O `HWND` tem de permanecer válido enquanto este valor existir. Declarar o
+/// `GpuRenderer` depois da janela garante que é destruído primeiro.
+pub struct GpuRenderer<'window> {
+    surface: Surface<'window>,
+    device: Device,
+    queue: Queue,
+    pipeline: RenderPipeline,
+    layout: BindGroupLayout,
+    uniform: Buffer,
+    sampler: Sampler,
+    texture: Option<Texture>,
+    bind_group: Option<BindGroup>,
+    fallback_pipeline: RenderPipeline,
+    fallback_bind_group: BindGroup,
+    config: SurfaceConfiguration,
+}
+
+impl<'window> GpuRenderer<'window> {
+    /// Cria a superfície GPU para `hwnd`.
+    ///
+    /// # Safety
+    /// `hwnd` deve ser um `HWND` válido e não nulo que sobreviva ao renderer.
+    pub unsafe fn new(hwnd: *mut c_void, width: u32, height: u32) -> Result<Self, String> {
+        let handle = NonZeroIsize::new(hwnd as isize).ok_or_else(|| "HWND nulo".to_owned())?;
+        let instance = Instance::default();
+        let target = SurfaceTargetUnsafe::RawHandle {
+            raw_display_handle: RawDisplayHandle::Windows(WindowsDisplayHandle::new()),
+            raw_window_handle: RawWindowHandle::Win32(Win32WindowHandle::new(handle)),
+        };
+        let surface = instance
+            .create_surface_unsafe(target)
+            .map_err(|error| format!("create_surface_unsafe falhou: {error}"))?;
+
+        let adapter = pollster::block_on(instance.request_adapter(&RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: Some(&surface),
+            force_fallback_adapter: false,
+        }))
+        .map_err(|error| format!("nenhum adaptador GPU disponível: {error}"))?;
+
+        let (device, queue) = pollster::block_on(adapter.request_device(&DeviceDescriptor {
+            label: Some("paperpc-gpu"),
+            required_features: Features::empty(),
+            required_limits: Limits::default(),
+            memory_hints: MemoryHints::default(),
+            trace: wgpu::Trace::Off,
+        }))
+        .map_err(|error| format!("request_device falhou: {error}"))?;
+
+        let mut config = surface
+            .get_default_config(&adapter, width.max(1), height.max(1))
+            .ok_or_else(|| "superfície incompatível com o adaptador".to_owned())?;
+        config.usage = TextureUsages::RENDER_ATTACHMENT;
+        surface.configure(&device, &config);
+
+        let shader = device.create_shader_module(ShaderModuleDescriptor {
+            label: Some("paperpc-wallpaper.wgsl"),
+            source: ShaderSource::Wgsl(WALLPAPER_SHADER.into()),
+        });
+        let layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+            label: Some("paperpc-bgl"),
+            entries: &[
+                BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: ShaderStages::FRAGMENT,
+                    ty: BindingType::Buffer {
+                        ty: BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: ShaderStages::FRAGMENT,
+                    ty: BindingType::Texture {
+                        sample_type: TextureSampleType::Float { filterable: true },
+                        view_dimension: TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: ShaderStages::FRAGMENT,
+                    ty: BindingType::Sampler(SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let pipeline = create_pipeline(
+            &device,
+            &shader,
+            &layout,
+            config.format,
+            "paperpc-wallpaper",
+        );
+
+        let fallback_shader = device.create_shader_module(ShaderModuleDescriptor {
+            label: Some("paperpc-fallback.wgsl"),
+            source: ShaderSource::Wgsl(FALLBACK_SHADER.into()),
+        });
+        let fallback_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+            label: Some("paperpc-fallback-bgl"),
+            entries: &[BindGroupLayoutEntry {
+                binding: 0,
+                visibility: ShaderStages::FRAGMENT,
+                ty: BindingType::Buffer {
+                    ty: BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let fallback_pipeline = create_pipeline(
+            &device,
+            &fallback_shader,
+            &fallback_layout,
+            config.format,
+            "paperpc-fallback",
+        );
+        let fallback_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("paperpc-gradient"),
+            size: UNIFORM_BYTES,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let gradient = [
+            GRADIENT_TOP[0],
+            GRADIENT_TOP[1],
+            GRADIENT_TOP[2],
+            GRADIENT_TOP[3],
+            GRADIENT_BOTTOM[0],
+            GRADIENT_BOTTOM[1],
+            GRADIENT_BOTTOM[2],
+            GRADIENT_BOTTOM[3],
+        ];
+        queue.write_buffer(&fallback_buffer, 0, bytemuck::cast_slice(&gradient));
+        let fallback_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("paperpc-fallback-bind-group"),
+            layout: &fallback_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &fallback_buffer,
+                    offset: 0,
+                    size: None,
+                }),
+            }],
+        });
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("paperpc-uniform"),
+            size: UNIFORM_BYTES,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("paperpc-sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+
+        Ok(Self {
+            surface,
+            device,
+            queue,
+            pipeline,
+            layout,
+            uniform,
+            sampler,
+            texture: None,
+            bind_group: None,
+            fallback_pipeline,
+            fallback_bind_group,
+            config,
+        })
+    }
+
+    /// Formato da superfície escolhido pelo adaptador.
+    pub fn format(&self) -> TextureFormat {
+        self.config.format
+    }
+
+    /// Ajusta a superfície ao novo tamanho da janela.
+    pub fn resize(&mut self, width: u32, height: u32) {
+        if width == 0 || height == 0 {
+            return;
+        }
+        if self.config.width == width && self.config.height == height {
+            return;
+        }
+        self.config.width = width;
+        self.config.height = height;
+        self.surface.configure(&self.device, &self.config);
+    }
+
+    /// Carrega a imagem para uma textura RGBA8 e cria o `bind_group`.
+    pub fn upload(&mut self, image: &RgbaImage) -> Result<(), String> {
+        let size = Extent3d {
+            width: image.width,
+            height: image.height,
+            depth_or_array_layers: 1,
+        };
+        let texture = self.device.create_texture(&TextureDescriptor {
+            label: Some("paperpc-image"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: TextureFormat::Rgba8UnormSrgb,
+            usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+
+        let row_bytes = image.width as usize * 4;
+        let padded_row = row_bytes.div_ceil(256) * 256;
+        let mut padded = vec![0u8; padded_row * image.height as usize];
+        for row in 0..image.height as usize {
+            let from = row * row_bytes;
+            padded[row * padded_row..row * padded_row + row_bytes]
+                .copy_from_slice(&image.pixels[from..from + row_bytes]);
+        }
+        self.queue.write_texture(
+            TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: Origin3d::ZERO,
+                aspect: TextureAspect::All,
+            },
+            &padded,
+            TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded_row as u32),
+                rows_per_image: Some(image.height),
+            },
+            size,
+        );
+
+        let view = texture.create_view(&TextureViewDescriptor::default());
+        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("paperpc-bind-group"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &self.uniform,
+                        offset: 0,
+                        size: None,
+                    }),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        });
+
+        self.texture = Some(texture);
+        self.bind_group = Some(bind_group);
+        Ok(())
+    }
+
+    /// Desenha um frame com a transformação UV escolhida.
+    pub fn render(&mut self, transform: UvTransform) -> Result<(), String> {
+        let params = [
+            transform.scale[0],
+            transform.scale[1],
+            transform.offset[0],
+            transform.offset[1],
+            BACKGROUND[0],
+            BACKGROUND[1],
+            BACKGROUND[2],
+            BACKGROUND[3],
+        ];
+        self.queue
+            .write_buffer(&self.uniform, 0, bytemuck::cast_slice(&params));
+
+        let frame = match self.surface.get_current_texture() {
+            Ok(frame) => frame,
+            Err(SurfaceError::Lost | SurfaceError::Outdated) => {
+                self.surface.configure(&self.device, &self.config);
+                return Ok(());
+            }
+            Err(error) => return Err(format!("get_current_texture falhou: {error}")),
+        };
+        let view = frame.texture.create_view(&TextureViewDescriptor::default());
+        let mut encoder = self
+            .device
+            .create_command_encoder(&CommandEncoderDescriptor {
+                label: Some("paperpc-frame"),
+            });
+        {
+            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: Some("paperpc-pass"),
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: Operations {
+                        load: LoadOp::Clear(Color::BLACK),
+                        store: StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            // Sem textura, o shader de gradiente mantém a superfície visível.
+            let (pipeline, bind_group) = match &self.bind_group {
+                Some(bind_group) => (&self.pipeline, bind_group),
+                None => (&self.fallback_pipeline, &self.fallback_bind_group),
+            };
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, bind_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        self.queue.submit(Some(encoder.finish()));
+        frame.present();
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use paperpc_platform_windows::window::Window;
+    use paperpc_renderer::image::RgbaImage;
+    use paperpc_renderer::uv::cover;
+
+    use super::*;
+
+    /// Verificação manual do pipeline completo; não é adequada para CI sem GPU.
+    #[test]
+    #[ignore = "requer adaptador GPU e janela"]
+    fn renders_one_frame_through_the_wgsl_pipeline() {
+        let window =
+            Window::new(64, 48, "PaperPC GPU teste", false).expect("janela oculta deve existir");
+        let mut renderer = unsafe { GpuRenderer::new(window.handle(), 64, 48) }
+            .expect("adaptador GPU deve estar disponível");
+        // Sem textura, o shader WGSL de fallback desenha o gradiente.
+        renderer
+            .render(cover(64, 48, 64, 48).unwrap())
+            .expect("fallback deve apresentar sem erro");
+        let image = RgbaImage::new(64, 48, vec![200; 64 * 48 * 4]).expect("imagem de teste válida");
+        renderer.upload(&image).expect("textura deve carregar");
+        renderer
+            .render(cover(64, 48, 64, 48).unwrap())
+            .expect("frame deve apresentar sem erro");
+    }
+}

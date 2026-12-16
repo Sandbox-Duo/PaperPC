@@ -1,45 +1,52 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 26
-branch: settings-ui
+current_turn: 27
+branch: main
 
 status:
   implemented:
-    - "Sem argumentos abre a UI; CLI de configuração: validate/apply/show/watch/doctor/tree/enable/disable/widgets."
-    - "Lua validada em worker isolado; estado activo com lock, escrita atómica e recuperação lógica."
-    - "Política de visibilidade/energia, protótipo GDI BMP e modelos declarativos de widgets."
-    - "Clock declarado sem rendering; extensões permanecem desactivadas até escolha explícita."
-    - "Catálogo informativo: 7 widgets e 4 plugins com IDs estáveis e valores base conservadores, não persistidos."
-    - "UI egui liquid-inspired: navegação lateral, cartões em camadas, catálogo e declaração de IDs conhecidos."
-    - "Fechar a janela esconde para a bandeja; menu reabre ou termina. Sem auto-arranque."
+    - "CLI de configuração: validação Lua isolada, estado ativo, hot reload, diagnóstico, gestão declarativa de widgets/plugins."
+    - "UI egui liquid-inspired com bandeja, catálogo de sete widgets e quatro plugins; os valores base são informativos."
+    - "Ciclo de rendering com política Active/Reduced/Paused, métricas e protótipo GDI."
+    - "Backend wgpu/WGSL para BMP, preview GPU e janela temporária de wallpaper num monitor."
   missing:
-    - "Editor do Lua, runtime de wallpaper/widgets/plugins, instalação e personalização da taskbar."
-    - "Persistência de definições por extensão, runtime de extensões e concessão segura de capacidades."
-    - "Integração da branch de rendering GPU por PR quando o protótipo estiver disponível."
+    - "Runtime de wallpaper/widgets/plugins, persistência de opções por extensão e concessão segura de capacidades."
+    - "Wallpaper permanente, seleção de monitor e adaptação DPI por monitor."
+    - "Editor Lua, efeitos do sistema e personalização de taskbar por APIs suportadas."
 
 branches:
-  main: "Configuração/CLI integrada e estável; ainda sem o renderer do colega."
-  settings-ui: "UI liquid-inspired e catálogo informativo de widgets/plugins; sem runtime."
-  wallpapers-gpu-system: "Rendering/wallpapers GPU; integrar por PR."
-  windows-gpu-system: "Branch remota da frente de rendering."
+  main: "Integração local de settings-ui e wallpapers-gpu-system validada; publicação pendente."
+  personalizacao: "Sem commits exclusivos face a main."
+  settings-ui: "UI e catálogo integrados em main."
+  wallpapers-gpu-system: "Renderer GPU e protótipo de wallpaper integrados em main."
+  windows-gpu-system: "Sem commits exclusivos face a main; remoção remota pendente."
 
 decisions:
-  - "Sem DLL injection, hooks alheios ou elevação silenciosa."
-  - "Catálogo de 7 widgets e 4 plugins é informativo; valores base não são persistidos e listas activas ficam vazias por omissão."
-  - "Permissões declarativas não provam isolamento em runtime."
-  - "UI usa egui com estilo liquid-inspired; não usa LiquidRust nem efeito real de blur/transparência."
-  - "Histórico detalhado mantido em commits e ADRs, não duplicado neste ficheiro."
+  - "Sem DLL injection, hooks em processos alheios ou elevação silenciosa."
+  - "O catálogo de extensões não executa código, não persiste opções individuais e começa desativado."
+  - "A UI usa egui; não há LiquidRust, blur ou transparência nativa."
+  - "wgpu 26.0.1 usa DX12/Vulkan sem alterar o MSRV 1.85 do workspace."
+  - "O comando wallpaper apresenta uma janela temporária; não altera o wallpaper persistente do Windows."
+  - "Não há compatibilidade com projetos Wallpaper Engine; ver ADR 0014."
 
 known_issues:
-  - "Sem runtime de wallpapers/widgets, plugins, efeitos, taskbar ou atalhos globais."
-  - "Valores base do catálogo não são persistidos; declarar um ID não executa código."
-  - "Job Object não bloqueia acesso a ficheiros/rede; Lua tem APIs removidas."
-  - "Clock ainda não tem rendering; a UI não concede capacidades."
+  - "A janela wallpaper cobre o primeiro monitor por 3 s e pode cobrir ícones; não é persistente."
+  - "O backend GPU suporta BMP sem compressão e o teste de pipeline GPU está ignorado por depender de adaptador/janela."
+  - "As entradas do catálogo não têm runtime nem persistência de configurações individuais."
+  - "O Job Object limita processo/tempo/memória, mas não nega acesso a ficheiros ou rede."
 
 last_change:
-  summary: "Catálogo informativo de sete widgets e quatro plugins, com IDs estáveis e valores base seguros."
-  files: ["apps/paperpc/src/extension_catalog.rs", "apps/paperpc/src/ui.rs", "apps/paperpc/src/main.rs", "examples/dark-contain.lua", "docs/commands.md", "docs/project-map.md", "README.md", "paperpc_state.yaml"]
-  tests: "cargo fmt --all -- --check, cargo test --workspace (76 testes) e cargo build --target-dir target\\settings-ui-catalog-final -p paperpc passaram; exemplos Lua validados pela suite."
-  limitations: "Valores base são informativos, não persistidos nem executados; falta runtime/capacidades. Catálogo visto em Widgets/Plugins, mas interacção foi interrompida pelo utilizador."
+  summary: "Integração da UI e do renderer GPU, com documentação unificada e correções de erro/diagnóstico."
+  files:
+    - "apps/paperpc/src/main.rs"
+    - "apps/paperpc/Cargo.toml"
+    - "crates/paperpc-platform-windows/src/window.rs"
+    - "crates/paperpc-renderer/src/bmp.rs"
+    - "docs/commands.md"
+    - "docs/architecture.md"
+    - "docs/project-map.md"
+    - "PaperPC.md"
+  tests: "cargo fmt --all -- --check, cargo test --workspace (101 passaram, 1 ignorado), cargo build -p paperpc, CLI --help e render bench passaram."
+  limitations: "Teste GPU real ignorado; branch windows-gpu-system ainda por remover remotamente."
 
-next_prompt: "Avaliar com o utilizador se deve existir schema Lua versionado para persistir opções por extensão; só implementar runtime após definir isolamento e capacidades demonstráveis."
+next_prompt: "Definir a fatia seguinte entre wallpaper persistente com APIs suportadas e configurações persistentes por extensão, sem iniciar runtimes de terceiros."

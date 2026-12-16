@@ -13,8 +13,14 @@ Base open source para uma aplicação modular de personalização segura do Wind
 - [ADR 0008 — ajuste de imagem na configuração](docs/decisions/0008-image-fit-in-config.md)
 - [ADR 0009 — hot reload com watcher](docs/decisions/0009-config-watch.md)
 - [ADR 0010 — estado ativo atómico e serializado](docs/decisions/0010-atomic-state-and-lock.md)
-- [ADR 0013 — primeira UI e integração com a bandeja](docs/decisions/0013-ui-shell-and-tray.md)
-- [Prompt do branch `wallpapers-gpu-system`](docs/branches/wallpapers-gpu-system-prompt.md)
+- [ADR 0011 — rendering observável antes da GPU](docs/decisions/0011-observability-before-gpu.md)
+- [ADR 0012 — apresentação GPU com wgpu](docs/decisions/0012-wgpu-backend-and-wgsl-shader.md)
+- [ADR 0013 — host de wallpaper e shader fallback](docs/decisions/0013-wallpaper-host-and-fallback-shader.md)
+- [ADR 0014 — compatibilidade com Wallpaper Engine](docs/decisions/0014-wallpaper-engine-compatibility.md)
+- [ADR 0015 — modelo declarativo de widgets](docs/decisions/0015-widget-model.md)
+- [ADR 0016 — widgets/plugins ativos na configuração](docs/decisions/0016-active-extensions.md)
+- [ADR 0017 — primeira UI e integração com a bandeja](docs/decisions/0017-ui-shell-and-tray.md)
+- [Registo do trabalho `wallpapers-gpu-system`](docs/branches/wallpapers-gpu-system-prompt.md)
 - [Backlog de widgets, plugins e funcionalidades](docs/backlog.md)
 - [Análise das referências](docs/references.md)
 - [Fluxo de trabalho e poupança de contexto](docs/agent-workflow.md)
@@ -42,8 +48,11 @@ cargo run -p paperpc -- config doctor config.lua
 cargo run -p paperpc -- config tree
 cargo run -p paperpc -- config enable widget clock
 cargo run -p paperpc -- image preview imagem.bmp
+cargo run -p paperpc -- render bench
+cargo run -p paperpc -- render gpu imagem.bmp
+cargo run -p paperpc -- render wallpaper imagem.bmp --contain
 ```
 
 Exemplos de configuração: `examples/minimal.lua` e `examples/dark-contain.lua`.
 
-O workspace inclui uma UI liquid-inspired (`paperpc ui`) com catálogo informativo de sete widgets e quatro plugins, IDs estáveis e valores base seguros sugeridos. Estes valores não são persistidos individualmente; declarar um ID só altera a lista no estado activo, não executa código nem concede capacidades. Widgets/plugins continuam desactivados por omissão e ainda não têm runtime. A UI pode guardar tema/ajuste; fechar a janela esconde-a na bandeja, sem auto-arranque. O efeito de vidro/blur LiquidRust não está integrado. O ciclo Lua inclui validação isolada num Job Object, aplicação, hot reload, diagnóstico e recuperação lógica; existe também uma pré-visualização GDI temporária de BMP, mas ainda não há wallpaper de desktop.
+O workspace inclui uma UI liquid-inspired (`paperpc ui`) com catálogo informativo de sete widgets e quatro plugins, IDs estáveis e valores base seguros sugeridos. Estes valores não são persistidos individualmente; declarar um ID só altera a lista no estado activo, não executa código nem concede capacidades. Widgets/plugins continuam desactivados por omissão e ainda não têm runtime. A UI pode guardar tema/ajuste; fechar a janela esconde-a na bandeja, sem auto-arranque. O efeito de vidro/blur LiquidRust não está integrado. O ciclo Lua inclui validação isolada num Job Object, aplicação, hot reload, diagnóstico e recuperação lógica. Há pré-visualização GDI e um protótipo GPU de janela temporária; o comando wallpaper não altera a configuração permanente do ambiente de trabalho.

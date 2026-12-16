@@ -1,6 +1,6 @@
-# ADR 0013: primeira UI e integração com a bandeja
+# ADR 0017: primeira UI e integração com a bandeja
 
-- Estado: aceite para o protótipo da branch `settings-ui`.
+- Estado: aceite para o protótipo integrado em `main`.
 - Data: 2026-12-16.
 
 ## Contexto

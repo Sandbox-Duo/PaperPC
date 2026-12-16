@@ -1,11 +1,11 @@
-# ADR 0012: widgets e plugins ativos na configuração
+# ADR 0016: widgets e plugins ativos na configuração
 
-- Estado: aceite na branch `personalizacao`; a execução/carregamento de widgets e plugins continua por fazer.
+- Estado: aceite; a execução/carregamento de widgets e plugins continua por fazer.
 - Data: 2026-12-16.
 
 ## Contexto
 
-O ADR 0011 criou o modelo declarativo de widgets. Faltava representar na configuração quais os widgets e plugins **ativos** e geri-los sem editar o Lua à mão. O pedido inclui "adicionar os plugins ativos, widgets ativos etc.".
+O ADR 0015 criou o modelo declarativo de widgets. Faltava representar na configuração quais os widgets e plugins **ativos** e geri-los sem editar o Lua à mão. O pedido inclui "adicionar os plugins ativos, widgets ativos etc.".
 
 ## Decisão
 
@@ -23,7 +23,7 @@ O ADR 0011 criou o modelo declarativo de widgets. Faltava representar na configu
 
 - Isto **não carrega nem executa** widgets/plugins. Só mantém a lista declarativa de ativos no estado.
 - Não há verificação de existência do widget/plugin (essa validação pertence ao registo/host, quando existir).
-- O pedido de capacidades (`Capability`/`Permissions`) do ADR 0011 não está ainda ligado ao schema Lua; um plugin ativo não é uma concessão de permissões.
+- O pedido de capacidades (`Capability`/`Permissions`) do ADR 0015 não está ainda ligado ao schema Lua; um plugin ativo não é uma concessão de permissões.
 - Não há migração de schema; o campo opcional mantém `schema_version = 1`.
 
 ## Alternativas consideradas

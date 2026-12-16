@@ -6,11 +6,17 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use paperpc_config::store::{ConfigStore, ExtensionKind};
 use paperpc_config::watch::{fingerprint, Debounce};
 use paperpc_config::ImageFit;
+use paperpc_core::visibility::{decide, PowerState, Presence, VisibilityInput};
 use paperpc_core::widget::{clock_state, Permissions, WidgetState};
 use paperpc_core::PRODUCT_NAME;
 use paperpc_platform_windows::image::{Fit, StaticImage};
-use paperpc_platform_windows::window::Window;
+use paperpc_platform_windows::window::{collect_visibility, monitors, FrameStats, Window};
 use paperpc_platform_windows::{run_isolated, ProcessLimits};
+use paperpc_renderer::decode_bmp;
+use paperpc_renderer::frame_loop::RenderLoop;
+use paperpc_renderer::surface::Surface;
+use paperpc_renderer::uv;
+use paperpc_renderer_gpu::GpuRenderer;
 
 mod extension_catalog;
 mod ui;
@@ -30,6 +36,12 @@ enum Command {
     Widgets,
     Tree,
     Preview(PathBuf),
+    RenderBench,
+    RenderGpu(PathBuf),
+    RenderWallpaper {
+        path: PathBuf,
+        contain: bool,
+    },
     /// Comandos internos usados apenas pelo processo isolado; não aparecem em `--help`.
     ValidateWorker(PathBuf),
     ApplyWorker {
@@ -71,6 +83,9 @@ fn main() -> ExitCode {
         Ok(Command::Widgets) => list_widgets(),
         Ok(Command::Tree) => show_tree(),
         Ok(Command::Preview(path)) => preview_image(&path),
+        Ok(Command::RenderBench) => render_bench(),
+        Ok(Command::RenderGpu(path)) => render_gpu(&path),
+        Ok(Command::RenderWallpaper { path, contain }) => render_wallpaper(&path, contain),
         Ok(Command::ValidateWorker(path)) => validate_and_report(&path),
         Ok(Command::ApplyWorker { file, store }) => apply_and_report(&file, &store),
         Err(argument) => {
@@ -377,6 +392,207 @@ fn preview_image(path: &Path) -> ExitCode {
     }
 }
 
+/// Exercita o ciclo com os três estados, sem janela nem configuração.
+/// É uma medida do ciclo de rendering, não do custo do backend gráfico.
+fn render_bench() -> ExitCode {
+    let surface = match Surface::new(640, 360) {
+        Some(surface) => surface,
+        None => return ExitCode::FAILURE,
+    };
+    let mut cycle = RenderLoop::new(surface);
+    let inputs = [
+        VisibilityInput {
+            presence: Presence::Visible,
+            power: PowerState::Normal,
+            user_paused: false,
+        },
+        VisibilityInput {
+            presence: Presence::Visible,
+            power: PowerState::LowPower,
+            user_paused: false,
+        },
+        VisibilityInput {
+            presence: Presence::Visible,
+            power: PowerState::LowPower,
+            user_paused: false,
+        },
+        VisibilityInput {
+            presence: Presence::Hidden,
+            power: PowerState::Normal,
+            user_paused: false,
+        },
+    ];
+
+    let tick_interval = Duration::from_millis(50);
+    let ticks = 32u32;
+    let start = Instant::now();
+    for index in 0..ticks {
+        let state = decide(inputs[(index % 4) as usize]);
+        let now = start + tick_interval * (index + 1);
+        let _ = cycle.tick(state, now, || Ok(()));
+    }
+
+    let stats = cycle.into_stats(tick_interval * ticks);
+    println!("Ciclo de rendering — {ticks} ticks com ativo/reduzido (limitado)/pausado");
+    println!("{}", stats.summary());
+    ExitCode::SUCCESS
+}
+
+/// Pré-visualização GPU com o shader WGSL e o ciclo de visibilidade.
+fn render_gpu(path: &Path) -> ExitCode {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            eprintln!("Não foi possível ler a imagem: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let image = match decode_bmp(&bytes) {
+        Ok(image) => image,
+        Err(error) => {
+            eprintln!("Não foi possível decodificar o BMP: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let window = match Window::new(
+        image.width as i32,
+        image.height as i32,
+        "PaperPC — GPU",
+        true,
+    ) {
+        Ok(window) => window,
+        Err(error) => {
+            eprintln!("Não foi possível criar a janela: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    // O renderer é declarado depois da janela e é destruído antes dela.
+    let mut renderer = match unsafe { GpuRenderer::new(window.handle(), image.width, image.height) }
+    {
+        Ok(renderer) => renderer,
+        Err(error) => {
+            eprintln!("Não foi possível iniciar a GPU: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Err(error) = renderer.upload(&image) {
+        eprintln!("Não foi possível carregar a textura: {error}");
+        return ExitCode::FAILURE;
+    }
+
+    let result = window.run_with_renderer(Duration::from_secs(3), collect_visibility, || {
+        let (width, height) = window.client_size();
+        if width == 0 || height == 0 {
+            return Ok(());
+        }
+        renderer.resize(width, height);
+        let transform = uv::cover(image.width, image.height, width, height)
+            .ok_or_else(|| "transformação UV inválida".to_owned())?;
+        renderer.render(transform)
+    });
+
+    match result {
+        Ok(stats) => report_render_stats("Pré-visualização GPU terminada", stats),
+        Err(error) => {
+            eprintln!("Falha na pré-visualização GPU: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Wallpaper GPU numa janela que cobre o monitor, com o mesmo ciclo e política.
+fn render_wallpaper(path: &Path, contain: bool) -> ExitCode {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            eprintln!("Não foi possível ler a imagem: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let image = match decode_bmp(&bytes) {
+        Ok(image) => image,
+        Err(error) => {
+            eprintln!("Não foi possível decodificar o BMP: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let monitor_list = match monitors() {
+        Ok(list) => list,
+        Err(error) => {
+            eprintln!("Não foi possível enumerar os monitores: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let rect = match monitor_list.into_iter().next() {
+        Some(monitor) => monitor.rect,
+        None => {
+            eprintln!("Não foi possível encontrar um monitor");
+            return ExitCode::FAILURE;
+        }
+    };
+    let width = (rect.right - rect.left).max(1) as u32;
+    let height = (rect.bottom - rect.top).max(1) as u32;
+
+    let window = match Window::new_wallpaper(rect) {
+        Ok(window) => window,
+        Err(error) => {
+            eprintln!("Não foi possível criar a janela de wallpaper: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut renderer = match unsafe { GpuRenderer::new(window.handle(), width, height) } {
+        Ok(renderer) => renderer,
+        Err(error) => {
+            eprintln!("Não foi possível iniciar a GPU: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Err(error) = renderer.upload(&image) {
+        eprintln!("Não foi possível carregar a textura: {error}");
+        return ExitCode::FAILURE;
+    }
+
+    let result = window.run_with_renderer(Duration::from_secs(3), collect_visibility, || {
+        let (current_w, current_h) = window.client_size();
+        if current_w == 0 || current_h == 0 {
+            return Ok(());
+        }
+        renderer.resize(current_w, current_h);
+        let transform = if contain {
+            uv::contain(image.width, image.height, current_w, current_h)
+        } else {
+            uv::cover(image.width, image.height, current_w, current_h)
+        }
+        .ok_or_else(|| "transformação UV inválida".to_owned())?;
+        renderer.render(transform)
+    });
+
+    match result {
+        Ok(stats) => report_render_stats("Wallpaper GPU terminado", stats),
+        Err(error) => {
+            eprintln!("Falha no wallpaper GPU: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn report_render_stats(label: &str, stats: FrameStats) -> ExitCode {
+    if stats.failed_draws > 0 {
+        match stats.last_error.as_deref() {
+            Some(error) => eprintln!("{label}: {error}"),
+            None => eprintln!(
+                "{label}: {} falhas de desenho sem detalhe.",
+                stats.failed_draws
+            ),
+        }
+        eprintln!("{}", stats.summary());
+        ExitCode::FAILURE
+    } else {
+        println!("{label} — {}", stats.summary());
+        ExitCode::SUCCESS
+    }
+}
+
 fn run_isolated_worker(args: &[&str]) -> ExitCode {
     let program = match std::env::current_exe() {
         Ok(program) => program,
@@ -502,6 +718,41 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> Result<Command, Stri
             reject_extra(args)?;
             Ok(Command::Preview(PathBuf::from(path)))
         }
+        Some("render") => {
+            let action = args
+                .next()
+                .ok_or_else(|| "uso: paperpc render <bench|gpu <ficheiro.bmp>>".to_owned())?;
+            match action.as_str() {
+                "bench" => {
+                    reject_extra(args)?;
+                    Ok(Command::RenderBench)
+                }
+                "gpu" => {
+                    let path = args
+                        .next()
+                        .ok_or_else(|| "uso: paperpc render gpu <ficheiro.bmp>".to_owned())?;
+                    reject_extra(args)?;
+                    Ok(Command::RenderGpu(PathBuf::from(path)))
+                }
+                "wallpaper" => {
+                    let path = args.next().ok_or_else(|| {
+                        "uso: paperpc render wallpaper <ficheiro.bmp> [--contain]".to_owned()
+                    })?;
+                    let rest: Vec<String> = args.collect();
+                    let contain = match rest.as_slice() {
+                        [] => false,
+                        [flag] if flag == "--contain" => true,
+                        [flag] => return Err(format!("opção desconhecida: {flag}")),
+                        [_, extra, ..] => return Err(extra.clone()),
+                    };
+                    Ok(Command::RenderWallpaper {
+                        path: PathBuf::from(path),
+                        contain,
+                    })
+                }
+                other => Err(format!("ação desconhecida em 'render': {other}")),
+            }
+        }
         Some("__validate-worker") => {
             let path = args
                 .next()
@@ -539,7 +790,9 @@ fn reject_extra(mut args: impl Iterator<Item = String>) -> Result<(), String> {
 fn print_help() {
     println!("{PRODUCT_NAME} — personalização segura do Windows");
     println!();
-    println!("Uso: paperpc [OPÇÃO | ui | config <COMANDO> | image preview <ficheiro.bmp>]");
+    println!(
+        "Uso: paperpc [OPÇÃO | ui | config <COMANDO> | image preview <ficheiro.bmp> | render <bench|gpu|wallpaper>]"
+    );
     println!("Sem argumentos, abre a interface gráfica.");
     println!();
     println!("Opções:");
@@ -561,6 +814,13 @@ fn print_help() {
     println!("Imagem:");
     println!("  preview <ficheiro.bmp>   Abre uma janela por 2 s com a imagem estática");
     println!();
+    println!("Rendering:");
+    println!(
+        "  bench                   Mostra contadores e tempos do ciclo (ativo/reduzido/pausado)"
+    );
+    println!("  gpu <ficheiro.bmp>      Pré-visualização GPU com shader WGSL por 3 s");
+    println!("  wallpaper <ficheiro.bmp> Janela de wallpaper no monitor por 3 s (--contain)");
+    println!();
     println!("PAPERPC_CONFIG_PATH permite escolher o ficheiro de estado ativo.");
     println!("PAPERPC_WATCH_SECONDS define a duração de `config watch` (por omissão: 30).");
 }
@@ -568,10 +828,12 @@ fn print_help() {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::process::ExitCode;
 
     use paperpc_config::store::ExtensionKind;
+    use paperpc_platform_windows::window::FrameStats;
 
-    use super::{parse_command, Command};
+    use super::{parse_command, report_render_stats, Command};
 
     fn parse(args: &[&str]) -> Result<Command, String> {
         parse_command(args.iter().map(|arg| (*arg).to_owned()))
@@ -678,6 +940,44 @@ mod tests {
         assert!(parse(&["image"]).is_err());
         assert!(parse(&["image", "show", "image.bmp"]).is_err());
         assert!(parse(&["image", "preview"]).is_err());
+    }
+
+    #[test]
+    fn parses_render_bench() {
+        assert_eq!(parse(&["render", "bench"]), Ok(Command::RenderBench));
+        assert!(parse(&["render"]).is_err());
+        assert!(parse(&["render", "show"]).is_err());
+        assert!(parse(&["render", "bench", "extra"]).is_err());
+        assert_eq!(
+            parse(&["render", "gpu", "image.bmp"]),
+            Ok(Command::RenderGpu(PathBuf::from("image.bmp")))
+        );
+        assert!(parse(&["render", "gpu"]).is_err());
+        assert!(parse(&["render", "gpu", "a.bmp", "b.bmp"]).is_err());
+        assert_eq!(
+            parse(&["render", "wallpaper", "image.bmp"]),
+            Ok(Command::RenderWallpaper {
+                path: PathBuf::from("image.bmp"),
+                contain: false,
+            })
+        );
+        assert_eq!(
+            parse(&["render", "wallpaper", "image.bmp", "--contain"]),
+            Ok(Command::RenderWallpaper {
+                path: PathBuf::from("image.bmp"),
+                contain: true,
+            })
+        );
+        assert!(parse(&["render", "wallpaper"]).is_err());
+        assert!(parse(&["render", "wallpaper", "a.bmp", "--unknown"]).is_err());
+    }
+
+    #[test]
+    fn render_report_returns_failure_when_a_draw_failed() {
+        let mut stats = FrameStats::default();
+        stats.record_failed("dispositivo GPU perdido");
+
+        assert_eq!(report_render_stats("Teste", stats), ExitCode::FAILURE);
     }
 
     #[test]

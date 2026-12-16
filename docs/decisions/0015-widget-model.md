@@ -1,6 +1,6 @@
-# ADR 0011: modelo declarativo de widgets
+# ADR 0015: modelo declarativo de widgets
 
-- Estado: aceite na branch `personalizacao`; UI e rendering de widgets ficam para a branch de rendering.
+- Estado: aceite; o modelo continua declarativo e não implementa runtime de widgets.
 - Data: 2026-12-16.
 
 ## Contexto
@@ -23,9 +23,9 @@ Criar `paperpc-core::widget` com regras puras:
 ## Limites
 
 - Isto é uma regra declarativa; **não** demonstra isolamento em runtime. A concessão de capacidades não impede um widget de aceder a nada enquanto o código do widget não estiver isolado num processo ou em sandbox.
-- Não existe carregador de widgets, UI, posições, estado persistente nem rendering.
+- Existe UI para declarar IDs, mas não há carregador, posições, estado persistente por widget nem rendering de widgets.
 - `WidgetManifest` não inclui ainda `config_schema`, `lifecycle` nem `events`; entram quando houver um primeiro widget real.
-- A integração com o schema Lua e com a branch `wallpapers-gpu-system`/`windows-gpu-system` fica para um PR conjunto.
+- A configuração dos IDs ativos está no ADR 0016; não liga capacidades a código executável.
 
 ## Alternativas consideradas
 
