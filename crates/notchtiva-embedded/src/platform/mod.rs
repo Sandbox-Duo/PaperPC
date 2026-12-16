@@ -431,13 +431,6 @@ pub fn release_single_instance_handle(raw_handle: usize) {
     }
 }
 
-pub fn raise_overlay_topmost(window: &WebviewWindow) {
-    #[cfg(target_os = "windows")]
-    windows::raise_overlay_topmost(window);
-    #[cfg(not(target_os = "windows"))]
-    let _ = window;
-}
-
 pub fn raise_window_topmost(window: &WebviewWindow) {
     #[cfg(target_os = "windows")]
     windows::raise_window_topmost(window);

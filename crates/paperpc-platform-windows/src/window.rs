@@ -27,10 +27,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowRect, IsIconic, PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW,
     SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, CREATESTRUCTW, CS_HREDRAW,
     CS_VREDRAW, CW_USEDEFAULT, GA_ROOT, GWLP_USERDATA, GWL_EXSTYLE, GWL_STYLE, HWND_BOTTOM,
-    HWND_TOPMOST, PM_REMOVE, SC_MINIMIZE, SIZE_MINIMIZED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SWP_SHOWWINDOW, SW_SHOWNOACTIVATE, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE,
-    WM_NCCREATE, WM_NCDESTROY, WM_QUIT, WM_SIZE, WM_SYSCOMMAND, WNDCLASSEXW, WS_CAPTION,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_THICKFRAME, WS_VISIBLE,
+    PM_REMOVE, SC_MINIMIZE, SIZE_MINIMIZED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SWP_SHOWWINDOW, SW_SHOWNOACTIVATE, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_NCCREATE,
+    WM_NCDESTROY, WM_QUIT, WM_SIZE, WM_SYSCOMMAND, WNDCLASSEXW, WS_CAPTION, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_THICKFRAME, WS_VISIBLE,
 };
 
 use crate::image::{Fit, StaticImage};
@@ -230,26 +230,41 @@ fn is_desktop_window(hwnd: HWND) -> bool {
     )
 }
 
-fn taskbar_window_anchor() -> Result<Option<HWND>, String> {
+fn is_taskbar_window_class(class: Option<&str>) -> bool {
+    matches!(class, Some("Shell_TrayWnd" | "Shell_SecondaryTrayWnd"))
+}
+
+fn taskbar_window_anchor(window: HWND) -> Result<Option<HWND>, String> {
+    struct TaskbarSearch {
+        monitor: HMONITOR,
+        windows: Vec<HWND>,
+    }
+
     unsafe extern "system" fn enumerate(hwnd: HWND, data: LPARAM) -> windows_sys::core::BOOL {
-        let taskbars = unsafe { &mut *(data as *mut Vec<HWND>) };
-        if matches!(
-            window_class_name(hwnd).as_deref(),
-            Some("Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
-        ) {
-            taskbars.push(hwnd);
+        let search = unsafe { &mut *(data as *mut TaskbarSearch) };
+        if is_taskbar_window_class(window_class_name(hwnd).as_deref())
+            && unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) } == search.monitor
+        {
+            search.windows.push(hwnd);
         }
         1
     }
 
-    let mut taskbars = Vec::new();
-    if unsafe { EnumWindows(Some(enumerate), &mut taskbars as *mut _ as LPARAM) } == 0 {
+    let monitor = unsafe { MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) };
+    if monitor.is_null() {
+        return Ok(None);
+    }
+    let mut search = TaskbarSearch {
+        monitor,
+        windows: Vec::new(),
+    };
+    if unsafe { EnumWindows(Some(enumerate), &mut search as *mut _ as LPARAM) } == 0 {
         return Err(format!(
             "EnumWindows falhou ao localizar a taskbar: {}",
             io::Error::last_os_error()
         ));
     }
-    Ok(taskbars.last().copied())
+    Ok(search.windows.first().copied())
 }
 
 fn is_wallpaper_window(hwnd: HWND) -> bool {
@@ -626,14 +641,18 @@ impl Window {
         let desktop_visible = is_desktop_window(foreground);
         let is_topmost = self.wallpaper_topmost.load(Ordering::Acquire);
         if desktop_visible {
-            let taskbar = taskbar_window_anchor()?;
-            let insert_after = taskbar.unwrap_or(HWND_TOPMOST);
-            let anchor = taskbar.map_or(0, |hwnd| hwnd as isize);
+            let Some(taskbar) = taskbar_window_anchor(self.hwnd)? else {
+                if is_topmost {
+                    self.place_at_bottom()?;
+                }
+                return Ok(());
+            };
+            let anchor = taskbar as isize;
             if !is_topmost || self.wallpaper_z_after.load(Ordering::Acquire) != anchor {
                 if unsafe {
                     SetWindowPos(
                         self.hwnd,
-                        insert_after,
+                        taskbar,
                         0,
                         0,
                         0,
@@ -651,26 +670,31 @@ impl Window {
                 self.wallpaper_z_after.store(anchor, Ordering::Release);
             }
         } else if is_topmost {
-            if unsafe {
-                SetWindowPos(
-                    self.hwnd,
-                    HWND_BOTTOM,
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
-                )
-            } == 0
-            {
-                return Err(format!(
-                    "SetWindowPos falhou ao repor o wallpaper no fundo: {}",
-                    io::Error::last_os_error()
-                ));
-            }
-            self.wallpaper_topmost.store(false, Ordering::Release);
-            self.wallpaper_z_after.store(0, Ordering::Release);
+            self.place_at_bottom()?;
         }
+        Ok(())
+    }
+
+    fn place_at_bottom(&self) -> Result<(), String> {
+        if unsafe {
+            SetWindowPos(
+                self.hwnd,
+                HWND_BOTTOM,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            )
+        } == 0
+        {
+            return Err(format!(
+                "SetWindowPos falhou ao repor o wallpaper no fundo: {}",
+                io::Error::last_os_error()
+            ));
+        }
+        self.wallpaper_topmost.store(false, Ordering::Release);
+        self.wallpaper_z_after.store(0, Ordering::Release);
         Ok(())
     }
 
@@ -888,6 +912,14 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
+
+    #[test]
+    fn taskbar_anchor_only_accepts_windows_shell_taskbars() {
+        assert!(is_taskbar_window_class(Some("Shell_TrayWnd")));
+        assert!(is_taskbar_window_class(Some("Shell_SecondaryTrayWnd")));
+        assert!(!is_taskbar_window_class(Some("Progman")));
+        assert!(!is_taskbar_window_class(None));
+    }
 
     #[test]
     fn fullscreen_requires_near_total_coverage() {

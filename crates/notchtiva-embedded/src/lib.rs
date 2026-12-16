@@ -17,8 +17,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tauri::menu::{Menu, MenuItem};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
     AppHandle, DragDropEvent, Emitter, LogicalSize, Manager, PhysicalPosition, State,
     WebviewWindow, WindowEvent,
@@ -1143,56 +1141,6 @@ fn build_embedded_app(
             }
             spawn_nobar_monitor(app.handle().clone(), setup_settings.clone(), stop.clone());
             apply_embedded_settings(&app.handle().clone(), &initial_settings);
-
-            let show_item =
-                MenuItem::with_id(app, "toggle", "Toggle Notchtiva", true, None::<&str>)?;
-            let settings_item =
-                MenuItem::with_id(app, "settings", "Open Settings", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Quit Notchtiva", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_item, &settings_item, &quit_item])?;
-
-            if let Some(icon) = app.default_window_icon().cloned() {
-                let _ = TrayIconBuilder::new()
-                    .icon(icon)
-                    .menu(&menu)
-                    .tooltip("Notchtiva")
-                    .on_tray_icon_event(|tray, event| {
-                        if let TrayIconEvent::Click {
-                            button: MouseButton::Left,
-                            button_state: MouseButtonState::Up,
-                            ..
-                        } = event
-                        {
-                            let app = tray.app_handle();
-                            if let Some(win) = app.get_webview_window("main") {
-                                platform::set_overlay_click_through(&win, false);
-                                platform::raise_overlay_topmost(&win);
-                            }
-                            let _ = app.emit("notchtiva://hotkey", "toggle_island");
-                        }
-                    })
-                    .on_menu_event(|app, event| match event.id.as_ref() {
-                        "toggle" => {
-                            if let Some(win) = app.get_webview_window("main") {
-                                platform::set_overlay_click_through(&win, false);
-                                platform::raise_overlay_topmost(&win);
-                            }
-                            let _ = app.emit("notchtiva://hotkey", "toggle_island");
-                        }
-                        "settings" => {
-                            let app_clone = app.clone();
-                            let opened = app.state::<AppState>().settings_opened_at_ms.clone();
-                            std::thread::spawn(move || {
-                                let _ = show_or_create_settings_window(&app_clone, &opened);
-                            });
-                        }
-                        "quit" => {
-                            app.exit(0);
-                        }
-                        _ => {}
-                    })
-                    .build(app);
-            }
 
             // Dispatch COM/WinRT actions off the hotkey callback to prevent STA deadlocks.
             let handle = app.handle().clone();

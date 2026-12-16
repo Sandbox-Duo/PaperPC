@@ -84,6 +84,14 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Command::Ui { minimized }) => {
+            let _instance = match paperpc_platform_windows::single_instance::acquire_ui_instance() {
+                Ok(Some(instance)) => instance,
+                Ok(None) => return ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("Não foi possível garantir uma única interface: {error}");
+                    return ExitCode::FAILURE;
+                }
+            };
             match ui::run(
                 store_path(),
                 minimized,

@@ -217,28 +217,6 @@ pub fn release_single_instance_handle(raw_handle: usize) {
     }
 }
 
-pub fn raise_overlay_topmost(window: &WebviewWindow) {
-    let Ok(raw_hwnd) = window.hwnd() else {
-        return;
-    };
-    let hwnd_val = raw_hwnd.0 as usize;
-    let _ = window.run_on_main_thread(move || {
-        let hwnd = HWND(hwnd_val as *mut std::ffi::c_void);
-        unsafe {
-            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-            let _ = SetWindowPos(
-                hwnd,
-                HWND_TOPMOST,
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
-            );
-        }
-    });
-}
-
 pub fn raise_window_topmost(window: &WebviewWindow) {
     let Ok(raw_hwnd) = window.hwnd() else {
         return;
