@@ -2,18 +2,12 @@
 
 Aplicação open source em Rust para personalização segura do Windows: wallpapers GPU (imagens, GIF animado e vídeo), biblioteca local de wallpapers, widgets/plugins React embutidos, configuração Lua validada e UI egui.
 
-- [Resumo e princípios](PaperPC.md)
-- [Arquitetura e limites entre módulos](docs/architecture.md)
-- [Comandos CLI e schema Lua](docs/commands.md)
-- [Estado e próximo passo](paperpc_state.yaml)
-- [Decisões (ADRs)](docs/decisions/)
-
 ## Funcionalidades principais
 
-- **Wallpapers**: aba dedicada com biblioteca local (Add wallpaper/Add folder, pesquisa, ordenação, filtro por pasta, miniaturas, pré-visualização e painel do wallpaper selecionado com Display, Placement, FPS, Quality, GPU, Sound/Volume, efeito WGSL, Set wallpaper/Remove/Pause/Stop/Remove from library e metadados). Aceita BMP/PNG/JPEG, GIF animado e vídeo (MP4/M4V/MOV/WMV/AVI/MKV/WebM/MPG/MPEG/TS/M2TS conforme os codecs do Windows Media Foundation); opções Lua `wallpaper = { ... }` equivalentes. O preview mostra badges de áudio e shaders e tem botão **Ampliar** para uma janela de pré-visualização maior; o botão de sites sugeridos abre um menu com botões **Abrir** por site e **Fechar**. O overlay mantém-se visível em fullscreen/"Mostrar área de trabalho" (Win+D) sem usar WorkerW/Progman.
+- **Wallpapers**: aba dedicada com biblioteca local (Add wallpaper/Add folder, pesquisa, ordenação, filtro por pasta, miniaturas, pré-visualização e painel do wallpaper selecionado com Display, Placement, FPS, Quality, GPU, Sound/Volume, efeito WGSL, Set wallpaper/Remove/Pause/Stop/Remove from library e metadados). Aceita BMP/PNG/JPEG, GIF animado e vídeo (MP4/M4V/MOV/WMV/AVI/MKV/WebM/MPG/MPEG/TS/M2TS conforme os codecs do Windows Media Foundation); opções Lua `wallpaper = { ... }` equivalentes. O preview mostra badges de áudio e shaders e tem botão **Ampliar**; vídeos reproduzem-se animados nessa janela. O botão de sites sugeridos abre um menu com botões **Abrir** por site e **Fechar**. Em Win+D, o wallpaper permanece visível sem cobrir a taskbar nem usar WorkerW/Progman.
 - **Notchtiva**: plugin embutido no host Tauri/WebView2 partilhado, com Voice to Text nativo (`SpeechRecognizer`), opções Lua de escala/alinhamento/offset/separadores/estilo/tema e teclado corrigido.
 - **WindowsNoBarHelper**: widget React na borda do ecrã (topmost, hitbox configurável), lançadores/ícones, arrastar ficheiros para a lixeira, esvaziar lixeira com confirmação e abrir a última captura.
-- **Definições gerais**: Auto Run (registo HKCU do utilizador), System Tray, Start Minimized, Hardware Acceleration, Auto Update (verifica releases estáveis e pede confirmação antes de fechar/actualizar/reiniciar), Language & Theme e Reset Settings.
+- **Definições gerais**: Auto Run (registo HKCU do utilizador), System Tray, Start Minimized, Hardware Acceleration, Auto Update (verifica releases estáveis e pede confirmação antes de fechar/actualizar/reiniciar), Language & Theme e Reset Settings. A interface reabre na última aba usada; o painel da bandeja apresenta botões textuais para abrir, pausar, silenciar, parar ou fechar.
 - **RePKG opcional**: conversão local de `.pkg`/`.tex` e análise em lote de bibliotecas; ao adicionar um projeto Wallpaper Engine à biblioteca, escolhe um único meio renderizável (vídeo > imagem/GIF grande > pré-visualização), preserva shaders/fontes como metadados e usa RePKG externo local.
 - **Personalizações Lua por plugin/widget**: botão **Lua** junto de cada item do catálogo (e em Detalhes) para gerir várias personalizações `.lua` por extensão; apenas uma pode ficar equipada. Criar gera e abre um template `.lua` validado; equipar valida na VM Lua isolada, aplica apenas `widget_options["<id>"]` ao estado ativo e mantém o item ativo.
 
@@ -44,13 +38,15 @@ cargo test --workspace
 
 O `builder.bat` cria/usa `.venv` com Python 3.14 (via `py -3.14` ou `C:\Python314\python.exe`) e executa `builder.py`, que corre `cargo fmt --check`, `cargo test --workspace`, `cargo build --release -p paperpc` e gera em `dist/github/`:
 
-- `PaperPC-<versao>-windows-x64-portable.zip` — `PaperPC.exe`, `PaperPC-Setup.exe`, `LEIA-ME.txt`, docs e exemplos;
+- `PaperPC-<versao>-windows-x64-portable.zip` — `PaperPC.exe`, `PaperPC-Setup.exe`, `LEIA-ME.txt`, README e exemplos;
 - `PaperPC-<versao>-source.zip` — código-fonte do projeto;
 - `PaperPC.exe` — executável isolado;
 - `PaperPC-Setup.exe` — instalador autónomo PyWebView/PyInstaller, com escolha e memória da pasta, preservação de definições/personalizações e actualizações confirmadas;
 - `PaperPC-<versao>-release-notes.md` — notas de release;
 - `latest.json` — manifesto de versões e SHA-256, incluindo o Setup;
 - `SHA256SUMS.txt` — checksums SHA-256.
+
+Os intermediários do PyInstaller e as caches Python do projeto são removidos no fim da build; as caches do Cargo e do `.venv` são mantidas.
 
 Para disponibilizar actualizações automáticas, publica `latest.json` e `PaperPC-Setup.exe` como assets da release estável GitHub com tag `v<versao>`. O Setup valida os digests SHA-256 da API e do manifesto; a aplicação só fecha após confirmação do utilizador. Os dados pessoais em `%APPDATA%\PaperPC` não são removidos.
 

@@ -4,7 +4,7 @@
 Executa validacao (`cargo fmt`/`cargo test`), compila em release e cria em
 `dist/github/`:
 
-- `PaperPC-<versao>-windows-x64-portable.zip` (executavel + docs + exemplos)
+- `PaperPC-<versao>-windows-x64-portable.zip` (executavel + README + exemplos)
 - `PaperPC-<versao>-source.zip` (codigo-fonte do repositorio)
 - `PaperPC.exe` (executavel isolado)
 - `SHA256SUMS.txt`
@@ -25,6 +25,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import zipfile
 from pathlib import Path
@@ -161,11 +162,7 @@ Para auto-arranque usa a opcao Auto Run na UI (regista HKCU\\Software\\Microsoft
         add_file_to_zip(archive, setup_exe, f"{prefix}/PaperPC-Setup.exe")
         write_bytes_to_zip(archive, f"{prefix}/LEIA-ME.txt", readme.encode("utf-8"))
         entries.append("LEIA-ME.txt")
-        for relative in [
-            "README.md",
-            "PaperPC.md",
-            "crates/notchtiva-embedded/SOURCE-NOTICE.md",
-        ]:
+        for relative in ["README.md", "crates/notchtiva-embedded/SOURCE-NOTICE.md"]:
             source = ROOT / relative
             if source.is_file():
                 target_name = (
@@ -175,12 +172,15 @@ Para auto-arranque usa a opcao Auto Run na UI (regista HKCU\\Software\\Microsoft
                 )
                 add_file_to_zip(archive, source, f"{prefix}/{target_name}")
                 entries.append(target_name)
-        # Inclui toda a documentacao e exemplos existentes.
+        # Inclui documentação pública ainda versionada e exemplos.
+        repository_files = set(repo_files())
         for folder, arc_folder in [(ROOT / "docs", "docs"), (ROOT / "examples", "examples")]:
             if not folder.is_dir():
                 continue
             for path in sorted(folder.rglob("*")):
-                if not path.is_file():
+                if not path.is_file() or path.name == ".gitkeep":
+                    continue
+                if arc_folder == "docs" and path not in repository_files:
                     continue
                 arc = f"{prefix}/{arc_folder}/{path.relative_to(folder).as_posix()}"
                 add_file_to_zip(archive, path, arc)
@@ -299,46 +299,49 @@ def ensure_setup_requirements() -> None:
 def build_setup(version: str, output_dir: Path) -> Path:
     if not SETUP_ICON.is_file():
         raise SystemExit(f"[builder] icone oficial em falta: {SETUP_ICON}")
-    setup_build_dir = ROOT / "target" / "setup-build"
-    setup_build_dir.mkdir(parents=True, exist_ok=True)
-    build_info = setup_build_dir / "build-info.json"
-    build_info.write_text(json.dumps({"version": version}) + "\n", encoding="utf-8")
+    setup_temp_root = ROOT / "target"
+    setup_temp_root.mkdir(parents=True, exist_ok=True)
     setup_exe = output_dir / "PaperPC-Setup.exe"
-    command = [
-        sys.executable,
-        "-m",
-        "PyInstaller",
-        "--noconfirm",
-        "--clean",
-        "--onefile",
-        "--windowed",
-        "--name",
-        "PaperPC-Setup",
-        "--icon",
-        str(SETUP_ICON),
-        "--distpath",
-        str(output_dir),
-        "--workpath",
-        str(setup_build_dir / "work"),
-        "--specpath",
-        str(setup_build_dir),
-        "--collect-all",
-        "webview",
-        "--add-data",
-        f"{TARGET_EXE};.",
-        "--add-data",
-        f"{SETUP_APP / 'index.html'};setup_app",
-        "--add-data",
-        f"{SETUP_ICON};.",
-        "--add-data",
-        f"{build_info};.",
-        "--hidden-import",
-        "webview.platforms.edgechromium",
-        "--hidden-import",
-        "webview.platforms.winforms",
-        str(SETUP_APP / "main.py"),
-    ]
-    run(command)
+    with tempfile.TemporaryDirectory(
+        prefix="paperpc-setup-build-", dir=setup_temp_root
+    ) as temporary_dir:
+        setup_build_dir = Path(temporary_dir)
+        build_info = setup_build_dir / "build-info.json"
+        build_info.write_text(json.dumps({"version": version}) + "\n", encoding="utf-8")
+        command = [
+            sys.executable,
+            "-m",
+            "PyInstaller",
+            "--noconfirm",
+            "--onefile",
+            "--windowed",
+            "--name",
+            "PaperPC-Setup",
+            "--icon",
+            str(SETUP_ICON),
+            "--distpath",
+            str(output_dir),
+            "--workpath",
+            str(setup_build_dir / "work"),
+            "--specpath",
+            str(setup_build_dir),
+            "--collect-all",
+            "webview",
+            "--add-data",
+            f"{TARGET_EXE};.",
+            "--add-data",
+            f"{SETUP_APP / 'index.html'};setup_app",
+            "--add-data",
+            f"{SETUP_ICON};.",
+            "--add-data",
+            f"{build_info};.",
+            "--hidden-import",
+            "webview.platforms.edgechromium",
+            "--hidden-import",
+            "webview.platforms.winforms",
+            str(SETUP_APP / "main.py"),
+        ]
+        run(command)
     if not setup_exe.is_file():
         raise SystemExit(f"[builder] PyInstaller não criou o instalador esperado: {setup_exe}")
     log(f"Setup autonomo criado: {setup_exe.name}")
@@ -405,10 +408,31 @@ def build_packages(version: str, output_dir: Path) -> None:
     log("Pacotes GitHub completos:")
     for path in sorted(output_dir.iterdir()):
         if path.is_file():
-            log(f"  - {path.relative_to(ROOT)} ({path.stat().st_size / 1024:.1f} KiB)")
+            display_path = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
+            log(f"  - {display_path} ({path.stat().st_size / 1024:.1f} KiB)")
 
 
-def main() -> int:
+def clean_project_python_caches() -> None:
+    excluded_directories = {".git", ".venv", "target", "dist", "node_modules"}
+    removed = 0
+    for current, directories, filenames in os.walk(ROOT):
+        directories[:] = [
+            directory for directory in directories if directory not in excluded_directories
+        ]
+        cache_directory = Path(current) / "__pycache__"
+        if cache_directory.is_dir():
+            shutil.rmtree(cache_directory)
+            directories[:] = [directory for directory in directories if directory != "__pycache__"]
+            removed += 1
+        for filename in filenames:
+            if filename.endswith(".pyc"):
+                (Path(current) / filename).unlink()
+                removed += 1
+    if removed:
+        log(f"Caches Python do projeto removidas: {removed}")
+
+
+def _main() -> int:
     parser = argparse.ArgumentParser(description="Builder de pacotes GitHub do PaperPC")
     parser.add_argument("--skip-tests", action="store_true", help="nao correr cargo test")
     parser.add_argument("--skip-build", action="store_true", help="nao compilar release (reutiliza exe)")
@@ -447,6 +471,13 @@ def main() -> int:
     build_packages(version, args.output_dir)
     log("Concluido.")
     return 0
+
+
+def main() -> int:
+    try:
+        return _main()
+    finally:
+        clean_project_python_caches()
 
 
 if __name__ == "__main__":

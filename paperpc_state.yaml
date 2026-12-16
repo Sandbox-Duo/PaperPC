@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 53
+current_turn: 54
 branch: liquid-glass-ui
 
 status:
@@ -14,8 +14,10 @@ status:
     - "Widget WindowsNoBarHelper em React: painel lateral configurável (lado, tamanho, fonte), lançadores/ícones configuráveis, `ShellExecuteW`, lixeira por arrastar com `SHFileOperationW`/`FOF_ALLOWUNDO`, abrir/esvaziar lixeira (`SHEmptyRecycleBinW` com confirmação) e última captura de ecrã."
     - "Wallpaper GPU persistente por monitor com imagens BMP/PNG/JPEG e vídeo MP4/M4V/MOV (Windows Media Foundation RGB32→RGBA em loop) e áudio de vídeo opcional via `Windows.Media.Playback.MediaPlayer` com volume; overlay não altera resolução nem wallpaper persistente do Windows."
     - "Aba **Wallpapers** dedicada na navegação (ícone próprio) com todos os controlos de wallpaper, efeitos WGSL e RePKG; página Configuração focada nas definições gerais, aparência e Material Lab."
-    - "Wallpaper mantém-se visível e animado em Mostrar área de trabalho/Win+D: deteta desktop em foreground (`Progman`/`WorkerW`/`SHELLDLL_DefView`/`SysListView32`), usa `SetWindowPos(HWND_TOPMOST)` temporário sem WorkerW/Progman e repõe `HWND_BOTTOM` quando outra aplicação fica em foreground; `collect_visibility` ignora desktop como fullscreen e `WM_SYSCOMMAND SC_MINIMIZE`/`WM_SIZE SIZE_MINIMIZED` são tratados. Testado com BMP verde e MP4 (pixel do wallpaper visível em Win+D, restaurado atrás das janelas)."
-    - "Builder `builder.bat` + `builder.py` com `.venv` Python 3.14 (via py -3.14/C:\\Python314): corre testes Python/Rust, fmt/build release e gera pacote portátil ZIP, source ZIP, PaperPC.exe, PaperPC-Setup.exe PyWebView/PyInstaller, notas de release, latest.json e SHA256SUMS em `dist/github/`."
+    - "Wallpaper mantém-se visível e animado em Mostrar área de trabalho/Win+D: deteta desktop em foreground (`Progman`/`WorkerW`/`SHELLDLL_DefView`/`SysListView32`), posiciona a própria janela imediatamente atrás da taskbar encontrada por `EnumWindows` e acima do desktop, e repõe `HWND_BOTTOM` quando outra aplicação fica em foreground; não altera janelas alheias. `collect_visibility` ignora desktop como fullscreen e `WM_SYSCOMMAND SC_MINIMIZE`/`WM_SIZE SIZE_MINIMIZED` são tratados."
+    - "Painel da bandeja apresenta controlos textuais em largura completa; a janela ampliada reproduz vídeo em loop num worker de Media Foundation; `settings.json` guarda e restaura a última aba selecionada."
+    - "Builder `builder.bat` + `builder.py` com `.venv` Python 3.14 (via py -3.14/C:\\Python314): corre testes Python/Rust, fmt/build release e gera pacote portátil ZIP, source ZIP, PaperPC.exe, PaperPC-Setup.exe PyWebView/PyInstaller, notas de release, latest.json e SHA256SUMS em `dist/github/`; os intermediários do Setup são removidos em diretório temporário."
+    - "Os ficheiros de documentação AI existentes e `PaperPC.md` são ignorados individualmente e retirados do índice, mantendo as cópias locais; `docs/.gitkeep` conserva a pasta e ficheiros futuros não são ignorados. ZIPs do builder excluem estes documentos."
     - "Setup autónomo PaperPC: UI PyWebView, selecção e memória da pasta, instalação do executável e Setup, actualizações estáveis de `Sandbox-Duo/PaperPC` com digest SHA-256 da API/manifesto e confirmação antes do fecho gracioso; só altera os binários de instalação e preserva `%APPDATA%\\PaperPC`."
     - "Opções de wallpaper em Lua (`wallpaper = { path, display, placement, fps, quality, gpu, sound, volume, effect }`) e na UI: display todos/1..16, placement fill/fit/stretch/center/span (span usa união dos monitores), FPS 30/60/120/ilimitado (limite no loop), quality optimized/high/low (filtro linear/nearest), GPU auto/integrada/dedicada, som/volume, 20 efeitos WGSL próprios (`none`, `aurora`, `plasma`, `wave`, `ripple`, `kaleidoscope`, `crt`, `noir`, `neon`, `pixelate`, `vignette`, `mirror`, `chroma`, `drift`, `zoom`, `twilight`, `vhs`, `holo`, `dream`, `frost`) e botões Set wallpaper/Remove/Pause/Stop; configuração guardada no estado ativo e wallpaper configurado arranca ao abrir a UI."
     - "Análise do repositório local SPIRV-Cross-WallpaperEngine: snapshot upstream do SPIRV-Cross, apenas SPIR-V→GLSL/HLSL/MSL/JSON, sem DXBC nem WGSL; não integrado (`.dxs` continua fora do suporte). Efeitos próprios WGSL validados por naga em teste."
@@ -55,8 +57,8 @@ decisions:
   - "Efeitos de wallpaper são shaders WGSL próprios (20 variações) validados por naga; o SPIRV-Cross local é upstream puro (SPIR-V→GLSL/HLSL/MSL/JSON) e não foi integrado; `.dxs`/DXBC continua rejeitado (ADRs 0014/0024)."
   - "Definições gerais em `settings.json`; Auto Run usa apenas chave HKCU Run do utilizador actual e nunca pede elevação; Auto Update consulta GitHub Releases estáveis, valida SHA-256 e só fecha/substitui/reinicia após confirmação, preservando `%APPDATA%\\PaperPC`."
   - "Build/execução habitual passa a ser release (`cargo build --release -p paperpc`), com `windows_subsystem=windows` para não mostrar consola; CLI tenta anexar consola pai preservando handles redirecionados."
-  - "Wallpaper em Win+D usa topmost temporário apenas enquanto o desktop é o foreground e volta a HWND_BOTTOM quando outra app é ativada; proibido WorkerW/Progman e sem alterar z-order de outras janelas. A aba Wallpapers centraliza wallpapers/RePKG."
-  - "Builder de release usa Python 3.14 em `.venv`, instala versões fixadas de PyWebView/PyInstaller e empacota o Setup autónomo; os pacotes em `dist/github/` são artefactos locais ignorados no git."
+  - "Wallpaper em Win+D usa a janela da taskbar como âncora de z-order para ficar visível atrás dela e acima do desktop; volta a HWND_BOTTOM quando outra app é ativada. Não usa WorkerW/Progman nem altera o z-order de outras janelas."
+  - "Builder de release usa Python 3.14 em `.venv`, instala versões fixadas de PyWebView/PyInstaller e empacota o Setup autónomo; os intermediários PyInstaller são temporários e as caches do Cargo não são removidas."
   - "Opções Notchtiva/NoBar/outras propriedades do catálogo externo que exijam injection/hooks em processos alheios ou alteração de work area continuam rejeitadas."
 
   - "Biblioteca local fora do estado ativo (`wallpapers-library.json`), com RePKG externo local só para `.pkg`/`.tex`; cada projeto é traduzido para um único meio renderizável e os candidatos são validados antes de escolhidos (ADR 0026)."
@@ -73,26 +75,27 @@ known_issues:
   - "O host embutido não tem isolamento de processo/sandbox; uma instância standalone do Notchtiva impede o arranque embutido via single-instance. A transcrição de voz depende do pacote de idioma/microfone do Windows."
   - "RePKG continua a ser uma CLI externa local sem sandbox de ficheiros/rede; a conversão em lote/importação da biblioteca é sequencial e corre na thread da UI, podendo demorar alguns segundos por projeto. Shaders `.dxs`/DXBC, cenas, partículas e animações do Wallpaper Engine continuam a não ser executados; são apenas contados como metadados."
   - "O overlay GPU aceita BMP/PNG/JPEG, GIF animado e vídeo compatível com Windows Media Foundation; a reprodução de vídeo de alta resolução (ex.: 4K) depende de CPU/codecs e pode ficar abaixo dos 60 FPS. `.dxs`/runtime de cenas do Wallpaper Engine e áudio de projeto continuam fora do suporte. GIFs são descodificados em CPU e podem consumir memória em ficheiros grandes."
+  - "Os novos controlos da bandeja, o vídeo animado no preview ampliado e a taskbar em Win+D foram compilados/testados automaticamente, mas ainda precisam de validação visual manual, incluindo configuração multi-monitor."
 
   - "A biblioteca guarda cópias convertidas em `%LOCALAPPDATA%\\PaperPC\\library\\imports\\<id>`; remover uma entrada da biblioteca não apaga automaticamente essas cópias nem as pastas de origem. Projetos convertidos usam apenas um meio (vídeo/imagem/GIF/preview), sem fidelidade total a cenas/shader `.dxs`."
   - "Os diálogos nativos de ficheiro/pasta e os botões Add wallpaper/Add folder/Set wallpaper foram validados por compilação e pelo smoke de importação; a interação física completa com os diálogos e a validação multi-monitor/tema claro continuam a exigir confirmação manual do utilizador."
   - "As personalizações Lua abrem o template no editor associado a `.lua` (fallback Notepad); não há editor integrado. Equipar aplica apenas `widget_options['<id>']`, pelo que o resto do ficheiro é ignorado."
   - "O estado de mudo do áudio é por sessão (não persistido); ao reiniciar o wallpaper, o som volta ao valor de `wallpaper.sound`/volume. A janela ampliada descodifica o meio principal e pode demorar brevemente em ficheiros grandes."
 last_change:
-  summary: "Cria Setup autónomo PyWebView com instalação e actualização confirmada por GitHub Releases; integra Auto Update na preferência existente e inclui Setup/manifesto/checksums no builder."
+  summary: "Melhora os controlos da bandeja e o preview de vídeo, guarda a última aba, preserva a taskbar em Win+D e limpa intermediários do builder; retira documentos AI do repositório."
   files:
     - ".gitignore"
-    - "setup_app/main.py"
-    - "setup_app/index.html"
-    - "setup_app/updater.py"
-    - "setup_app/__init__.py"
-    - "requirements-setup.txt"
-    - "tests/test_setup_updater.py"
-    - "builder.py"
-    - "apps/paperpc/src/ui.rs"
     - "README.md"
-    - "PaperPC.md"
+    - "apps/paperpc/src/app_settings.rs"
+    - "apps/paperpc/src/ui.rs"
+    - "crates/paperpc-platform-windows/src/window.rs"
+    - "builder.py"
+    - "tests/test_builder.py"
+    - "docs/.gitkeep"
+    - "PaperPC.md (retirado do índice; mantido local)"
+    - "docs/*.md atuais (retirados do índice; mantidos local)"
     - "paperpc_state.yaml"
-  tests: "Builder completo (fmt, 6 testes Python, `cargo test --workspace` e `cargo build --release -p paperpc`) verde; 49 testes paperpc, 42 paperpc-config, 33 platform-windows e restantes crates, com 3 ignorados. PyInstaller gerou Setup autónomo, ZIP portátil, executável, manifesto/checksums em `target/setup-final-validation`; hashes/tamanhos dos quatro assets e conteúdo dos ZIPs verificados. Smoke do Setup `--help` e PaperPC `--version` com código 0. Pylance sem erros de sintaxe/imports."
-  limitations: "Não há releases/assets compatíveis publicados para testar a transferência real e a confirmação visual/fluxo de instalação ainda não foram exercitados interactivamente; a validação de payload/configuração foi feita por testes unitários."
-  next_prompt: "Inspeccionar interactivamente o Setup e o fluxo consentido; depois publicar uma release estável com latest.json e PaperPC-Setup.exe para activar actualizações automáticas."
+  tests: >-
+    `cargo fmt --all -- --check` passou; `cargo test -p paperpc -p paperpc-platform-windows` passou (49 testes PaperPC e 33 platform-windows, 2 ignorados); `cargo build --release -p paperpc` passou; Python unittest passou (8 testes). `builder.bat --skip-tests --skip-build --skip-fmt` criou Setup e ZIPs num diretório temporário; conteúdo dos ZIPs confirmou exclusão de PaperPC.md/docs AI e nenhum intermediário ou cache Python do projeto permaneceu. Removido o antigo `target/setup-build` gerado (cerca de 30 MB).
+  limitations: "Não houve validação visual interativa da bandeja, do preview de vídeo ou da taskbar em Win+D; o preview animado não inicia áudio."
+  next_prompt: "Validar visualmente o painel da bandeja, o preview de vídeo e Win+D em monitores com taskbar primária/secundária."

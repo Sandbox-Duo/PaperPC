@@ -17,6 +17,10 @@ fn default_theme() -> String {
     "system".to_owned()
 }
 
+fn default_last_page() -> String {
+    "home".to_owned()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppSettings {
     #[serde(default)]
@@ -33,6 +37,8 @@ pub struct AppSettings {
     pub language: String,
     #[serde(default = "default_theme")]
     pub theme: String,
+    #[serde(default = "default_last_page")]
+    pub last_page: String,
 }
 
 impl Default for AppSettings {
@@ -45,6 +51,7 @@ impl Default for AppSettings {
             auto_update: false,
             language: default_language(),
             theme: default_theme(),
+            last_page: default_last_page(),
         }
     }
 }
@@ -84,6 +91,12 @@ impl AppSettings {
         if !matches!(self.theme.as_str(), "system" | "light" | "dark") {
             self.theme = "system".to_owned();
         }
+        if !matches!(
+            self.last_page.as_str(),
+            "home" | "wallpapers" | "widgets" | "plugins" | "settings"
+        ) {
+            self.last_page = default_last_page();
+        }
         self
     }
 
@@ -118,6 +131,7 @@ mod tests {
         assert!(!settings.auto_update);
         assert_eq!(settings.language, "pt");
         assert_eq!(settings.theme, "system");
+        assert_eq!(settings.last_page, "home");
     }
 
     #[test]
@@ -130,6 +144,7 @@ mod tests {
         settings.hardware_acceleration = false;
         settings.language = "en".to_owned();
         settings.theme = "light".to_owned();
+        settings.last_page = "wallpapers".to_owned();
         settings.save(&path).unwrap();
         let loaded = AppSettings::load(&path);
         assert_eq!(loaded, settings);
@@ -137,14 +152,16 @@ mod tests {
     }
 
     #[test]
-    fn sanitizes_unknown_language_and_theme() {
+    fn sanitizes_unknown_preferences() {
         let settings = AppSettings {
             language: "xx".to_owned(),
             theme: "neon".to_owned(),
+            last_page: "unknown".to_owned(),
             ..AppSettings::default()
         }
         .sanitized();
         assert_eq!(settings.language, "pt");
         assert_eq!(settings.theme, "system");
+        assert_eq!(settings.last_page, "home");
     }
 }

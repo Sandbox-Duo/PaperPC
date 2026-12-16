@@ -3,8 +3,9 @@ use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc, Mutex,
+    mpsc, Arc, Mutex,
 };
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use crate::app_settings::AppSettings;
@@ -14,7 +15,7 @@ use crate::plugin::{
     extension_requires_host, NotchtivaPlugin, NotchtivaRuntimeState, NOTCHTIVA_PLUGIN_ID,
     WINDOWS_NO_BAR_HELPER_ID,
 };
-use crate::wallpaper::{WallpaperHost, WallpaperOptions, WallpaperStatus};
+use crate::wallpaper::{is_video_path, WallpaperHost, WallpaperOptions, WallpaperStatus};
 use crate::wallpaper_library::{
     large_preview_image, preview_image, WallpaperEntry, WallpaperLibrary,
 };
@@ -24,6 +25,7 @@ use paperpc_config::{
     ActiveList, Config, ImageConfig, ImageFit, Theme, ThemeMode, WallpaperConfig, WallpaperGpu,
     WallpaperPlacement, WallpaperQuality, WALLPAPER_EFFECTS,
 };
+use paperpc_platform_windows::video::Mp4Decoder;
 use paperpc_platform_windows::window::monitors;
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
@@ -70,6 +72,28 @@ enum Page {
     Widgets,
     Plugins,
     Settings,
+}
+
+impl Page {
+    fn from_setting(value: &str) -> Self {
+        match value {
+            "wallpapers" => Self::Wallpapers,
+            "widgets" => Self::Widgets,
+            "plugins" => Self::Plugins,
+            "settings" => Self::Settings,
+            _ => Self::Home,
+        }
+    }
+
+    fn setting_key(self) -> &'static str {
+        match self {
+            Self::Home => "home",
+            Self::Wallpapers => "wallpapers",
+            Self::Widgets => "widgets",
+            Self::Plugins => "plugins",
+            Self::Settings => "settings",
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -243,6 +267,80 @@ fn update_check_marker_path(pid: u32) -> PathBuf {
         .join(format!("update-check-{pid}.active"))
 }
 
+struct VideoPreview {
+    path: PathBuf,
+    frames: mpsc::Receiver<Result<egui::ColorImage, String>>,
+    stop: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl VideoPreview {
+    fn start(path: PathBuf) -> Result<Self, String> {
+        let (sender, frames) = mpsc::sync_channel(1);
+        let stop = Arc::new(AtomicBool::new(false));
+        let worker_stop = Arc::clone(&stop);
+        let worker_path = path.clone();
+        let worker = thread::Builder::new()
+            .name("paperpc-video-preview".to_owned())
+            .spawn(move || {
+                let mut decoder = match Mp4Decoder::open(&worker_path) {
+                    Ok(decoder) => decoder,
+                    Err(error) => {
+                        let _ = sender.try_send(Err(error));
+                        return;
+                    }
+                };
+                while !worker_stop.load(Ordering::Acquire) {
+                    let frame = match decoder.next_frame() {
+                        Ok(frame) => frame,
+                        Err(error) => {
+                            let _ = sender.try_send(Err(error));
+                            return;
+                        }
+                    };
+                    let image = egui::ColorImage::from_rgba_unmultiplied(
+                        [frame.width as usize, frame.height as usize],
+                        &frame.pixels,
+                    );
+                    match sender.try_send(Ok(image)) {
+                        Ok(()) | Err(mpsc::TrySendError::Full(_)) => {}
+                        Err(mpsc::TrySendError::Disconnected(_)) => return,
+                    }
+                    thread::park_timeout(Duration::from_millis(33));
+                }
+            })
+            .map_err(|error| format!("Não foi possível iniciar o preview de vídeo: {error}"))?;
+
+        Ok(Self {
+            path,
+            frames,
+            stop,
+            worker: Some(worker),
+        })
+    }
+
+    fn stop(&mut self) -> Result<(), String> {
+        self.stop.store(true, Ordering::Release);
+        if let Some(worker) = self.worker.take() {
+            worker.thread().unpark();
+            worker
+                .join()
+                .map_err(|_| "O worker do preview de vídeo terminou inesperadamente.".to_owned())?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for VideoPreview {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(worker) = self.worker.take() {
+            worker.thread().unpark();
+            let _ = worker.join();
+        }
+    }
+}
+
 struct SettingsApp {
     store: ConfigStore,
     settings_path: PathBuf,
@@ -271,6 +369,8 @@ struct SettingsApp {
     wallpaper_preview_errors: HashMap<String, String>,
     show_wallpaper_sites: bool,
     wallpaper_preview_enlarged: bool,
+    video_preview: Option<VideoPreview>,
+    video_preview_texture: Option<egui::TextureHandle>,
     search_query: String,
     catalog_filter: CatalogFilter,
     filter_open: bool,
@@ -298,6 +398,7 @@ impl SettingsApp {
         let mut wallpaper = WallpaperHost::new();
         let wallpaper_status = wallpaper.poll();
         let settings = AppSettings::load(&settings_path);
+        let page = Page::from_setting(&settings.last_page);
         if settings.auto_run {
             let _ = paperpc_platform_windows::system::set_autostart(true, settings.start_minimized);
         }
@@ -314,7 +415,7 @@ impl SettingsApp {
             reset_confirm: false,
             hide_on_start,
             state: ConfigState::Missing,
-            page: Page::Home,
+            page,
             brand_icon,
             theme: ThemeMode::System,
             image_fit: ImageFit::Cover,
@@ -335,6 +436,8 @@ impl SettingsApp {
             wallpaper_preview_errors: HashMap::new(),
             show_wallpaper_sites: false,
             wallpaper_preview_enlarged: false,
+            video_preview: None,
+            video_preview_texture: None,
             search_query: String::new(),
             catalog_filter: CatalogFilter::All,
             filter_open: false,
@@ -879,6 +982,23 @@ impl SettingsApp {
             .unwrap_or_else(|error| error.into_inner()) = Some(command);
     }
 
+    fn set_page(&mut self, page: Page) {
+        self.page = page;
+        self.settings.last_page = page.setting_key().to_owned();
+        if let Err(error) = self.settings.save(&self.settings_path) {
+            self.notice = Some(format!("Não foi possível guardar a última aba: {error}"));
+        }
+    }
+
+    fn stop_video_preview(&mut self) {
+        self.video_preview_texture = None;
+        if let Some(mut preview) = self.video_preview.take() {
+            if let Err(error) = preview.stop() {
+                self.notice = Some(format!("Preview de vídeo: {error}"));
+            }
+        }
+    }
+
     fn show_tray_panel(&mut self, ctx: &egui::Context) {
         let dark = self.ui_dark(ctx);
         let active = self.wallpaper_status.active();
@@ -963,31 +1083,29 @@ impl SettingsApp {
                         });
 
                     ui.add_space(12.0);
-                    let button_width = ((ui.available_width() - 8.0) / 2.0).max(0.0);
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add_enabled(
-                                active,
-                                egui::Button::new(pause_label)
-                                    .min_size(Vec2::new(button_width, 36.0)),
-                            )
-                            .clicked()
-                        {
-                            self.queue_tray_command(TrayCommand::TogglePause);
-                            ctx.request_repaint();
-                        }
-                        if ui
-                            .add_enabled(
-                                can_mute,
-                                egui::Button::new(mute_label)
-                                    .min_size(Vec2::new(button_width, 36.0)),
-                            )
-                            .clicked()
-                        {
-                            self.queue_tray_command(TrayCommand::ToggleMute);
-                            ctx.request_repaint();
-                        }
-                    });
+                    if ui
+                        .add_enabled(
+                            active,
+                            egui::Button::new(pause_label)
+                                .min_size(Vec2::new(ui.available_width(), 36.0)),
+                        )
+                        .clicked()
+                    {
+                        self.queue_tray_command(TrayCommand::TogglePause);
+                        ctx.request_repaint();
+                    }
+                    ui.add_space(6.0);
+                    if ui
+                        .add_enabled(
+                            can_mute,
+                            egui::Button::new(mute_label)
+                                .min_size(Vec2::new(ui.available_width(), 36.0)),
+                        )
+                        .clicked()
+                    {
+                        self.queue_tray_command(TrayCommand::ToggleMute);
+                        ctx.request_repaint();
+                    }
                     ui.add_space(7.0);
                     if ui
                         .add_enabled(
@@ -1167,7 +1285,7 @@ impl SettingsApp {
                     let selected = self.page == page;
                     let width = if label.len() > 9 { 132.0 } else { 106.0 };
                     if painted_button(ui, icon, Some(label), width, 34.0, selected).clicked() {
-                        self.page = page;
+                        self.set_page(page);
                     }
                 }
             });
@@ -3361,18 +3479,83 @@ impl SettingsApp {
             .cloned()
         else {
             self.wallpaper_preview_enlarged = false;
+            self.stop_video_preview();
             return;
         };
         let large_key = format!("{}:large", entry.id);
         let preview_id =
             self.ensure_wallpaper_texture_with(ctx, &entry, large_key.clone(), 1280, 720, true);
+        let is_video = is_video_path(&entry.render_path);
+        if is_video {
+            let same_video = self
+                .video_preview
+                .as_ref()
+                .is_some_and(|preview| preview.path.as_path() == entry.render_path.as_path());
+            if !same_video {
+                self.stop_video_preview();
+                self.wallpaper_preview_errors.remove(&large_key);
+                match VideoPreview::start(entry.render_path.clone()) {
+                    Ok(preview) => self.video_preview = Some(preview),
+                    Err(error) => {
+                        self.wallpaper_preview_errors
+                            .insert(large_key.clone(), error);
+                    }
+                }
+            }
+            if let Some(preview) = self.video_preview.as_ref() {
+                ctx.request_repaint_after(Duration::from_millis(33));
+                let next_frame = match preview.frames.try_recv() {
+                    Ok(frame) => Some(frame),
+                    Err(mpsc::TryRecvError::Empty) => None,
+                    Err(mpsc::TryRecvError::Disconnected) => Some(Err(
+                        "O worker do preview de vídeo terminou inesperadamente.".to_owned(),
+                    )),
+                };
+                if let Some(frame) = next_frame {
+                    match frame {
+                        Ok(image) => {
+                            if let Some(texture) = self.video_preview_texture.as_mut() {
+                                texture.set(image, egui::TextureOptions::LINEAR);
+                            } else {
+                                self.video_preview_texture = Some(ctx.load_texture(
+                                    format!("paperpc-video-preview-{}", entry.id),
+                                    image,
+                                    egui::TextureOptions::LINEAR,
+                                ));
+                            }
+                        }
+                        Err(error) => {
+                            self.wallpaper_preview_errors
+                                .insert(large_key.clone(), error);
+                            self.stop_video_preview();
+                        }
+                    }
+                }
+            }
+        } else if self.video_preview.is_some() {
+            self.stop_video_preview();
+        }
+        let preview_id = if is_video {
+            self.video_preview_texture
+                .as_ref()
+                .map(egui::TextureHandle::id)
+                .or(preview_id)
+        } else {
+            preview_id
+        };
         let error_text = self
             .wallpaper_preview_errors
             .get(&large_key)
             .or_else(|| self.wallpaper_preview_errors.get(&entry.id))
             .cloned()
             .unwrap_or_else(|| {
-                if en {
+                if is_video && self.video_preview.is_some() && preview_id.is_none() {
+                    if en {
+                        "Loading video preview...".to_owned()
+                    } else {
+                        "A carregar o preview do vídeo...".to_owned()
+                    }
+                } else if en {
                     "No preview available".to_owned()
                 } else {
                     "Sem pré-visualização disponível".to_owned()
@@ -3449,6 +3632,7 @@ impl SettingsApp {
         });
         if !open || close_requested {
             self.wallpaper_preview_enlarged = false;
+            self.stop_video_preview();
         }
     }
 
