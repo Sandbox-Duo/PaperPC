@@ -37,7 +37,7 @@ status:
     - "Isolamento/sandbox do host WebView2 embutido: corre no processo PaperPC com permissões normais; WebView2 mantém processos de browser próprios."
     - "Hot-plug de adição de monitores durante execução e validação física multi-monitor/2K/4K com áudio/vídeo/efeitos; sincronização fina entre áudio MediaPlayer e frames do vídeo; cache/descodificação por hardware garantida."
     - "Editor Lua, efeitos do sistema e personalização de taskbar por APIs suportadas."
-    - "GitHub Pages ainda não está configurado no repositório (API devolve 404); activar Pages com GitHub Actions após integrar a branch de documentação em main."
+    - "O site GitHub Pages está configurado para GitHub Actions; a publicação inicial aguarda a integração da branch em main."
 
 branches:
   main: "settings-ui, wallpapers-gpu-system, liquid-glass-ui e Notchtiva gerido integrados, validados e publicados em main."
@@ -100,6 +100,6 @@ last_change:
     - "examples/lua-templates/windows-no-bar-helper-customization.lua"
     - "paperpc_state.yaml"
   tests: >-
-    `cargo run -p paperpc -- config validate examples/lua-templates/notchtiva-customization.lua` e o mesmo comando para `windows-no-bar-helper-customization.lua` passaram; script Python com HTMLParser validou as quatro páginas, todas as ligações relativas/âncoras e os parâmetros essenciais do workflow.
-  limitations: "GitHub Pages ainda não está activado (API devolveu 404) e o workflow só será executado após a integração em main; falta revisão visual manual do site e confirmação do primeiro deploy."
-  next_prompt: "Integrar a branch em main, activar/configurar GitHub Pages com GitHub Actions e confirmar o primeiro deploy."
+    `cargo run -p paperpc -- config validate examples/lua-templates/notchtiva-customization.lua` e o mesmo comando para `windows-no-bar-helper-customization.lua` passaram; script Python com HTMLParser validou as quatro páginas, todas as ligações relativas/âncoras e os parâmetros essenciais do workflow; API confirmou `build_type=workflow` e URL `https://sandbox-duo.github.io/PaperPC/`.
+  limitations: "O workflow só será executado após a integração em main; a API ainda apresenta status nulo, sem publicação inicial. Falta revisão visual manual do site."
+  next_prompt: "Integrar a branch em main e confirmar o primeiro deploy do GitHub Pages."
