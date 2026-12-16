@@ -6,6 +6,7 @@ use std::sync::{
 };
 
 use crate::extension_catalog::{CatalogEntry, PLUGINS, WIDGETS};
+use crate::plugin::{NotchtivaPlugin, NotchtivaRuntimeState, NOTCHTIVA_PLUGIN_ID};
 use eframe::egui::{self, Align, Color32, CornerRadius, Layout, RichText, Stroke, Vec2, Visuals};
 use paperpc_config::{
     store::{ConfigStore, ExtensionKind},
@@ -141,6 +142,7 @@ struct SettingsApp {
     theme: ThemeMode,
     image_fit: ImageFit,
     material: LiquidMaterial,
+    notchtiva: NotchtivaPlugin,
     notice: Option<String>,
     tray: TrayIcon,
     quit_requested: Arc<AtomicBool>,
@@ -156,12 +158,21 @@ impl SettingsApp {
             theme: ThemeMode::System,
             image_fit: ImageFit::Cover,
             material: LiquidMaterial::default(),
+            notchtiva: NotchtivaPlugin::new(),
             notice: None,
             tray,
             quit_requested: Arc::new(AtomicBool::new(false)),
             menu_handler_installed: false,
         };
         app.reload();
+        if app
+            .current_config()
+            .is_some_and(|config| config.plugins.contains(NOTCHTIVA_PLUGIN_ID))
+        {
+            if let Err(error) = app.notchtiva.start() {
+                app.notice = Some(format!("Notchtiva está activo, mas não arrancou: {error}"));
+            }
+        }
         app
     }
 
@@ -220,6 +231,14 @@ impl SettingsApp {
     }
 
     fn change_extension(&mut self, kind: ExtensionKind, id: &str, enabled: bool) {
+        let is_notchtiva = kind == ExtensionKind::Plugin && id == NOTCHTIVA_PLUGIN_ID;
+        if is_notchtiva && enabled {
+            if let Err(error) = self.notchtiva.start() {
+                self.notice = Some(format!("Não foi possível iniciar Notchtiva: {error}"));
+                return;
+            }
+        }
+
         let result = if enabled {
             self.store.enable(kind, id)
         } else {
@@ -228,13 +247,36 @@ impl SettingsApp {
         match result {
             Ok(_) => {
                 self.reload();
-                self.notice = Some(format!(
-                    "{} '{id}' {} na configuração.",
-                    kind.label(),
-                    if enabled { "activado" } else { "desactivado" }
-                ));
+                if is_notchtiva && !enabled {
+                    self.notice = match self.notchtiva.stop() {
+                        Ok(()) => Some("Notchtiva desactivado e terminado.".to_owned()),
+                        Err(error) => Some(format!(
+                            "Notchtiva foi desactivado, mas não terminou correctamente: {error}"
+                        )),
+                    };
+                } else {
+                    self.notice = Some(format!(
+                        "{} '{id}' {} na configuração.",
+                        kind.label(),
+                        if enabled { "activado" } else { "desactivado" }
+                    ));
+                }
             }
-            Err(error) => self.notice = Some(error.to_string()),
+            Err(error) => {
+                let message = if is_notchtiva && enabled {
+                    match self.notchtiva.stop() {
+                        Ok(()) => error.to_string(),
+                        Err(stop_error) => {
+                            format!(
+                                "{error}; também não foi possível terminar Notchtiva: {stop_error}"
+                            )
+                        }
+                    }
+                } else {
+                    error.to_string()
+                };
+                self.notice = Some(message);
+            }
         }
     }
 
@@ -588,7 +630,7 @@ impl SettingsApp {
         let config = self.current_config();
         catalog_notice(
             ui,
-            "Os plugins ainda não têm runtime. Os valores base são sugestões informativas; declarar um ID não carrega código nem concede permissões.",
+            "Notchtiva é executado como processo Tauri/React separado; os restantes plugins continuam declarativos. Activá-lo concede ao processo as permissões normais do utilizador, sem sandbox de ficheiros/rede.",
         );
         if config.is_none() {
             self.show_config_unavailable(ui);
@@ -605,7 +647,11 @@ impl SettingsApp {
             let enabled = config
                 .as_ref()
                 .map(|config| config.plugins.contains(entry.id));
-            self.show_catalog_entry(ui, entry, ExtensionKind::Plugin, enabled, None);
+            if entry.id == NOTCHTIVA_PLUGIN_ID {
+                self.show_notchtiva_entry(ui, entry, enabled);
+            } else {
+                self.show_catalog_entry(ui, entry, ExtensionKind::Plugin, enabled, None);
+            }
         }
 
         if let Some(config) = config {
@@ -643,6 +689,108 @@ impl SettingsApp {
                 ui.add_space(8.0);
             }
         }
+    }
+
+    fn show_notchtiva_entry(
+        &mut self,
+        ui: &mut egui::Ui,
+        entry: &CatalogEntry,
+        enabled: Option<bool>,
+    ) {
+        let runtime = self.notchtiva.runtime_state();
+        let (runtime_label, location) = match &runtime {
+            Ok(NotchtivaRuntimeState::Missing(path)) => {
+                ("NÃO INSTALADO", path.display().to_string())
+            }
+            Ok(NotchtivaRuntimeState::Stopped) => ("PARADO", String::new()),
+            Ok(NotchtivaRuntimeState::Running) => ("A EXECUTAR", String::new()),
+            Ok(NotchtivaRuntimeState::Exited(code)) => (
+                "TERMINOU",
+                format!(
+                    "código de saída: {}",
+                    code.map_or_else(|| "desconhecido".to_owned(), |value| value.to_string())
+                ),
+            ),
+            Err(error) => ("ERRO", error.clone()),
+        };
+        let unavailable_status = match &self.state {
+            ConfigState::Missing => "SEM CONFIG",
+            ConfigState::Invalid(_) => "ESTADO INVÁLIDO",
+            ConfigState::Ready(_) => "DISPONÍVEL",
+        };
+        let is_running = matches!(&runtime, Ok(NotchtivaRuntimeState::Running));
+
+        card_frame(self.material.tint).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(entry.name).size(16.0).strong());
+                    ui.label(entry.summary);
+                    ui.label(
+                        RichText::new(format!("ID  {}", entry.id))
+                            .monospace()
+                            .size(10.0)
+                            .color(Color32::from_rgb(145, 169, 197)),
+                    );
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| match enabled {
+                    Some(true) => {
+                        if is_running {
+                            if ui.button("Desactivar e parar").clicked() {
+                                self.change_extension(ExtensionKind::Plugin, entry.id, false);
+                            }
+                        } else {
+                            ui.horizontal(|ui| {
+                                if ui.button("Iniciar").clicked() {
+                                    match self.notchtiva.start() {
+                                        Ok(()) => {
+                                            self.notice = Some("Notchtiva iniciado.".to_owned())
+                                        }
+                                        Err(error) => {
+                                            self.notice = Some(format!(
+                                                "Não foi possível iniciar Notchtiva: {error}"
+                                            ))
+                                        }
+                                    }
+                                }
+                                if ui.button("Desactivar").clicked() {
+                                    self.change_extension(
+                                        ExtensionKind::Plugin,
+                                        entry.id,
+                                        false,
+                                    );
+                                }
+                            });
+                        }
+                        status_badge(ui, runtime_label);
+                    }
+                    Some(false) => {
+                        if ui.button("Activar e iniciar").clicked() {
+                            self.change_extension(ExtensionKind::Plugin, entry.id, true);
+                        }
+                        status_badge(ui, "DESACTIVADO");
+                    }
+                    None => status_badge(ui, unavailable_status),
+                });
+            });
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(entry.requirements)
+                    .size(11.0)
+                    .color(Color32::from_rgb(159, 178, 200)),
+            );
+            if !location.is_empty() {
+                ui.add_space(6.0);
+                ui.label(RichText::new(location).monospace().size(10.0));
+            }
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(
+                    "A activação autoriza este processo a usar as permissões normais da conta: clipboard, controlos do sistema, atalhos, abertura de aplicações e partilha LAN quando iniciada no próprio Notchtiva. O PaperPC não bloqueia acesso a ficheiros ou rede.",
+                )
+                .size(10.0)
+                .color(Color32::from_rgb(220, 190, 155)),
+            );
+        });
     }
 
     fn show_catalog_entry(

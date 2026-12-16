@@ -1,6 +1,6 @@
 # ADR 0016: widgets e plugins ativos na configuração
 
-- Estado: aceite; a execução/carregamento de widgets e plugins continua por fazer.
+- Estado: aceite; o runtime de widgets e a maioria dos plugins continuam por fazer. Notchtiva é gerido fora do processo principal (ADR 0020).
 - Data: 2026-12-16.
 
 ## Contexto
@@ -23,7 +23,8 @@ O ADR 0015 criou o modelo declarativo de widgets. Faltava representar na configu
 
 ## Limites
 
-- Isto **não carrega nem executa** widgets/plugins. Só mantém listas declarativas e opções tipadas; não lhes concede capacidades.
+- A maioria das entradas **não carrega nem executa** widgets/plugins. A excepção é Notchtiva, que a UI pode iniciar como processo externo após opt-in (ADR 0020).
+- A declaração de Notchtiva não concede permissões individualizadas nem constitui uma sandbox; o processo mantém os direitos normais do utilizador.
 - Não há verificação de existência do widget/plugin (essa validação pertence ao registo/host, quando existir).
 - O pedido de capacidades (`Capability`/`Permissions`) do ADR 0015 não está ainda ligado ao schema Lua; um plugin ativo não é uma concessão de permissões.
 - Não há migração de schema; o campo opcional mantém `schema_version = 1`.

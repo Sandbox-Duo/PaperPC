@@ -24,6 +24,7 @@ use paperpc_renderer::uv;
 use paperpc_renderer_gpu::GpuRenderer;
 
 mod extension_catalog;
+mod plugin;
 mod ui;
 
 #[derive(Debug, PartialEq, Eq)]

@@ -86,6 +86,13 @@ pub const WIDGETS: &[CatalogEntry] = &[
 
 pub const PLUGINS: &[CatalogEntry] = &[
     CatalogEntry {
+        id: "notchtiva",
+        name: "Notchtiva",
+        summary: "Overlay de produtividade gerido pelo PaperPC, com frontend React/JavaScript.",
+        requirements: "Executa um processo Tauri separado; requer instalação explícita e acesso de utilizador ao sistema.",
+        defaults: &[("runtime", "Tauri + React/JavaScript")],
+    },
+    CatalogEntry {
         id: "theme-engine",
         name: "Motor de temas",
         summary: "Organiza o tema e o destaque visual da aplicação.",

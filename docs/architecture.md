@@ -9,7 +9,7 @@ apps/
   paperpc/                 CLI, primeira UI e arranque; sem lógica de domínio
 crates/
   paperpc-core/            tipos e regras independentes do sistema operativo
-  paperpc-platform-windows/ isolamento de processos com Job Objects; sem lógica de domínio
+  paperpc-platform-windows/ APIs Windows, Job Objects e processos geridos; sem lógica de domínio
   paperpc-config/            leitura e validação de configuração Lua; sem aplicar nem reload
   paperpc-renderer/          superfície, ciclo de frames, UV e medições; sem backend nativo
   paperpc-renderer-gpu/      backend wgpu, apresentação em HWND e shader WGSL
@@ -35,6 +35,8 @@ apps/paperpc -> paperpc-config -> mlua (Lua 5.4 vendored)
 ```
 
 - O core não importa APIs Windows, UI, renderizadores, rede ou runtimes de plugins.
+- O host de Notchtiva está no `apps/paperpc`; inicia o executável Tauri configurado num processo separado, gerido por `paperpc-platform-windows`. Não avalia JavaScript no processo Rust.
+- O frontend React/JavaScript do Notchtiva continua a correr no WebView2 da própria aplicação Tauri; o PaperPC não incorpora nem adiciona um runtime JavaScript.
 - A UI desktop usa `eframe`/`egui` com backend `glow`; `tray-icon` mantém a aplicação na bandeja quando a janela é fechada. Não inicia automaticamente com o Windows.
 - O estilo é liquid-inspired (camadas, cantos arredondados e paleta escura); LiquidRust, `wgpu`, transparência e blur nativos ainda não estão integrados.
 - Adaptadores convertem eventos do sistema em tipos do core; não expõem handles nativos para toda a aplicação.
@@ -57,6 +59,7 @@ A validação Lua usa bibliotecas mínimas, APIs removidas e limites de instruç
 - Usar APIs suportadas/documentadas do Windows e permissões mínimas.
 - Funcionalidade privilegiada tem de ser opt-in, explicada e separada da operação normal.
 - Nunca carregar plugins nativos não confiáveis dentro do processo principal.
+- Notchtiva é executado fora do processo principal e só após opt-in. O Job Object permite os subprocessos do WebView2 e garante encerramento do grupo, mas não bloqueia ficheiros ou rede; a interface informa o utilizador antes da ativação (ADR 0020).
 - Manifestos declaram capacidades; negar por omissão e permitir revogação. A sandbox efetiva tem de ser demonstrada, não inferida do formato do manifesto.
 - Web wallpapers executam conteúdo ativo: não ativar acesso a ficheiros, rede local, clipboard ou sistema sem desenho explícito de permissões.
 - Falhas de renderizador/plugin devem ser limitadas ao componente e deixar uma forma de recuperação.

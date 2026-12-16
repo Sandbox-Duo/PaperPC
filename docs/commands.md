@@ -45,7 +45,11 @@ paperpc render wallpaper <ficheiro.bmp> [--contain] [--duration <segundos>]
 
 Nota: `config watch` e `config apply` passam pelo worker isolado (`__validate-worker`/`__apply-worker`), que não aparece em `--help`.
 
-A UI altera o estado activo, não o ficheiro Lua original. Sem estado activo, permite criar uma configuração mínima com listas `widgets`/`plugins` vazias. O catálogo identifica Clock, Calendar, Weather, System Monitor, Battery/Power, Volume Mixer, Media Controls, Theme Engine, Liquid Glass Effects, Taskbar Customization e Hotkeys/Gestures. Cada entrada apresenta valores base sugeridos, que são apenas informativos: não são persistidos, executados nem concedem capacidades. Declarar um ID guarda apenas a sua presença na lista activa; todos ficam desactivados por omissão. IDs fora do catálogo podem ser desactivados, mas não declarados pela UI.
+A UI altera o estado activo, não o ficheiro Lua original. Sem estado activo, permite criar uma configuração mínima com listas `widgets`/`plugins` vazias. O catálogo contém Clock, Calendar, Weather, System Monitor, Battery/Power, Volume Mixer, Media Controls, Notchtiva, Theme Engine, Liquid Glass Effects, Taskbar Customization e Hotkeys/Gestures. Os widgets e plugins começam desactivados. Notchtiva é a excepção com runtime: a página Plugins inicia e termina um processo Tauri separado quando o utilizador o activa; os restantes IDs continuam declarativos. IDs fora do catálogo podem ser desactivados, mas não declarados pela UI.
+
+Notchtiva executa o frontend React/JavaScript no WebView2 da sua aplicação Tauri, fora do processo Rust do PaperPC. Para instalar o plugin no utilizador actual, na pasta da source autorizada executa `npm ci` e `npm run tauri -- build --no-bundle`; copia `src-tauri\target\release\notchtiva.exe` para `%APPDATA%\PaperPC\plugins\notchtiva\notchtiva.exe`. Também é possível definir `PAPERPC_NOTCHTIVA_EXE` para um executável alternativo. Activar Notchtiva na UI grava o plugin activo e arranca-o; desactivá-lo termina o processo e descendentes. Fechar a janela do PaperPC apenas o esconde na bandeja; escolher **Sair** termina o plugin. O comando CLI `config enable plugin notchtiva` apenas declara o plugin e não inicia processos até a UI arrancar.
+
+Activar Notchtiva dá ao processo as permissões normais da conta Windows. A aplicação pode aceder ao clipboard, controlar funcionalidades do sistema, registar atalhos, abrir aplicações e alojar partilha LAN quando activada no próprio Notchtiva. O Job Object gere o ciclo de vida, mas não é sandbox e não bloqueia ficheiros ou rede. Uma instância standalone já aberta pode ser despertada pela protecção single-instance do Notchtiva e não ficará sob controlo do PaperPC; fecha-a antes de activar o plugin gerido.
 
 O comando `render wallpaper` cria uma janela `WS_POPUP` não ativável por monitor, dimensionada com coordenadas DPI-aware. Reutiliza a política `Active`/`Reduced`/`Paused` e permanece ativa até Ctrl+C; `--duration 3` é útil para um smoke test. O overlay fica no fundo da ordem Z, pode cobrir os ícones, não é gerido pela UI/bandeja e não altera o wallpaper persistente do Windows. Os projetos Wallpaper Engine (`scene.pkg`/`.dxs`) não são aceites; a entrada tem de ser BMP.
 
@@ -55,6 +59,7 @@ O comando `render wallpaper` cria uma janela `WS_POPUP` não ativável por monit
 |---|---|---|
 | `PAPERPC_CONFIG_PATH` | `%APPDATA%\PaperPC\active.conf` (fallback: pasta temporária) | Ficheiro de estado ativo |
 | `PAPERPC_WATCH_SECONDS` | `30` | Duração de `config watch` |
+| `PAPERPC_NOTCHTIVA_EXE` | `%APPDATA%\PaperPC\plugins\notchtiva\notchtiva.exe` | Executável do plugin Notchtiva gerido pela UI |
 
 ## Schema Lua (`schema_version = 1`)
 
@@ -128,4 +133,4 @@ plugin=theme-engine
 
 `image.fit`, `widget`, `widget-option.*` e `plugin` são opcionais ao ler estados antigos (assumem `cover` e listas vazias). O formato é interno e sem promessa de compatibilidade entre versões.
 
-O único manifesto e regra de ciclo declarativos no core continuam a ser do Clock (`id = "clock"`, capacidade `clock`, manifesto em `paperpc_core::widget::clock_manifest`). As restantes entradas do catálogo são identificações e propostas de configuração base na UI, sem runtime nem concessão de permissões. Num estado com `widget=clock`, `config widgets` mostra `widget clock (falhado: ...)` porque a CLI ainda não tem permissões concedidas.
+O único manifesto e regra de ciclo declarativos no core continuam a ser do Clock (`id = "clock"`, capacidade `clock`, manifesto em `paperpc_core::widget::clock_manifest`). Os outros widgets ainda não têm runtime visual. Notchtiva corre como processo externo gerido pela UI; os restantes plugins do catálogo são identificações sem runtime.

@@ -5,6 +5,7 @@
 
 pub mod file_lock;
 pub mod image;
+pub mod managed_process;
 pub mod window;
 
 use std::ffi::c_void;

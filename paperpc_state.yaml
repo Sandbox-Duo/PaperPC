@@ -1,31 +1,36 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 34
+current_turn: 35
 branch: main
 
 status:
   implemented:
     - "CLI de configuração: validação Lua isolada, estado ativo, hot reload, diagnóstico, gestão declarativa de widgets/plugins."
-    - "UI egui com bandeja, catálogo de sete widgets e quatro plugins, e Material Lab liquid-inspired com quatro presets e 18 controlos de preview local."
+    - "UI egui com bandeja, catálogo de sete widgets e cinco plugins, e Material Lab liquid-inspired com quatro presets e 18 controlos de preview local."
     - "Opções explícitas Lua para os sete widgets: validação tipada, persistência no estado ativo e apresentação na UI/CLI, sem defaults nem ativação implícita."
+    - "Plugin Notchtiva gerido como processo Tauri/React/JavaScript separado; iniciar/parar pela UI e terminar o Job Object ao sair do PaperPC."
     - "Ciclo de rendering com política Active/Reduced/Paused, métricas e protótipo GDI."
     - "Backend wgpu/WGSL para BMP, preview GPU e overlay persistente por monitor; o overlay reage a mudanças de resolução (WM_DISPLAYCHANGE/WM_SIZE)."
   missing:
-    - "Runtime visual/funcional de widgets/plugins, ligação das opções Lua ao runtime e concessão segura de capacidades."
+    - "Runtime visual/funcional dos restantes widgets/plugins e ligação das opções Lua ao rendering."
+    - "Sandbox efetiva e permissões individuais do Notchtiva; o processo usa as permissões normais do utilizador."
     - "Controlo do overlay pela UI/bandeja, arranque automático opcional e hot-plug completo (monitores adicionados/removidos durante execução)."
     - "Editor Lua, efeitos do sistema e personalização de taskbar por APIs suportadas."
 
 branches:
-  main: "settings-ui, wallpapers-gpu-system e liquid-glass-ui integrados, validados e publicados em main."
+  main: "settings-ui, wallpapers-gpu-system, liquid-glass-ui e Notchtiva gerido integrados; publicação do commit atual pendente."
   personalizacao: "Integrada em main; branch local/remota eliminada após confirmar ancestralidade."
   settings-ui: "UI e catálogo integrados em main; branch local/remota eliminada após confirmar ancestralidade."
   wallpapers-gpu-system: "Renderer GPU e protótipo integrados em main; branch local/remota eliminada após confirmar ancestralidade."
   windows-gpu-system: "Sem commits exclusivos face a main; branch remota apagada após integração."
-  liquid-glass-ui: "Integrada localmente em main; inclui Material Lab e alterações de wallpaper/qualidade, sem blur/refração de framebuffer."
+  liquid-glass-ui: "Integrada em main; inclui Material Lab e alterações de wallpaper/qualidade, sem blur/refração de framebuffer."
 
 decisions:
   - "Sem DLL injection, hooks em processos alheios ou elevação silenciosa."
-  - "O catálogo de extensões não executa código; opções individuais só são persistidas quando explicitamente declaradas e os widgets começam desativados."
+  - "Plugins começam desativados; Notchtiva corre como processo externo Tauri/React e só inicia após ativação explícita."
+  - "O Job Object do Notchtiva gere o ciclo de vida e termina descendentes, mas não bloqueia ficheiros ou rede nem constitui sandbox."
+  - "Não se adiciona motor JavaScript ao PaperPC: o JavaScript/React do Notchtiva é executado pelo WebView2 da aplicação Tauri."
+  - "Opções individuais só são persistidas quando explicitamente declaradas; widgets permanecem desativados por omissão."
   - "A UI usa egui; não há LiquidRust, blur ou transparência nativa."
   - "O Material Lab é uma simulação visual local; não aplica refração/blur de framebuffer nem efeitos ao desktop."
   - "wgpu 26.0.1 usa DX12/Vulkan sem alterar o MSRV 1.85 do workspace."
@@ -38,23 +43,26 @@ known_issues:
   - "O overlay fica ativo apenas enquanto o comando CLI permanece em execução; a UI/bandeja ainda não o gere."
   - "Mudança de resolução com o overlay ativo já reposiciona a janela e regenera a textura; hot-plug completo (adicionar/remover monitores) continua sem implementação."
   - "O backend GPU suporta BMP sem compressão e o teste de pipeline GPU está ignorado por depender de adaptador/janela."
-  - "As entradas do catálogo não têm runtime; opções individuais são apenas configuradas, validadas, persistidas e apresentadas."
-  - "O Job Object limita processo/tempo/memória, mas não nega acesso a ficheiros ou rede."
+  - "Os restantes widgets/plugins não têm runtime; as opções dos widgets são apenas configuradas, validadas, persistidas e apresentadas."
+  - "Notchtiva requer um executável instalado em `%APPDATA%\\PaperPC\\plugins\\notchtiva\\notchtiva.exe` ou `PAPERPC_NOTCHTIVA_EXE`; não é distribuído pelo PaperPC."
+  - "Uma instância Notchtiva iniciada fora do PaperPC pode ser despertada pela protecção single-instance e não fica sob gestão do host."
+  - "O Job Object dos workers Lua limita processos/tempo/memória; não nega acesso a ficheiros ou rede. O Job do plugin Notchtiva só gere o ciclo de vida."
 
 last_change:
-summary: "Integra liquid-glass-ui em main e conclui opções explícitas Lua para widgets: validação tipada, persistência e apresentação na UI/CLI sem defaults ou ativação automática."
+  summary: "Adiciona Notchtiva ao catálogo de plugins e gere o seu executável Tauri/React/JavaScript como processo separado, com ativação explícita e encerramento por Job Object."
   files:
-  - "apps/paperpc/src/main.rs"
-  - "apps/paperpc/src/ui.rs"
-  - "crates/paperpc-config/src/lib.rs"
-  - "crates/paperpc-config/src/store.rs"
-  - "crates/paperpc-config/src/diagnose.rs"
-  - "PaperPC.md"
-  - "docs/architecture.md"
-  - "docs/commands.md"
-  - "docs/decisions/0016-active-extensions.md"
-  - "docs/branches/integration.md"
+    - "apps/paperpc/src/extension_catalog.rs"
+    - "apps/paperpc/src/main.rs"
+    - "apps/paperpc/src/plugin.rs"
+    - "apps/paperpc/src/ui.rs"
+    - "crates/paperpc-platform-windows/src/lib.rs"
+    - "crates/paperpc-platform-windows/src/managed_process.rs"
+    - "PaperPC.md"
+    - "docs/architecture.md"
+    - "docs/commands.md"
+    - "docs/decisions/0020-notchtiva-managed-plugin.md"
+    - "docs/branches/integration.md"
     - "paperpc_state.yaml"
-tests: "No main integrado: `cargo fmt --all -- --check`, `cargo test --workspace` (115 passaram, 1 ignorado) e `cargo build -p paperpc`; `cargo test` e `cargo build` foram executados com target isolado para incluir o WIP Lua."
-limitations: "Os widgets ainda não têm runtime visual/funcional; as opções não concedem permissões e não executam ações. O teste GPU depende de adaptador/janela; 2K/4K real e hot-plug completo continuam por validar."
-next_prompt: "Implementar um primeiro runtime original e local-only para widgets, ligando opções explícitas sem defaults, rede ou capacidades concedidas por omissão; depois validar rendering em hardware e 2K/4K."
+  tests: "`cargo fmt --all -- --check`; `cargo test -p paperpc -p paperpc-platform-windows` (42 passaram); `cargo build -p paperpc`; `npm run tauri -- build --no-bundle` (React/TypeScript e Tauri Release). O executável foi instalado localmente em `%APPDATA%\\PaperPC\\plugins\\notchtiva\\notchtiva.exe`."
+  limitations: "O processo usa permissões normais da conta; Job Object só gere ciclo de vida, não bloqueia ficheiros/rede. A distribuição do binário não está incluída no repositório. Outros widgets/plugins continuam sem runtime. A UI real do host ainda não foi exercitada manualmente."
+  next_prompt: "Validar a activação e o encerramento do Notchtiva pela UI com o binário local instalado; depois definir permissões granulares antes de integrar outros plugins."

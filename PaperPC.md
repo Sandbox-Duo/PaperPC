@@ -1,6 +1,6 @@
 # PaperPC
 
-Aplicação open source em Rust para personalização segura do Windows: wallpapers, widgets e plugins. A UI e a CLI estão implementadas; existe um overlay GPU persistente para imagens BMP, mas ainda não há runtime de widgets/plugins nem suporte a projetos Wallpaper Engine.
+Aplicação open source em Rust para personalização do Windows: wallpapers, widgets e plugins. A UI e a CLI estão implementadas; existe um overlay GPU persistente para imagens BMP e um plugin Notchtiva gerido como processo Tauri/React separado. Os restantes widgets/plugins ainda não têm runtime nem há suporte a projetos Wallpaper Engine.
 
 ## Regras
 
@@ -17,12 +17,12 @@ Aplicação open source em Rust para personalização segura do Windows: wallpap
 ## O que existe
 
 - `apps/paperpc`: CLI de configuração/diagnóstico, UI egui com páginas de configuração, widgets, plugins e Material Lab, e pré-visualização de imagens.
-- `paperpc ui`: catálogo de sete widgets e quatro plugins; opções Lua tipadas podem ser validadas, persistidas e inspeccionadas, mas ainda não há runtime de extensões.
+- `paperpc ui`: catálogo de widgets e plugins; Notchtiva pode ser activado, iniciado e parado pela página Plugins. As opções Lua tipadas dos widgets são validadas, persistidas e inspeccionadas, mas ainda não são aplicadas por um runtime de widgets.
 - `crates/paperpc-config`: validação Lua isolada, estado activo, hot reload e diagnóstico.
 - `crates/paperpc-core`: política de visibilidade e modelos declarativos; Clock sem rendering.
 - `crates/paperpc-renderer`: ciclo de frames, leitor BMP, UV e métricas sem dependência de backend.
 - `crates/paperpc-renderer-gpu`: protótipo `wgpu` 26.0.1 com shader WGSL e janela Win32.
-- `crates/paperpc-platform-windows`: Job Objects, lock atómico, GDI, janelas e factos de visibilidade.
+- `crates/paperpc-platform-windows`: Job Objects para workers limitados e processos de plugins geridos, lock atómico, GDI, janelas e factos de visibilidade.
 - `paperpc render wallpaper`: overlay GPU persistente com uma janela por monitor, dimensões DPI-aware e política de visibilidade partilhada; não altera o wallpaper persistente do Windows e pode cobrir os ícones.
 
 ## Próximo passo e documentação
@@ -40,7 +40,7 @@ Detalhes históricos estão nos commits e ADRs; não devem ser copiados para pro
 
 Verificação habitual: `cargo fmt --all -- --check` e `cargo test --workspace`.
 
-O ciclo Lua valida scripts numa VM limitada (ADR 0002), usa um Job Object (ADR 0003) e conserva a última configuração válida (ADR 0004). O hot reload e a serialização das aplicações estão implementados (ADRs 0009 e 0010); rollback de efeitos do sistema e runtime de extensões continuam por definir.
+O ciclo Lua valida scripts numa VM limitada (ADR 0002), usa um Job Object (ADR 0003) e conserva a última configuração válida (ADR 0004). O hot reload e a serialização das aplicações estão implementados (ADRs 0009 e 0010). Notchtiva é executado fora do processo do PaperPC; o WebView2 executa o frontend React/JavaScript e o Job Object termina o processo e descendentes quando o host sai. Este Job não limita acesso a ficheiros ou rede e não é uma sandbox; ver ADR 0020.
 
 - `wgpu` 26.0.1 é o backend GPU adotado (MIT/Apache-2.0, DX12/Vulkan no Windows, MSRV 1.84), sem alterar o MSRV 1.85 do workspace; ver ADR 0012.
 - A UI utiliza egui; não usa LiquidRust nem oferece blur/transparência nativos. O Material Lab apresenta uma simulação visual local desenhada em egui, não refração/blur real de framebuffer nem efeitos aplicados ao desktop. A personalização da taskbar depende de APIs públicas suportadas.
