@@ -19,8 +19,9 @@ use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATU
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
     GetForegroundWindow, GetWindowRect, IsIconic, PeekMessageW, PostQuitMessage, RegisterClassExW,
-    TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, PM_REMOVE, WM_CLOSE, WM_DESTROY,
-    WM_QUIT, WNDCLASSEXW, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    SetWindowPos, ShowWindow, TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, HWND_BOTTOM,
+    PM_REMOVE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOW, WM_CLOSE, WM_DESTROY, WM_QUIT,
+    WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
 };
 
 use crate::image::{Fit, StaticImage};
@@ -283,6 +284,73 @@ impl Window {
         self.hwnd
     }
 
+    /// Janela de wallpaper sem moldura que cobre um monitor.
+    ///
+    /// Não altera a configuração de ambiente de trabalho do Windows: é uma
+    /// janela `WS_POPUP` no fundo da ordem Z, sem aparecer na taskbar.
+    pub fn new_wallpaper(rect: Rect) -> Result<Self, String> {
+        let class = wide(CLASS_NAME);
+        let class_name = class.as_ptr() as PCWSTR;
+        let instance = unsafe { GetModuleHandleW(std::ptr::null()) };
+
+        let mut registration = WNDCLASSEXW::default();
+        registration.cbSize = std::mem::size_of::<WNDCLASSEXW>() as u32;
+        registration.style = CS_HREDRAW | CS_VREDRAW;
+        registration.lpfnWndProc = Some(window_proc);
+        registration.hInstance = instance;
+        registration.lpszClassName = class_name;
+
+        let atom = unsafe { RegisterClassExW(&registration) };
+        if atom == 0 {
+            let code = io::Error::last_os_error().raw_os_error().unwrap_or(0);
+            if code != ERROR_CLASS_ALREADY_EXISTS {
+                return Err(format!(
+                    "RegisterClassExW falhou: {}",
+                    io::Error::last_os_error()
+                ));
+            }
+        }
+
+        let title = wide("PaperPC — wallpaper");
+        let width = (rect.right - rect.left).max(1);
+        let height = (rect.bottom - rect.top).max(1);
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WS_EX_TOOLWINDOW,
+                class_name,
+                title.as_ptr() as PCWSTR,
+                WS_POPUP,
+                rect.left,
+                rect.top,
+                width,
+                height,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                instance,
+                std::ptr::null(),
+            )
+        };
+        if hwnd.is_null() {
+            return Err(format!(
+                "CreateWindowExW falhou ao criar o wallpaper: {}",
+                io::Error::last_os_error()
+            ));
+        }
+        unsafe {
+            SetWindowPos(
+                hwnd,
+                HWND_BOTTOM,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+            ShowWindow(hwnd, SW_SHOW);
+        }
+        Ok(Self { hwnd })
+    }
+
     fn paint_with(&self, image: &StaticImage, fit: Fit) -> Result<(), String> {
         let dc = unsafe { GetDC(self.hwnd) };
         if dc.is_null() {
@@ -479,6 +547,19 @@ mod tests {
         let window =
             Window::new(64, 48, "PaperPC teste", false).expect("janela oculta deve existir");
         assert!(!window.handle().is_null());
+    }
+
+    #[test]
+    fn wallpaper_window_has_a_client_area() {
+        let rect = Rect {
+            left: 0,
+            top: 0,
+            right: 320,
+            bottom: 240,
+        };
+        let window = Window::new_wallpaper(rect).expect("janela de wallpaper deve existir");
+        let (width, height) = window.client_size();
+        assert!(width > 0 && height > 0);
     }
 
     #[test]

@@ -21,10 +21,54 @@ use wgpu::{
     TextureUsages, TextureViewDescriptor, TextureViewDimension, VertexState,
 };
 
-use crate::WALLPAPER_SHADER;
+use crate::{FALLBACK_SHADER, WALLPAPER_SHADER};
 
 const UNIFORM_BYTES: u64 = 32;
 const BACKGROUND: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+const GRADIENT_TOP: [f32; 4] = [0.06, 0.07, 0.10, 1.0];
+const GRADIENT_BOTTOM: [f32; 4] = [0.16, 0.18, 0.24, 1.0];
+
+fn create_pipeline(
+    device: &Device,
+    shader: &wgpu::ShaderModule,
+    layout: &BindGroupLayout,
+    format: TextureFormat,
+    label: &'static str,
+) -> RenderPipeline {
+    let pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
+        label: Some(label),
+        bind_group_layouts: &[layout],
+        push_constant_ranges: &[],
+    });
+    device.create_render_pipeline(&RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(&pipeline_layout),
+        vertex: VertexState {
+            module: shader,
+            entry_point: Some("vs_main"),
+            buffers: &[],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        fragment: Some(FragmentState {
+            module: shader,
+            entry_point: Some("fs_main"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &[Some(ColorTargetState {
+                format,
+                blend: None,
+                write_mask: ColorWrites::ALL,
+            })],
+        }),
+        primitive: PrimitiveState {
+            topology: PrimitiveTopology::TriangleList,
+            ..Default::default()
+        },
+        depth_stencil: None,
+        multisample: MultisampleState::default(),
+        multiview: None,
+        cache: None,
+    })
+}
 
 /// Renderizador GPU ligado a uma janela Win32.
 ///
@@ -40,6 +84,8 @@ pub struct GpuRenderer<'window> {
     sampler: Sampler,
     texture: Option<Texture>,
     bind_group: Option<BindGroup>,
+    fallback_pipeline: RenderPipeline,
+    fallback_bind_group: BindGroup,
     config: SurfaceConfiguration,
 }
 
@@ -116,38 +162,66 @@ impl<'window> GpuRenderer<'window> {
                 },
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
-            label: Some("paperpc-layout"),
-            bind_group_layouts: &[&layout],
-            push_constant_ranges: &[],
+        let pipeline = create_pipeline(
+            &device,
+            &shader,
+            &layout,
+            config.format,
+            "paperpc-wallpaper",
+        );
+
+        let fallback_shader = device.create_shader_module(ShaderModuleDescriptor {
+            label: Some("paperpc-fallback.wgsl"),
+            source: ShaderSource::Wgsl(FALLBACK_SHADER.into()),
         });
-        let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
-            label: Some("paperpc-pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                buffers: &[],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            fragment: Some(FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(ColorTargetState {
-                    format: config.format,
-                    blend: None,
-                    write_mask: ColorWrites::ALL,
-                })],
-            }),
-            primitive: PrimitiveState {
-                topology: PrimitiveTopology::TriangleList,
-                ..Default::default()
-            },
-            depth_stencil: None,
-            multisample: MultisampleState::default(),
-            multiview: None,
-            cache: None,
+        let fallback_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+            label: Some("paperpc-fallback-bgl"),
+            entries: &[BindGroupLayoutEntry {
+                binding: 0,
+                visibility: ShaderStages::FRAGMENT,
+                ty: BindingType::Buffer {
+                    ty: BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let fallback_pipeline = create_pipeline(
+            &device,
+            &fallback_shader,
+            &fallback_layout,
+            config.format,
+            "paperpc-fallback",
+        );
+        let fallback_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("paperpc-gradient"),
+            size: UNIFORM_BYTES,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let gradient = [
+            GRADIENT_TOP[0],
+            GRADIENT_TOP[1],
+            GRADIENT_TOP[2],
+            GRADIENT_TOP[3],
+            GRADIENT_BOTTOM[0],
+            GRADIENT_BOTTOM[1],
+            GRADIENT_BOTTOM[2],
+            GRADIENT_BOTTOM[3],
+        ];
+        queue.write_buffer(&fallback_buffer, 0, bytemuck::cast_slice(&gradient));
+        let fallback_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("paperpc-fallback-bind-group"),
+            layout: &fallback_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &fallback_buffer,
+                    offset: 0,
+                    size: None,
+                }),
+            }],
         });
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("paperpc-uniform"),
@@ -172,6 +246,8 @@ impl<'window> GpuRenderer<'window> {
             sampler,
             texture: None,
             bind_group: None,
+            fallback_pipeline,
+            fallback_bind_group,
             config,
         })
     }
@@ -310,11 +386,14 @@ impl<'window> GpuRenderer<'window> {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            if let Some(bind_group) = &self.bind_group {
-                pass.set_pipeline(&self.pipeline);
-                pass.set_bind_group(0, bind_group, &[]);
-                pass.draw(0..3, 0..1);
-            }
+            // Sem textura, o shader de gradiente mantém a superfície visível.
+            let (pipeline, bind_group) = match &self.bind_group {
+                Some(bind_group) => (&self.pipeline, bind_group),
+                None => (&self.fallback_pipeline, &self.fallback_bind_group),
+            };
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, bind_group, &[]);
+            pass.draw(0..3, 0..1);
         }
         self.queue.submit(Some(encoder.finish()));
         frame.present();
@@ -338,6 +417,10 @@ mod tests {
             Window::new(64, 48, "PaperPC GPU teste", false).expect("janela oculta deve existir");
         let mut renderer = unsafe { GpuRenderer::new(window.handle(), 64, 48) }
             .expect("adaptador GPU deve estar disponível");
+        // Sem textura, o shader WGSL de fallback desenha o gradiente.
+        renderer
+            .render(cover(64, 48, 64, 48).unwrap())
+            .expect("fallback deve apresentar sem erro");
         let image = RgbaImage::new(64, 48, vec![200; 64 * 48 * 4]).expect("imagem de teste válida");
         renderer.upload(&image).expect("textura deve carregar");
         renderer

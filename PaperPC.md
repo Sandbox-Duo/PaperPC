@@ -21,7 +21,7 @@ Esta entrega prepara o repositório, um workspace Rust mínimo e o ciclo inicial
 
 Estrutura executável atual:
 
-- `apps/paperpc`: CLI com `--help`, `--version`, `config validate|apply|show`, `image preview` e `render <bench|gpu>`.
+- `apps/paperpc`: CLI com `--help`, `--version`, `config validate|apply|show`, `image preview` e `render <bench|gpu|wallpaper>`.
 - `crates/paperpc-core`: constantes e tipos independentes da plataforma.
 - `crates/paperpc-config`: leitura, validação e estado ativo de configuração Lua, com rollback.
 - `crates/paperpc-renderer`: superfície lógica, ciclo de frames com estados observáveis, leitor BMP, transformações UV e medições; sem dependência de backend ou de APIs Windows.
