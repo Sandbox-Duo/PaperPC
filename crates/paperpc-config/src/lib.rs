@@ -116,6 +116,146 @@ impl Default for ImageConfig {
     }
 }
 
+/// Como o wallpaper se ajusta ao ecrã (ou ao conjunto de ecrãs em `Span`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WallpaperPlacement {
+    Fill,
+    Fit,
+    Stretch,
+    Center,
+    Span,
+}
+
+impl WallpaperPlacement {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fill => "fill",
+            Self::Fit => "fit",
+            Self::Stretch => "stretch",
+            Self::Center => "center",
+            Self::Span => "span",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "fill" => Some(Self::Fill),
+            "fit" => Some(Self::Fit),
+            "stretch" => Some(Self::Stretch),
+            "center" => Some(Self::Center),
+            "span" => Some(Self::Span),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WallpaperQuality {
+    Optimized,
+    High,
+    Low,
+}
+
+impl WallpaperQuality {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Optimized => "optimized",
+            Self::High => "high",
+            Self::Low => "low",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "optimized" => Some(Self::Optimized),
+            "high" => Some(Self::High),
+            "low" => Some(Self::Low),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WallpaperGpu {
+    Auto,
+    Integrated,
+    Dedicated,
+}
+
+impl WallpaperGpu {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Integrated => "integrated",
+            Self::Dedicated => "dedicated",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "auto" => Some(Self::Auto),
+            "integrated" => Some(Self::Integrated),
+            "dedicated" => Some(Self::Dedicated),
+            _ => None,
+        }
+    }
+}
+
+pub const WALLPAPER_EFFECTS: &[&str] = &[
+    "none",
+    "aurora",
+    "plasma",
+    "wave",
+    "ripple",
+    "kaleidoscope",
+    "crt",
+    "noir",
+    "neon",
+    "pixelate",
+    "vignette",
+    "mirror",
+    "chroma",
+    "drift",
+    "zoom",
+    "twilight",
+    "vhs",
+    "holo",
+    "dream",
+    "frost",
+];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WallpaperConfig {
+    pub path: Option<String>,
+    /// `all` ou índice positivo de ecrã (`1`, `2`, ...).
+    pub display: String,
+    pub placement: WallpaperPlacement,
+    /// Frames por segundo; `0` significa ilimitado.
+    pub fps: u32,
+    pub quality: WallpaperQuality,
+    pub gpu: WallpaperGpu,
+    pub sound: bool,
+    pub volume: u8,
+    /// Efeito WGSL próprio do PaperPC (ver `WALLPAPER_EFFECTS`).
+    pub effect: String,
+}
+
+impl Default for WallpaperConfig {
+    fn default() -> Self {
+        Self {
+            path: None,
+            display: "all".to_owned(),
+            placement: WallpaperPlacement::Fill,
+            fps: 30,
+            quality: WallpaperQuality::Optimized,
+            gpu: WallpaperGpu::Auto,
+            sound: false,
+            volume: 70,
+            effect: "none".to_owned(),
+        }
+    }
+}
+
 /// Lista ordenada de identificadores de extensões ativas (widgets/plugins).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ActiveList {
@@ -158,6 +298,7 @@ pub struct Config {
     pub schema_version: u32,
     pub theme: Theme,
     pub image: ImageConfig,
+    pub wallpaper: WallpaperConfig,
     pub widgets: ActiveList,
     pub widget_options: WidgetOptions,
     pub plugins: ActiveList,
@@ -311,6 +452,20 @@ fn parse_config(value: Value) -> Result<Config, ConfigError> {
         )));
     }
 
+    reject_unknown_keys(
+        &table,
+        "config",
+        &[
+            "schema_version",
+            "theme",
+            "image",
+            "wallpaper",
+            "widgets",
+            "widget_options",
+            "plugins",
+        ],
+    )?;
+
     let theme_value = table
         .get::<Value>("theme")
         .map_err(|error| ConfigError::new(format!("theme: {error}")))?;
@@ -324,6 +479,7 @@ fn parse_config(value: Value) -> Result<Config, ConfigError> {
             )))
         }
     };
+    reject_unknown_keys(&theme_table, "theme", &["mode"])?;
 
     let mode_value = theme_table
         .get::<Value>("mode")
@@ -358,6 +514,7 @@ fn parse_config(value: Value) -> Result<Config, ConfigError> {
     {
         Value::Nil => ImageConfig::default(),
         Value::Table(image_table) => {
+            reject_unknown_keys(&image_table, "image", &["fit"])?;
             let fit = match image_table
                 .get::<Value>("fit")
                 .map_err(|error| ConfigError::new(format!("image.fit: {error}")))?
@@ -391,6 +548,7 @@ fn parse_config(value: Value) -> Result<Config, ConfigError> {
         }
     };
 
+    let wallpaper = parse_wallpaper_config(&table)?;
     let widgets = parse_active_list(&table, "widgets")?;
     let widget_options = parse_widget_options(&table)?;
     let plugins = parse_active_list(&table, "plugins")?;
@@ -399,10 +557,321 @@ fn parse_config(value: Value) -> Result<Config, ConfigError> {
         schema_version,
         theme: Theme { mode },
         image,
+        wallpaper,
         widgets,
         widget_options,
         plugins,
     })
+}
+
+fn reject_unknown_keys(
+    table: &mlua::Table,
+    path: &str,
+    allowed: &[&str],
+) -> Result<(), ConfigError> {
+    for pair in table.pairs::<Value, Value>() {
+        let (key, _) = pair.map_err(|error| ConfigError::new(format!("{path}: {error}")))?;
+        let key = match key {
+            Value::String(text) => text.to_str().map_err(|error| {
+                ConfigError::new(format!("{path} tem uma chave inválida: {error}"))
+            })?,
+            other => {
+                return Err(ConfigError::new(format!(
+                    "{path} deve usar nomes de opções como chaves (recebido {})",
+                    type_name(&other)
+                )))
+            }
+        };
+        if !allowed.contains(&key.as_ref()) {
+            return Err(ConfigError::new(format!(
+                "{path} contém uma opção não reconhecida: '{}'",
+                key.as_ref()
+            )));
+        }
+    }
+    Ok(())
+}
+
+pub fn validate_display_selection(value: &str) -> bool {
+    if value == "all" {
+        return true;
+    }
+    value
+        .parse::<u32>()
+        .ok()
+        .is_some_and(|index| (1..=16).contains(&index) && index.to_string() == value)
+}
+
+pub fn validate_wallpaper_config(config: &WallpaperConfig) -> Result<(), ConfigError> {
+    if let Some(path) = &config.path {
+        if path.trim().is_empty()
+            || path.trim() != path
+            || path.len() > 1024
+            || path.chars().any(char::is_control)
+        {
+            return Err(ConfigError::new(
+                "wallpaper.path deve ser um caminho não vazio sem controlos e até 1024 bytes",
+            ));
+        }
+    }
+    if !validate_display_selection(&config.display) {
+        return Err(ConfigError::new(format!(
+            "wallpaper.display inválido: '{}' (usa all ou 1..16)",
+            config.display
+        )));
+    }
+    if config.fps != 0 && !(1..=240).contains(&config.fps) {
+        return Err(ConfigError::new(
+            "wallpaper.fps deve ser 0 (ilimitado) ou 1..240",
+        ));
+    }
+    if config.volume > 100 {
+        return Err(ConfigError::new(
+            "wallpaper.volume deve estar entre 0 e 100",
+        ));
+    }
+    if !WALLPAPER_EFFECTS.contains(&config.effect.as_str()) {
+        return Err(ConfigError::new(format!(
+            "wallpaper.effect inválido: '{}' (permitidos: {})",
+            config.effect,
+            WALLPAPER_EFFECTS.join(", ")
+        )));
+    }
+    Ok(())
+}
+
+fn parse_wallpaper_config(table: &mlua::Table) -> Result<WallpaperConfig, ConfigError> {
+    let value = table
+        .get::<Value>("wallpaper")
+        .map_err(|error| ConfigError::new(format!("wallpaper: {error}")))?;
+    let mut config = WallpaperConfig::default();
+    let wallpaper_table = match value {
+        Value::Nil => return Ok(config),
+        Value::Table(table) => table,
+        other => {
+            return Err(ConfigError::new(format!(
+                "wallpaper deve ser uma tabela (recebido {})",
+                type_name(&other)
+            )))
+        }
+    };
+    reject_unknown_keys(
+        &wallpaper_table,
+        "wallpaper",
+        &[
+            "path",
+            "display",
+            "placement",
+            "fps",
+            "quality",
+            "gpu",
+            "sound",
+            "volume",
+            "effect",
+        ],
+    )?;
+
+    let path_value = wallpaper_table
+        .get::<Value>("path")
+        .map_err(|error| ConfigError::new(format!("wallpaper.path: {error}")))?;
+    match path_value {
+        Value::Nil => {}
+        Value::String(text) => {
+            let path = text.to_str().map_err(|error| {
+                ConfigError::new(format!("wallpaper.path não é UTF-8 válido: {error}"))
+            })?;
+            config.path = Some(path.as_ref().to_owned());
+        }
+        other => {
+            return Err(ConfigError::new(format!(
+                "wallpaper.path deve ser texto (recebido {})",
+                type_name(&other)
+            )))
+        }
+    }
+
+    let display_value = wallpaper_table
+        .get::<Value>("display")
+        .map_err(|error| ConfigError::new(format!("wallpaper.display: {error}")))?;
+    match display_value {
+        Value::Nil => {}
+        Value::String(text) => {
+            let display = text.to_str().map_err(|error| {
+                ConfigError::new(format!("wallpaper.display não é UTF-8 válido: {error}"))
+            })?;
+            config.display = display.as_ref().to_owned();
+        }
+        Value::Integer(index) if (1..=16).contains(&index) => {
+            config.display = index.to_string();
+        }
+        Value::Number(index)
+            if index.is_finite() && index.fract() == 0.0 && (1.0..=16.0).contains(&index) =>
+        {
+            config.display = (index as u32).to_string();
+        }
+        other => {
+            return Err(ConfigError::new(format!(
+                "wallpaper.display deve ser 'all' ou um índice 1..16 (recebido {})",
+                type_name(&other)
+            )))
+        }
+    }
+
+    let placement_value = wallpaper_table
+        .get::<Value>("placement")
+        .map_err(|error| ConfigError::new(format!("wallpaper.placement: {error}")))?;
+    if !matches!(placement_value, Value::Nil) {
+        let text = match placement_value {
+            Value::String(text) => text.to_str().map_err(|error| {
+                ConfigError::new(format!("wallpaper.placement não é UTF-8 válido: {error}"))
+            })?,
+            other => {
+                return Err(ConfigError::new(format!(
+                    "wallpaper.placement deve ser texto (recebido {})",
+                    type_name(&other)
+                )))
+            }
+        };
+        config.placement = WallpaperPlacement::parse(text.as_ref()).ok_or_else(|| {
+            ConfigError::new(format!(
+                "wallpaper.placement inválido: '{}' (permitidos: fill, fit, stretch, center, span)",
+                text.as_ref()
+            ))
+        })?;
+    }
+
+    let fps_value = wallpaper_table
+        .get::<Value>("fps")
+        .map_err(|error| ConfigError::new(format!("wallpaper.fps: {error}")))?;
+    match fps_value {
+        Value::Nil => {}
+        Value::Integer(value) if (0..=240).contains(&value) => config.fps = value as u32,
+        Value::Number(value)
+            if value.is_finite() && value.fract() == 0.0 && (0.0..=240.0).contains(&value) =>
+        {
+            config.fps = value as u32;
+        }
+        other => {
+            return Err(ConfigError::new(format!(
+                "wallpaper.fps deve ser um inteiro 0..240 (recebido {})",
+                type_name(&other)
+            )))
+        }
+    }
+
+    let quality_value = wallpaper_table
+        .get::<Value>("quality")
+        .map_err(|error| ConfigError::new(format!("wallpaper.quality: {error}")))?;
+    if !matches!(quality_value, Value::Nil) {
+        let text = match quality_value {
+            Value::String(text) => text.to_str().map_err(|error| {
+                ConfigError::new(format!("wallpaper.quality não é UTF-8 válido: {error}"))
+            })?,
+            other => {
+                return Err(ConfigError::new(format!(
+                    "wallpaper.quality deve ser texto (recebido {})",
+                    type_name(&other)
+                )))
+            }
+        };
+        config.quality = WallpaperQuality::parse(text.as_ref()).ok_or_else(|| {
+            ConfigError::new(format!(
+                "wallpaper.quality inválido: '{}' (permitidos: optimized, high, low)",
+                text.as_ref()
+            ))
+        })?;
+    }
+
+    let gpu_value = wallpaper_table
+        .get::<Value>("gpu")
+        .map_err(|error| ConfigError::new(format!("wallpaper.gpu: {error}")))?;
+    if !matches!(gpu_value, Value::Nil) {
+        let text = match gpu_value {
+            Value::String(text) => text.to_str().map_err(|error| {
+                ConfigError::new(format!("wallpaper.gpu não é UTF-8 válido: {error}"))
+            })?,
+            other => {
+                return Err(ConfigError::new(format!(
+                    "wallpaper.gpu deve ser texto (recebido {})",
+                    type_name(&other)
+                )))
+            }
+        };
+        config.gpu = WallpaperGpu::parse(text.as_ref()).ok_or_else(|| {
+            ConfigError::new(format!(
+                "wallpaper.gpu inválido: '{}' (permitidos: auto, integrated, dedicated)",
+                text.as_ref()
+            ))
+        })?;
+    }
+
+    let sound_value = wallpaper_table
+        .get::<Value>("sound")
+        .map_err(|error| ConfigError::new(format!("wallpaper.sound: {error}")))?;
+    match sound_value {
+        Value::Nil => {}
+        Value::Boolean(value) => config.sound = value,
+        Value::String(text) => {
+            let text = text.to_str().map_err(|error| {
+                ConfigError::new(format!("wallpaper.sound não é UTF-8 válido: {error}"))
+            })?;
+            config.sound = match text.as_ref() {
+                "on" => true,
+                "off" => false,
+                _ => {
+                    return Err(ConfigError::new(
+                        "wallpaper.sound deve ser booleano, 'on' ou 'off'",
+                    ))
+                }
+            };
+        }
+        other => {
+            return Err(ConfigError::new(format!(
+                "wallpaper.sound deve ser booleano, 'on' ou 'off' (recebido {})",
+                type_name(&other)
+            )))
+        }
+    }
+
+    let volume_value = wallpaper_table
+        .get::<Value>("volume")
+        .map_err(|error| ConfigError::new(format!("wallpaper.volume: {error}")))?;
+    match volume_value {
+        Value::Nil => {}
+        Value::Integer(value) if (0..=100).contains(&value) => config.volume = value as u8,
+        Value::Number(value)
+            if value.is_finite() && value.fract() == 0.0 && (0.0..=100.0).contains(&value) =>
+        {
+            config.volume = value as u8;
+        }
+        other => {
+            return Err(ConfigError::new(format!(
+                "wallpaper.volume deve ser um inteiro 0..100 (recebido {})",
+                type_name(&other)
+            )))
+        }
+    }
+
+    let effect_value = wallpaper_table
+        .get::<Value>("effect")
+        .map_err(|error| ConfigError::new(format!("wallpaper.effect: {error}")))?;
+    if !matches!(effect_value, Value::Nil) {
+        let text = match effect_value {
+            Value::String(text) => text.to_str().map_err(|error| {
+                ConfigError::new(format!("wallpaper.effect não é UTF-8 válido: {error}"))
+            })?,
+            other => {
+                return Err(ConfigError::new(format!(
+                    "wallpaper.effect deve ser texto (recebido {})",
+                    type_name(&other)
+                )))
+            }
+        };
+        config.effect = text.as_ref().to_owned();
+    }
+
+    validate_wallpaper_config(&config)?;
+    Ok(config)
 }
 
 fn parse_widget_options(table: &mlua::Table) -> Result<WidgetOptions, ConfigError> {
@@ -499,12 +968,12 @@ fn parse_widget_option_value(path: &str, value: Value) -> Result<WidgetOptionVal
                 .map_err(|error| ConfigError::new(format!("{path} não é UTF-8 válido: {error}")))?;
             let text = text.as_ref();
             if text.is_empty()
-                || text.len() > 128
+                || text.len() > 2048
                 || text.trim() != text
                 || text.chars().any(char::is_control)
             {
                 return Err(ConfigError::new(format!(
-                    "{path} deve ser texto sem espaços exteriores, controlos ou exceder 128 bytes"
+                    "{path} deve ser texto sem espaços exteriores, controlos ou exceder 2048 bytes"
                 )));
             }
             Ok(WidgetOptionValue::Text(text.to_owned()))
@@ -723,7 +1192,7 @@ fn validate_widget_option(
         ("windows-no-bar-helper", "font_family", Text(_)) => true,
         ("windows-no-bar-helper", "font_size", Integer(value)) => (9..=32).contains(value),
         ("windows-no-bar-helper", "require_fullscreen", Boolean(_)) => true,
-        ("windows-no-bar-helper", "edge_trigger_px", Integer(value)) => (1..=40).contains(value),
+        ("windows-no-bar-helper", "edge_trigger_px", Integer(value)) => (4..=80).contains(value),
         ("windows-no-bar-helper", "apps", Text(value)) => {
             validate_no_bar_apps(&path, value)?;
             true
@@ -890,6 +1359,7 @@ mod tests {
                     mode: ThemeMode::System,
                 },
                 image: ImageConfig::default(),
+                wallpaper: WallpaperConfig::default(),
                 widgets: ActiveList::default(),
                 widget_options: WidgetOptions::default(),
                 plugins: ActiveList::default(),
@@ -961,6 +1431,56 @@ mod tests {
         let minimal = validate_lua(MINIMAL_CONFIG).unwrap();
         assert!(minimal.widgets.enabled.is_empty());
         assert!(minimal.plugins.enabled.is_empty());
+    }
+
+    #[test]
+    fn accepts_and_validates_wallpaper_configuration() {
+        let config = validate_lua(
+            r#"return {
+                schema_version = 1,
+                theme = { mode = "dark" },
+                wallpaper = {
+                    path = "C:\\Videos\\wallpaper.mp4",
+                    display = 1,
+                    placement = "span",
+                    fps = 60,
+                    quality = "high",
+                    gpu = "dedicated",
+                    sound = "on",
+                    volume = 75,
+                    effect = "aurora",
+                },
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            config.wallpaper.path.as_deref(),
+            Some("C:\\Videos\\wallpaper.mp4")
+        );
+        assert_eq!(config.wallpaper.display, "1");
+        assert_eq!(config.wallpaper.placement, WallpaperPlacement::Span);
+        assert_eq!(config.wallpaper.fps, 60);
+        assert_eq!(config.wallpaper.quality, WallpaperQuality::High);
+        assert_eq!(config.wallpaper.gpu, WallpaperGpu::Dedicated);
+        assert!(config.wallpaper.sound);
+        assert_eq!(config.wallpaper.volume, 75);
+        assert_eq!(config.wallpaper.effect, "aurora");
+
+        let defaults =
+            validate_lua(r#"return { schema_version = 1, theme = { mode = "dark" } }"#).unwrap();
+        assert_eq!(defaults.wallpaper, WallpaperConfig::default());
+
+        for source in [
+            r#"return { schema_version = 1, theme = { mode = "dark" }, wallpaper = { fps = 999 } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, wallpaper = { display = "0" } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, wallpaper = { placement = "diagonal" } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, wallpaper = { effect = "unknown" } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, wallpaper = { volume = 150 } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, wallpaper = { unsafe = true } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, wallpaper = { path = "bad\npath" } }"#,
+        ] {
+            assert!(validate_lua(source).is_err(), "devia rejeitar: {source}");
+        }
     }
 
     #[test]

@@ -12,13 +12,13 @@ crates/
   paperpc-platform-windows/ APIs Windows, Job Objects e processos geridos; sem lógica de domínio
   paperpc-config/            leitura e validação de configuração Lua; sem aplicar nem reload
   paperpc-renderer/          superfície, ciclo de frames, UV e medições; sem backend nativo
-  paperpc-renderer-gpu/      backend wgpu, apresentação em HWND e shader WGSL
+  paperpc-renderer-gpu/      backend wgpu, apresentação em HWND, shader WGSL e 20 efeitos próprios
   paperpc-plugin-api/        (futuro) contratos declarativos e capacidades
 docs/
   decisions/                decisões que alterem contratos ou dependências
 ```
 
-Os componentes marcados como futuro são destinos possíveis, não trabalho aprovado. A implementação atual contém `apps/paperpc`, `crates/paperpc-core`, `crates/paperpc-config` (validação), `crates/paperpc-renderer` (ciclo observável), `crates/paperpc-renderer-gpu` (backend `wgpu` e WGSL), `crates/paperpc-platform-windows` (isolamento de processos e janela GDI) e `crates/notchtiva-embedded` (host Tauri/WebView2 embutido partilhado por Notchtiva e WindowsNoBarHelper).
+Os componentes marcados como futuro são destinos possíveis, não trabalho aprovado. A implementação atual contém `apps/paperpc`, `crates/paperpc-core`, `crates/paperpc-config` (validação), `crates/paperpc-renderer` (ciclo observável), `crates/paperpc-renderer-gpu` (backend `wgpu` e WGSL), `crates/paperpc-platform-windows` (isolamento de processos, janela GDI, auto-arranque no registo, Media Foundation/MP4 e MediaPlayer WinRT para áudio de vídeo) e `crates/notchtiva-embedded` (host Tauri/WebView2 embutido partilhado por Notchtiva e WindowsNoBarHelper).
 
 ## Direção das dependências
 
@@ -37,7 +37,7 @@ apps/paperpc -> paperpc-config -> mlua (Lua 5.4 vendored)
 - O core não importa APIs Windows, UI, renderizadores, rede ou runtimes de plugins.
 - O host Tauri/WebView2 está em `crates/notchtiva-embedded` e é embutido no processo PaperPC numa thread própria (`any_thread` + `run_return`); uma única inicialização hospeda as janelas `main` (Notchtiva) e `nobar` (WindowsNoBarHelper) (ADRs 0022/0023). Não há `notchtiva.exe` separado nem um segundo runtime WebView2 por widget.
 - O frontend React/JavaScript do Notchtiva e do WindowsNoBarHelper corre no WebView2 desse host Tauri; o PaperPC não incorpora nem adiciona outro runtime JavaScript.
-- A UI desktop usa `eframe`/`egui` com backend `glow`; `tray-icon` mantém a aplicação na bandeja quando a janela é fechada. Não inicia automaticamente com o Windows.
+- A UI desktop usa `eframe`/`egui` com backend `glow`; `tray-icon` mantém a aplicação na bandeja quando a janela é fechada (se System Tray estiver ativo). Auto Run usa apenas `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; Start Minimized acrescenta `--minimized`. O build release usa subsistema GUI sem consola.
 - O estilo é liquid-inspired (camadas, cantos arredondados e paleta escura); LiquidRust, `wgpu`, transparência e blur nativos ainda não estão integrados.
 - Adaptadores convertem eventos do sistema em tipos do core; não expõem handles nativos para toda a aplicação.
 - Preferir mensagens/eventos explícitos em vez de estado global partilhado.

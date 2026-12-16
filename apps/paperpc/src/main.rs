@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::thread;
@@ -18,6 +20,7 @@ use paperpc_renderer::surface::Surface;
 use paperpc_renderer::uv;
 use paperpc_renderer_gpu::GpuRenderer;
 
+mod app_settings;
 mod extension_catalog;
 mod library;
 mod plugin;
@@ -29,7 +32,9 @@ mod wallpaper;
 enum Command {
     Help,
     Version,
-    Ui,
+    Ui {
+        minimized: bool,
+    },
     Validate(PathBuf),
     Apply(PathBuf),
     Show,
@@ -61,7 +66,12 @@ enum Command {
 }
 
 fn main() -> ExitCode {
-    match parse_command(std::env::args().skip(1)) {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(all(windows, not(debug_assertions)))]
+    if !args.is_empty() {
+        let _ = paperpc_platform_windows::system::attach_parent_console();
+    }
+    match parse_command(args.into_iter()) {
         Ok(Command::Help) => {
             print_help();
             ExitCode::SUCCESS
@@ -70,13 +80,19 @@ fn main() -> ExitCode {
             println!("{PRODUCT_NAME} {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
-        Ok(Command::Ui) => match ui::run(store_path()) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                eprintln!("Não foi possível iniciar a interface: {error}");
-                ExitCode::FAILURE
+        Ok(Command::Ui { minimized }) => {
+            match ui::run(
+                store_path(),
+                minimized,
+                app_settings::default_settings_path(),
+            ) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("Não foi possível iniciar a interface: {error}");
+                    ExitCode::FAILURE
+                }
             }
-        },
+        }
         Ok(Command::Validate(path)) => {
             let argument = match path.to_str() {
                 Some(path) => path,
@@ -551,6 +567,7 @@ fn render_gpu(path: &Path) -> ExitCode {
 /// mostra a imagem inteira com barras). A transformação UV aplicada ao
 /// shader tem de corresponder ao mesmo modo; caso contrário o `Contain`
 /// mostraria a imagem cortada como `Cover`.
+#[cfg(test)]
 fn wallpaper_uv(
     texture_size: (u32, u32),
     target: (u32, u32),
@@ -782,7 +799,11 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> Result<Command, Stri
     let command = args.next();
 
     match command.as_deref() {
-        None => Ok(Command::Ui),
+        None => Ok(Command::Ui { minimized: false }),
+        Some("--minimized") => {
+            reject_extra(args)?;
+            Ok(Command::Ui { minimized: true })
+        }
         Some("--help") | Some("-h") => {
             reject_extra(args)?;
             Ok(Command::Help)
@@ -792,8 +813,15 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> Result<Command, Stri
             Ok(Command::Version)
         }
         Some("ui") => {
-            reject_extra(args)?;
-            Ok(Command::Ui)
+            let mut minimized = false;
+            for argument in args {
+                if argument == "--minimized" && !minimized {
+                    minimized = true;
+                } else {
+                    return Err(argument);
+                }
+            }
+            Ok(Command::Ui { minimized })
         }
         Some("config") => {
             let action = args.next().ok_or_else(|| {
@@ -997,7 +1025,7 @@ fn print_help() {
     println!("Opções:");
     println!("  -h, --help          Mostra esta ajuda");
     println!("  -V, --version       Mostra a versão");
-    println!("  ui                  Abre as definições; fechar esconde para a bandeja");
+    println!("  ui [--minimized]    Abre as definições; --minimized inicia oculto na bandeja");
     println!();
     println!("Comandos de configuração:");
     println!("  validate <ficheiro.lua>  Valida sem aplicar");
@@ -1039,7 +1067,9 @@ mod tests {
     use paperpc_config::store::ExtensionKind;
     use paperpc_platform_windows::window::FrameStats;
 
-    use super::{parse_command, report_render_stats, wallpaper_uv, Command};
+    #[cfg(test)]
+    use super::wallpaper_uv;
+    use super::{parse_command, report_render_stats, Command};
 
     fn parse(args: &[&str]) -> Result<Command, String> {
         parse_command(args.iter().map(|arg| (*arg).to_owned()))
@@ -1068,7 +1098,7 @@ mod tests {
 
     #[test]
     fn defaults_to_ui() {
-        assert_eq!(parse(&[]), Ok(Command::Ui));
+        assert_eq!(parse(&[]), Ok(Command::Ui { minimized: false }));
         assert_eq!(parse(&["--help"]), Ok(Command::Help));
     }
 
@@ -1079,7 +1109,12 @@ mod tests {
 
     #[test]
     fn parses_ui_command_without_extra_arguments() {
-        assert_eq!(parse(&["ui"]), Ok(Command::Ui));
+        assert_eq!(parse(&["ui"]), Ok(Command::Ui { minimized: false }));
+        assert_eq!(
+            parse(&["ui", "--minimized"]),
+            Ok(Command::Ui { minimized: true })
+        );
+        assert_eq!(parse(&["--minimized"]), Ok(Command::Ui { minimized: true }));
         assert_eq!(parse(&["ui", "extra"]), Err("extra".to_owned()));
     }
 

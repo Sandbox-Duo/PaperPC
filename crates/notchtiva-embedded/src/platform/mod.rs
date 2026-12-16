@@ -438,6 +438,13 @@ pub fn raise_overlay_topmost(window: &WebviewWindow) {
     let _ = window;
 }
 
+pub fn raise_window_topmost(window: &WebviewWindow) {
+    #[cfg(target_os = "windows")]
+    windows::raise_window_topmost(window);
+    #[cfg(not(target_os = "windows"))]
+    let _ = window;
+}
+
 pub fn is_autostart_enabled() -> bool {
     #[cfg(target_os = "windows")]
     {

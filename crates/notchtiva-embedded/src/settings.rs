@@ -58,12 +58,12 @@ impl Default for NoBarSettings {
         Self {
             enabled: false,
             side: "right".to_owned(),
-            width: 260,
+            width: 280,
             height: 560,
             font_family: "Segoe UI".to_owned(),
-            font_size: 13,
-            require_fullscreen: true,
-            edge_trigger_px: 8,
+            font_size: 14,
+            require_fullscreen: false,
+            edge_trigger_px: 24,
             apps: vec![
                 NoBarApp {
                     id: "trash".to_owned(),

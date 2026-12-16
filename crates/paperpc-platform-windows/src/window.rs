@@ -609,7 +609,13 @@ impl Window {
         F: Fn(HWND) -> VisibilityInput,
         P: FnMut() -> Result<(), String>,
     {
-        self.run_loop(Some(duration), facts, || Ok(true), paint)
+        self.run_loop(
+            Some(duration),
+            Duration::from_millis(16),
+            facts,
+            || Ok(true),
+            paint,
+        )
     }
 
     /// Corre o ciclo até receber `WM_QUIT`; usado pelo wallpaper persistente.
@@ -618,7 +624,7 @@ impl Window {
         F: Fn(HWND) -> VisibilityInput,
         P: FnMut() -> Result<(), String>,
     {
-        self.run_loop(None, facts, || Ok(true), paint)
+        self.run_loop(None, Duration::from_millis(16), facts, || Ok(true), paint)
     }
 
     /// Variante controlada: `prepare` corre fora do tempo de desenho antes de
@@ -636,12 +642,30 @@ impl Window {
         P: FnMut() -> Result<(), String>,
         Q: FnMut() -> Result<bool, String>,
     {
-        self.run_loop(duration, facts, prepare, paint)
+        self.run_loop(duration, Duration::from_millis(16), facts, prepare, paint)
+    }
+
+    /// Variante controlada com intervalo mínimo entre ticks (limite de FPS).
+    pub fn run_with_renderer_controlled_timed<F, P, Q>(
+        &self,
+        duration: Option<Duration>,
+        frame_interval: Duration,
+        facts: F,
+        prepare: Q,
+        paint: P,
+    ) -> Result<FrameStats, String>
+    where
+        F: Fn(HWND) -> VisibilityInput,
+        P: FnMut() -> Result<(), String>,
+        Q: FnMut() -> Result<bool, String>,
+    {
+        self.run_loop(duration, frame_interval, facts, prepare, paint)
     }
 
     fn run_loop<F, P, Q>(
         &self,
         duration: Option<Duration>,
+        frame_interval: Duration,
         facts: F,
         mut prepare: Q,
         mut paint: P,
@@ -696,9 +720,12 @@ impl Window {
                     .resize(client_width(&client), client_height(&client));
             }
 
+            let tick_started = Instant::now();
             let state = decide(facts(self.hwnd));
             let _ = cycle.tick(state, now, || paint());
-            thread::sleep(Duration::from_millis(16));
+            if let Some(remaining) = frame_interval.checked_sub(tick_started.elapsed()) {
+                thread::sleep(remaining);
+            }
         }
     }
 }

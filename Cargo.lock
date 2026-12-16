@@ -3690,6 +3690,7 @@ version = "0.1.0"
 dependencies = [
  "paperpc-core",
  "paperpc-renderer",
+ "windows 0.58.0",
  "windows-sys 0.101.0",
 ]
 
@@ -3707,6 +3708,7 @@ name = "paperpc-renderer-gpu"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "naga",
  "paperpc-platform-windows",
  "paperpc-renderer",
  "pollster",

@@ -155,6 +155,7 @@ mod tests {
                     mode: ThemeMode::Dark,
                 },
                 image: ImageConfig::default(),
+                wallpaper: crate::WallpaperConfig::default(),
                 widgets: crate::ActiveList::default(),
                 widget_options: crate::WidgetOptions::default(),
                 plugins: crate::ActiveList::default(),

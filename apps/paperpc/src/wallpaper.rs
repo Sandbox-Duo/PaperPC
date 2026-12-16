@@ -1,22 +1,28 @@
-//! Overlay GPU de wallpaper BMP por monitor, com geometria própria de cada
-//! worker, pausa manual separada da política automática e limpeza de janelas.
+//! Overlay GPU de wallpaper por monitor, com imagem BMP/PNG/JPEG ou vídeo MP4,
+//! geometria própria por worker, pausa manual separada da política automática
+//! e limpeza de janelas.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use paperpc_config::{
+    WallpaperConfig, WallpaperGpu, WallpaperPlacement, WallpaperQuality, WALLPAPER_EFFECTS,
+};
+use paperpc_platform_windows::audio::VideoAudio;
+use paperpc_platform_windows::video::Mp4Decoder;
 use paperpc_platform_windows::window::{
     collect_visibility_with_pause, monitor_rect_from_handle, monitors, rect_dimensions,
     request_close_window_handle, set_per_monitor_dpi_awareness, FrameStats, Monitor, Rect, Window,
 };
-use paperpc_renderer::image::{ImageFit as RenderImageFit, RgbaImage};
-use paperpc_renderer::{decode_bmp, decode_jpeg, decode_png};
-use paperpc_renderer_gpu::GpuRenderer;
+use paperpc_renderer::image::RgbaImage;
+use paperpc_renderer::{decode_bmp, decode_jpeg, decode_png, uv, UvTransform};
+use paperpc_renderer_gpu::{effect_index, GpuRenderer, RendererPreferences};
 
-use crate::{report_render_stats, wallpaper_uv};
+use crate::report_render_stats;
 
 /// Alteração planeada para o monitor de um worker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,7 +33,7 @@ pub(crate) enum MonitorChange {
     Unchanged,
     /// Mudou apenas a posição/disposição; não é preciso regenerar a textura.
     Moved { rect: Rect },
-    /// Mudou a resolução do próprio monitor; a textura tem de ser regenerada.
+    /// Mudou a resolução do próprio monitor; a janela tem de ser reajustada.
     Resized {
         rect: Rect,
         previous: (u32, u32),
@@ -62,18 +68,74 @@ pub(crate) fn plan_monitor_change(
     }
 }
 
-fn fit_image(
-    image: &RgbaImage,
-    width: u32,
-    height: u32,
-    contain: bool,
-) -> Result<RgbaImage, String> {
-    let fit = if contain {
-        RenderImageFit::Contain
-    } else {
-        RenderImageFit::Cover
-    };
-    image.fit_to_resolution(width, height, fit, [0, 0, 0, 255])
+/// Opções completas de um wallpaper, partilhadas entre Lua e a UI.
+#[derive(Debug, Clone)]
+pub struct WallpaperOptions {
+    pub path: PathBuf,
+    pub display: String,
+    pub placement: WallpaperPlacement,
+    pub fps: u32,
+    pub quality: WallpaperQuality,
+    pub gpu: WallpaperGpu,
+    pub sound: bool,
+    pub volume: u8,
+    pub effect: String,
+    pub hardware_acceleration: bool,
+}
+
+impl Default for WallpaperOptions {
+    fn default() -> Self {
+        Self::from_config(&WallpaperConfig::default(), true)
+    }
+}
+
+impl WallpaperOptions {
+    pub fn from_config(config: &WallpaperConfig, hardware_acceleration: bool) -> Self {
+        let path = config.path.as_ref().map(PathBuf::from).unwrap_or_default();
+        Self {
+            path,
+            display: config.display.clone(),
+            placement: config.placement,
+            fps: config.fps,
+            quality: config.quality,
+            gpu: config.gpu,
+            sound: config.sound,
+            volume: config.volume,
+            effect: config.effect.clone(),
+            hardware_acceleration,
+        }
+    }
+
+    fn renderer_preferences(&self) -> RendererPreferences {
+        RendererPreferences {
+            low_power: self.gpu == WallpaperGpu::Integrated,
+            high_performance: self.gpu == WallpaperGpu::Dedicated || self.gpu == WallpaperGpu::Auto,
+            force_fallback: !self.hardware_acceleration,
+            nearest_filter: self.quality == WallpaperQuality::Low,
+        }
+    }
+
+    fn frame_interval(&self, is_video: bool) -> Duration {
+        if !is_video {
+            return Duration::from_millis(16);
+        }
+        if self.fps == 0 {
+            Duration::from_millis(1)
+        } else {
+            Duration::from_secs_f64(1.0 / f64::from(self.fps.max(1)))
+        }
+    }
+}
+
+fn is_video_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|extension| {
+            matches!(
+                extension.to_ascii_lowercase().as_str(),
+                "mp4" | "m4v" | "mov"
+            )
+        })
 }
 
 fn decode_image_file(path: &Path, bytes: &[u8]) -> Result<RgbaImage, String> {
@@ -89,14 +151,23 @@ fn decode_image_file(path: &Path, bytes: &[u8]) -> Result<RgbaImage, String> {
             .map_err(|error| format!("Não foi possível decodificar o PNG: {error}")),
         "jpg" | "jpeg" => decode_jpeg(bytes)
             .map_err(|error| format!("Não foi possível decodificar o JPEG: {error}")),
-        _ => Err("formato de imagem não suportado: usa BMP, PNG ou JPEG".to_owned()),
+        _ => Err("formato de imagem não suportado: usa BMP, PNG, JPEG ou MP4".to_owned()),
     }
 }
 
-fn load_inputs(path: &Path) -> Result<(RgbaImage, Vec<Monitor>), String> {
-    let bytes =
-        std::fs::read(path).map_err(|error| format!("Não foi possível ler a imagem: {error}"))?;
-    let image = decode_image_file(path, &bytes)?;
+fn load_source(path: &Path) -> Result<RgbaImage, String> {
+    if !path.is_file() {
+        return Err(format!(
+            "ficheiro de wallpaper inexistente: {}",
+            path.display()
+        ));
+    }
+    let bytes = std::fs::read(path)
+        .map_err(|error| format!("Não foi possível ler o wallpaper: {error}"))?;
+    decode_image_file(path, &bytes)
+}
+
+fn load_monitors() -> Result<Vec<Monitor>, String> {
     set_per_monitor_dpi_awareness()
         .map_err(|error| format!("Não foi possível ativar coordenadas DPI por monitor: {error}"))?;
     let monitor_list =
@@ -104,7 +175,96 @@ fn load_inputs(path: &Path) -> Result<(RgbaImage, Vec<Monitor>), String> {
     if monitor_list.is_empty() {
         return Err("Não foi possível encontrar um monitor".to_owned());
     }
-    Ok((image, monitor_list))
+    Ok(monitor_list)
+}
+
+fn select_monitors<'a>(
+    monitor_list: &'a [Monitor],
+    display: &str,
+) -> Result<Vec<&'a Monitor>, String> {
+    if display == "all" {
+        return Ok(monitor_list.iter().collect());
+    }
+    let index = display
+        .parse::<usize>()
+        .map_err(|_| format!("wallpaper.display inválido: '{display}'"))?;
+    if index == 0 || index > monitor_list.len() {
+        return Err(format!(
+            "monitor {index} não existe (detetados {} ecrã(s))",
+            monitor_list.len()
+        ));
+    }
+    Ok(vec![&monitor_list[index - 1]])
+}
+
+fn union_rect(monitors: &[&Monitor]) -> Option<Rect> {
+    let mut iter = monitors.iter();
+    let first = iter.next()?.rect;
+    let mut union = first;
+    for monitor in iter {
+        union.left = union.left.min(monitor.rect.left);
+        union.top = union.top.min(monitor.rect.top);
+        union.right = union.right.max(monitor.rect.right);
+        union.bottom = union.bottom.max(monitor.rect.bottom);
+    }
+    Some(union)
+}
+
+/// Calcula a transformação UV para os modos Fill/Fit/Stretch/Center/Span.
+pub fn placement_uv(
+    source: (u32, u32),
+    target: (u32, u32),
+    placement: WallpaperPlacement,
+    monitor_rect: Rect,
+    union_rect: Option<Rect>,
+) -> Result<UvTransform, String> {
+    let (sw, sh) = source;
+    let (tw, th) = target;
+    if sw == 0 || sh == 0 || tw == 0 || th == 0 {
+        return Err("dimensões inválidas para o wallpaper".to_owned());
+    }
+    match placement {
+        WallpaperPlacement::Fill => {
+            uv::cover(sw, sh, tw, th).ok_or_else(|| "transformação UV fill inválida".to_owned())
+        }
+        WallpaperPlacement::Fit => {
+            uv::contain(sw, sh, tw, th).ok_or_else(|| "transformação UV fit inválida".to_owned())
+        }
+        WallpaperPlacement::Stretch => Ok(UvTransform {
+            scale: [1.0, 1.0],
+            offset: [0.0, 0.0],
+        }),
+        WallpaperPlacement::Center => {
+            let scale_x = tw as f64 / sw as f64;
+            let scale_y = th as f64 / sh as f64;
+            Ok(UvTransform {
+                scale: [scale_x as f32, scale_y as f32],
+                offset: [(0.5 - scale_x * 0.5) as f32, (0.5 - scale_y * 0.5) as f32],
+            })
+        }
+        WallpaperPlacement::Span => {
+            let union = union_rect.unwrap_or(monitor_rect);
+            let Some((uw, uh)) = rect_dimensions(union) else {
+                return Err("dimensões da união de monitores inválidas".to_owned());
+            };
+            let base = uv::cover(sw, sh, uw, uh)
+                .ok_or_else(|| "transformação UV span inválida".to_owned())?;
+            let rel_x = (monitor_rect.left - union.left) as f64 / f64::from(uw);
+            let rel_y = (monitor_rect.top - union.top) as f64 / f64::from(uh);
+            let rel_w = (monitor_rect.right - monitor_rect.left) as f64 / f64::from(uw);
+            let rel_h = (monitor_rect.bottom - monitor_rect.top) as f64 / f64::from(uh);
+            Ok(UvTransform {
+                scale: [
+                    (base.scale[0] * rel_w as f32) as f32,
+                    (base.scale[1] * rel_h as f32) as f32,
+                ],
+                offset: [
+                    (base.offset[0] + base.scale[0] * rel_x as f32) as f32,
+                    (base.offset[1] + base.scale[1] * rel_y as f32) as f32,
+                ],
+            })
+        }
+    }
 }
 
 struct WorkerOutput {
@@ -130,6 +290,23 @@ fn lock_slot(slot: &Mutex<Option<usize>>) -> std::sync::MutexGuard<'_, Option<us
     slot.lock().unwrap_or_else(|error| error.into_inner())
 }
 
+enum MediaSource {
+    Image(Arc<RgbaImage>),
+    Video {
+        decoder: Mp4Decoder,
+        dimensions: (u32, u32),
+    },
+}
+
+impl MediaSource {
+    fn dimensions(&self) -> (u32, u32) {
+        match self {
+            Self::Image(image) => (image.width, image.height),
+            Self::Video { dimensions, .. } => *dimensions,
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn spawn_monitor_worker(
     index: usize,
@@ -137,8 +314,8 @@ fn spawn_monitor_worker(
     rect: Rect,
     width: u32,
     height: u32,
-    image: Arc<RgbaImage>,
-    contain: bool,
+    options: Arc<WallpaperOptions>,
+    union: Option<Rect>,
     duration: Option<Duration>,
     paused: Arc<AtomicBool>,
     announce: bool,
@@ -156,8 +333,8 @@ fn spawn_monitor_worker(
                 rect,
                 width,
                 height,
-                image,
-                contain,
+                options,
+                union,
                 duration,
                 paused,
                 announce,
@@ -229,8 +406,8 @@ fn run_wallpaper_monitor(
     rect: Rect,
     width: u32,
     height: u32,
-    image: Arc<RgbaImage>,
-    contain: bool,
+    options: Arc<WallpaperOptions>,
+    union: Option<Rect>,
     duration: Option<Duration>,
     paused: Arc<AtomicBool>,
     announce: bool,
@@ -242,44 +419,71 @@ fn run_wallpaper_monitor(
     let setup = (|| {
         set_per_monitor_dpi_awareness()?;
         let window = Window::new_wallpaper(rect)?;
-        let mut renderer = unsafe { GpuRenderer::new(window.handle(), width, height) }?;
-        let monitor_image = fit_image(&image, width, height, contain)?;
-        let texture_size = (monitor_image.width, monitor_image.height);
-        renderer.upload(&monitor_image)?;
-        Ok((window, renderer, texture_size))
+        let mut renderer = unsafe {
+            GpuRenderer::new_with_preferences(
+                window.handle(),
+                width,
+                height,
+                options.renderer_preferences(),
+            )
+        }?;
+        let effect = if WALLPAPER_EFFECTS.contains(&options.effect.as_str()) {
+            effect_index(&options.effect)
+        } else {
+            0
+        };
+        renderer.set_effect(effect);
+        let source = if is_video_path(&options.path) {
+            let mut decoder = Mp4Decoder::open(&options.path)?;
+            let frame = decoder.next_frame()?;
+            let dimensions = (frame.width, frame.height);
+            renderer.upload(&frame)?;
+            MediaSource::Video {
+                decoder,
+                dimensions,
+            }
+        } else {
+            let image = Arc::new(load_source(&options.path)?);
+            renderer.upload(&image)?;
+            MediaSource::Image(image)
+        };
+        let texture_size = source.dimensions();
+        Ok((window, renderer, source, texture_size))
     })();
-    let (window, renderer, texture_size) = match setup {
+    let (window, renderer, source, texture_size) = match setup {
         Ok(resources) => resources,
         Err(error) => {
-            if ready_sender.send(Err(error)).is_err() && announce {
-                eprintln!(
-                    "Não foi possível comunicar a falha de inicialização do monitor {}.",
-                    index + 1
-                );
-            }
+            let _ = ready_sender.send(Err(error));
+            return;
+        }
+    };
+    let audio = match VideoAudio::start(
+        &options.path,
+        options.volume,
+        is_video_path(&options.path) && options.sound,
+    ) {
+        Ok(audio) => audio,
+        Err(error) => {
+            let _ = ready_sender.send(Err(error));
             return;
         }
     };
     *lock_slot(&hwnd_slot) = Some(window.handle() as usize);
     if ready_sender.send(Ok(texture_size)).is_err() {
-        if announce {
-            eprintln!(
-                "Não foi possível comunicar a inicialização do monitor {}.",
-                index + 1
-            );
-        }
         return;
     }
 
-    let state = std::cell::RefCell::new((renderer, texture_size));
-    let mut last_rect = rect;
-    // A preparação de uma mudança de geometria corre fora do tempo de desenho.
+    let state = std::cell::RefCell::new((renderer, source));
+    let current_rect = std::cell::Cell::new(rect);
     let mut prepare = || -> Result<bool, String> {
+        if let Some(audio) = &audio {
+            audio.set_paused(paused.load(Ordering::Acquire));
+        }
         if !window.take_geometry_change() {
             return Ok(true);
         }
-        let current_rect = monitor_rect_from_handle(monitor_handle);
-        match plan_monitor_change(last_rect, current_rect)? {
+        let current = monitor_rect_from_handle(monitor_handle);
+        match plan_monitor_change(current_rect.get(), current)? {
             MonitorChange::Released => {
                 if announce {
                     println!(
@@ -290,27 +494,9 @@ fn run_wallpaper_monitor(
                 Ok(false)
             }
             MonitorChange::Unchanged => Ok(true),
-            MonitorChange::Moved { rect } => {
+            MonitorChange::Moved { rect } | MonitorChange::Resized { rect, .. } => {
                 window.fit_to_monitor(rect)?;
-                last_rect = rect;
-                Ok(true)
-            }
-            MonitorChange::Resized { rect, current, .. } => {
-                window.fit_to_monitor(rect)?;
-                last_rect = rect;
-                let monitor_image = fit_image(&image, current.0, current.1, contain)?;
-                let mut state = state.borrow_mut();
-                let (renderer, texture_size) = &mut *state;
-                renderer.upload(&monitor_image)?;
-                *texture_size = (monitor_image.width, monitor_image.height);
-                if announce {
-                    println!(
-                        "Monitor {}: geometria alterada; janela e textura ajustadas para {}x{}.",
-                        index + 1,
-                        texture_size.0,
-                        texture_size.1
-                    );
-                }
+                current_rect.set(rect);
                 Ok(true)
             }
         }
@@ -319,48 +505,73 @@ fn run_wallpaper_monitor(
         let paused = Arc::clone(&paused);
         move |hwnd| collect_visibility_with_pause(hwnd, paused.load(Ordering::Acquire))
     };
+    let started = Instant::now();
+    let is_video = is_video_path(&options.path);
     let mut draw = || {
         let (current_width, current_height) = window.client_size();
         if current_width == 0 || current_height == 0 {
             return Ok(());
         }
         let mut state = state.borrow_mut();
-        let (renderer, texture_size) = &mut *state;
+        let (renderer, source) = &mut *state;
+        if let MediaSource::Video {
+            decoder,
+            dimensions,
+        } = source
+        {
+            let frame = decoder.next_frame()?;
+            *dimensions = (frame.width, frame.height);
+            renderer.upload(&frame)?;
+        }
+        let source_dimensions = source.dimensions();
         renderer.resize(current_width, current_height);
-        let transform = wallpaper_uv(*texture_size, (current_width, current_height), contain)?;
-        renderer.render(transform)
+        let transform = placement_uv(
+            source_dimensions,
+            (current_width, current_height),
+            options.placement,
+            current_rect.get(),
+            union,
+        )?;
+        renderer.render_at(transform, started.elapsed().as_secs_f32())
     };
-    let result = window.run_with_renderer_controlled(duration, facts, &mut prepare, &mut draw);
+    let frame_interval = options.frame_interval(is_video);
+    let result = window.run_with_renderer_controlled_timed(
+        duration,
+        frame_interval,
+        facts,
+        &mut prepare,
+        &mut draw,
+    );
     drop(state);
     drop(window);
     drop(slot_guard);
-    if finished_sender
-        .send(WorkerOutput { index, result })
-        .is_err()
-        && announce
-    {
-        eprintln!(
-            "Não foi possível comunicar o fim do wallpaper no monitor {}.",
-            index + 1
-        );
-    }
+    let _ = finished_sender.send(WorkerOutput { index, result });
 }
 
 /// Executa `paperpc render wallpaper` na CLI até terminar a duração, todos os
 /// monitores serem removidos ou ocorrer uma falha (que termina os restantes).
 pub fn run_cli(path: &Path, contain: bool, duration: Option<Duration>) -> ExitCode {
-    let (image, monitor_list) = match load_inputs(path) {
-        Ok(inputs) => inputs,
+    let mut config = WallpaperConfig::default();
+    config.path = Some(path.to_string_lossy().into_owned());
+    if contain {
+        config.placement = WallpaperPlacement::Fit;
+    }
+    let mut options = WallpaperOptions::from_config(&config, true);
+    options.display = "all".to_owned();
+    let monitor_list = match load_monitors() {
+        Ok(list) => list,
         Err(error) => {
             eprintln!("{error}");
             return ExitCode::FAILURE;
         }
     };
-    let image = Arc::new(image);
+    let selected: Vec<&Monitor> = monitor_list.iter().collect();
+    let union = union_rect(&selected);
+    let options = Arc::new(options);
     let paused = Arc::new(AtomicBool::new(false));
     let (finished_sender, finished_receiver) = mpsc::channel();
-    let mut workers = Vec::with_capacity(monitor_list.len());
-    for (index, monitor) in monitor_list.iter().enumerate() {
+    let mut workers = Vec::with_capacity(selected.len());
+    for (index, monitor) in selected.iter().enumerate() {
         let rect = monitor.rect;
         let Some((width, height)) = rect_dimensions(rect) else {
             eprintln!("Dimensões inválidas para o monitor {}.", index + 1);
@@ -373,8 +584,8 @@ pub fn run_cli(path: &Path, contain: bool, duration: Option<Duration>) -> ExitCo
             rect,
             width,
             height,
-            Arc::clone(&image),
-            contain,
+            Arc::clone(&options),
+            union,
             duration,
             Arc::clone(&paused),
             true,
@@ -382,7 +593,7 @@ pub fn run_cli(path: &Path, contain: bool, duration: Option<Duration>) -> ExitCo
         ) {
             Ok((worker, texture_size)) => {
                 println!(
-                    "Monitor {} pronto: {}x{} em ({}, {}); textura ajustada para {}x{}.",
+                    "Monitor {} pronto: {}x{} em ({}, {}); textura {}x{}.",
                     index + 1,
                     width,
                     height,
@@ -469,8 +680,6 @@ pub fn run_cli(path: &Path, contain: bool, duration: Option<Duration>) -> ExitCo
                                 );
                                 panicked = true;
                             }
-                            // Se terminou normalmente, o relatório fica no
-                            // canal e é consumido na iteração seguinte.
                         }
                     }
                 }
@@ -519,16 +728,43 @@ impl WallpaperHost {
         Self::default()
     }
 
-    pub fn start(&mut self, path: &Path, contain: bool) -> Result<(), String> {
+    pub fn start_with_options(&mut self, options: &WallpaperOptions) -> Result<(), String> {
         if self.session.is_some() {
             return Err("Já existe um wallpaper ativo; para-o antes de iniciar outro.".to_owned());
         }
-        let (image, monitor_list) = load_inputs(path)?;
-        let image = Arc::new(image);
+        if options.path.as_os_str().is_empty() {
+            return Err("Escolhe um ficheiro BMP, PNG, JPEG ou MP4.".to_owned());
+        }
+        if !options.path.is_file() {
+            return Err(format!(
+                "Ficheiro de wallpaper inexistente: {}",
+                options.path.display()
+            ));
+        }
+        if !is_video_path(&options.path)
+            && !matches!(
+                options
+                    .path
+                    .extension()
+                    .and_then(|value| value.to_str())
+                    .map(str::to_ascii_lowercase)
+                    .as_deref(),
+                Some("bmp" | "png" | "jpg" | "jpeg")
+            )
+        {
+            return Err("Formato não suportado: usa BMP, PNG, JPEG ou MP4.".to_owned());
+        }
+        if !WALLPAPER_EFFECTS.contains(&options.effect.as_str()) {
+            return Err(format!("Efeito desconhecido: {}", options.effect));
+        }
+        let monitor_list = load_monitors()?;
+        let selected = select_monitors(&monitor_list, &options.display)?;
+        let union = union_rect(&selected);
+        let options = Arc::new(options.clone());
         let paused = Arc::new(AtomicBool::new(false));
         let (finished_sender, finished_receiver) = mpsc::channel();
-        let mut workers = Vec::with_capacity(monitor_list.len());
-        for (index, monitor) in monitor_list.iter().enumerate() {
+        let mut workers = Vec::with_capacity(selected.len());
+        for (index, monitor) in selected.iter().enumerate() {
             let rect = monitor.rect;
             let Some((width, height)) = rect_dimensions(rect) else {
                 let _ = shutdown_workers(&mut workers);
@@ -540,8 +776,8 @@ impl WallpaperHost {
                 rect,
                 width,
                 height,
-                Arc::clone(&image),
-                contain,
+                Arc::clone(&options),
+                union,
                 None,
                 Arc::clone(&paused),
                 false,
@@ -635,7 +871,6 @@ impl WallpaperHost {
                 }
             }
             if session.finished_count >= session.workers.len() {
-                // Os workers já foram juntados ao consumir os relatórios.
                 self.session = None;
             } else {
                 self.session = Some(session);
@@ -701,7 +936,6 @@ mod tests {
         assert_eq!(rect_dimensions(qhd), Some((2560, 1440)));
         assert_eq!(rect_dimensions(uhd), Some((3840, 2160)));
 
-        // Redimensionar apenas o monitor QHD não altera o plano dos outros.
         let resized_qhd = rect(-1920, 0, 1920, 1080);
         assert_eq!(
             plan_monitor_change(qhd, Some(resized_qhd)),
@@ -741,36 +975,47 @@ mod tests {
     }
 
     #[test]
-    fn cover_and_contain_keep_source_aspect_without_distortion() {
-        let source = (1600u32, 1200u32); // 4:3
-        let source_aspect = source.0 as f64 / source.1 as f64;
-        for target in [(1920u32, 1080u32), (2560, 1440), (3840, 2160)] {
-            let target_aspect = target.0 as f64 / target.1 as f64;
+    fn placement_modes_keep_expected_geometry() {
+        let source = (1600u32, 1200u32);
+        let target = (1920u32, 1080u32);
+        let monitor = rect(0, 0, 1920, 1080);
+        let fill = placement_uv(source, target, WallpaperPlacement::Fill, monitor, None).unwrap();
+        let fit = placement_uv(source, target, WallpaperPlacement::Fit, monitor, None).unwrap();
+        let stretch =
+            placement_uv(source, target, WallpaperPlacement::Stretch, monitor, None).unwrap();
+        let center =
+            placement_uv(source, target, WallpaperPlacement::Center, monitor, None).unwrap();
+        assert_eq!(stretch.scale, [1.0, 1.0]);
+        assert_eq!(stretch.offset, [0.0, 0.0]);
+        assert_ne!(fill, fit);
+        assert!((center.scale[0] - 1920.0 / 1600.0).abs() < 1e-4);
+    }
 
-            // Cover: a janela de origem amostrada tem o aspecto do destino,
-            // logo o shader não estica a imagem.
-            let cover = wallpaper_uv(source, target, false).unwrap();
-            let sampled_width = f64::from(cover.scale[0]) * f64::from(source.0);
-            let sampled_height = f64::from(cover.scale[1]) * f64::from(source.1);
-            assert!(
-                ((sampled_width / sampled_height) - target_aspect).abs() < 1e-4,
-                "cover distorceu em {}x{}",
-                target.0,
-                target.1
-            );
-
-            // Contain: a área visível da imagem no ecrã mantém o aspecto da fonte.
-            let contain = wallpaper_uv(source, target, true).unwrap();
-            let shown_width = f64::from(target.0) / f64::from(contain.scale[0]);
-            let shown_height = f64::from(target.1) / f64::from(contain.scale[1]);
-            assert!(
-                ((shown_width / shown_height) - source_aspect).abs() < 1e-4,
-                "contain distorceu em {}x{}",
-                target.0,
-                target.1
-            );
-            assert_ne!(cover, contain);
-        }
+    #[test]
+    fn span_uses_union_of_monitors() {
+        let left = rect(0, 0, 1920, 1080);
+        let right = rect(1920, 0, 1920, 1080);
+        let union = rect(0, 0, 3840, 1080);
+        let left_uv = placement_uv(
+            (3840, 1080),
+            (1920, 1080),
+            WallpaperPlacement::Span,
+            left,
+            Some(union),
+        )
+        .unwrap();
+        let right_uv = placement_uv(
+            (3840, 1080),
+            (1920, 1080),
+            WallpaperPlacement::Span,
+            right,
+            Some(union),
+        )
+        .unwrap();
+        assert!((left_uv.scale[0] - 0.5).abs() < 1e-4);
+        assert!((right_uv.scale[0] - 0.5).abs() < 1e-4);
+        assert!((left_uv.offset[0] - 0.0).abs() < 1e-4);
+        assert!((right_uv.offset[0] - 0.5).abs() < 1e-4);
     }
 
     #[test]

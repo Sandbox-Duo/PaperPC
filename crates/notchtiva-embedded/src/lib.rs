@@ -955,6 +955,7 @@ fn spawn_nobar_monitor(app: AppHandle, settings: SharedSettings, stop: Arc<Atomi
     thread::spawn(move || {
         let mut visible = false;
         let mut hide_since: Option<Instant> = None;
+        let mut last_raise = Instant::now() - Duration::from_secs(10);
         loop {
             if stop.load(Ordering::Acquire) {
                 if let Some(window) = app.get_webview_window("nobar") {
@@ -976,9 +977,16 @@ fn spawn_nobar_monitor(app: AppHandle, settings: SharedSettings, stop: Arc<Atomi
                 thread::sleep(Duration::from_millis(100));
                 continue;
             }
-            let fullscreen_ok = !current.require_fullscreen || platform::foreground_is_fullscreen();
+            let foreground_fullscreen = platform::foreground_is_fullscreen();
+            let fullscreen_ok = !current.require_fullscreen || foreground_fullscreen;
             let cursor = platform::get_cursor_screen_pos();
-            let edge = current.edge_trigger_px.clamp(1, 40) as f64;
+            let base_edge = current.edge_trigger_px.clamp(4, 80) as f64;
+            // Fullscreen/jogos: zona de ativação mais pequena para abrir menos por acidente.
+            let edge = if foreground_fullscreen {
+                (base_edge * 0.5).max(4.0)
+            } else {
+                base_edge
+            };
             let near_edge = if !fullscreen_ok {
                 false
             } else if let Some((cx, cy)) = cursor {
@@ -1020,8 +1028,13 @@ fn spawn_nobar_monitor(app: AppHandle, settings: SharedSettings, stop: Arc<Atomi
                 if !visible || !window.is_visible().unwrap_or(false) {
                     apply_nobar_layout(&app, &current);
                     let _ = window.show();
+                    platform::raise_window_topmost(&window);
                     let _ = window.set_focus();
+                    last_raise = Instant::now();
                     visible = true;
+                } else if last_raise.elapsed() >= Duration::from_millis(500) {
+                    platform::raise_window_topmost(&window);
+                    last_raise = Instant::now();
                 }
             } else if visible {
                 if inside_window {

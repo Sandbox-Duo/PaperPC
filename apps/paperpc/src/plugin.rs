@@ -127,7 +127,7 @@ pub fn embedded_settings_from_config(config: &Config) -> EmbeddedSettings {
             settings.nobar.require_fullscreen = value;
         }
         if let Some(value) = option_int(options, "edge_trigger_px") {
-            settings.nobar.edge_trigger_px = value.clamp(1, 40) as i32;
+            settings.nobar.edge_trigger_px = value.clamp(4, 80) as i32;
         }
         if let Some(value) = option_text(options, "apps") {
             let apps = parse_apps(value);
@@ -275,6 +275,7 @@ mod tests {
                 mode: ThemeMode::Dark,
             },
             image: ImageConfig::default(),
+            wallpaper: paperpc_config::WallpaperConfig::default(),
             widgets: ActiveList {
                 enabled: vec!["windows-no-bar-helper".to_owned()],
             },

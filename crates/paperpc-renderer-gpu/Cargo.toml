@@ -19,3 +19,4 @@ wgpu = { version = "26.0.1", default-features = false, features = [
 
 [dev-dependencies]
 paperpc-platform-windows = { path = "../paperpc-platform-windows" }
+naga = { version = "26.0.0", features = ["wgsl-in"] }

@@ -1,6 +1,6 @@
 # ADR 0014: compatibilidade com projetos do Wallpaper Engine
 
-- Estado: aceite — **não suportar runtime/.dxs nesta fase**; parcialmente revisto pelo ADR 0021 para conversão opcional de `.pkg`/`.tex` com RePKG externo local.
+- Estado: aceite — **não suportar runtime/.dxs nesta fase**; parcialmente revisto pelo ADR 0021 (RePKG externo) e pelo ADR 0024 (wallpaper MP4 e efeitos WGSL próprios; `.dxs` continua fora).
 - Data: 2026-12-16.
 
 ## Contexto
@@ -63,6 +63,8 @@ O pedido para carregar `scene.pkg`, `scene.json` e shaders `.dxs` da diretória 
 - Não foi fornecida autorização escrita específica nem documentação verificável para os formatos proprietários do Wallpaper Engine. A integração de C++/D3D11 para executar DXBC não elimina esta dependência legal/técnica: continuaria a exigir engenharia reversa do contentor e do runtime de cenas, animações e áudio.
 
 **Decisão revista pelo ADR 0021 (2026-12-16):** o responsável do projecto pediu explicitamente a integração do RePKG local como CLI externo opcional para traduzir `.pkg`/`.tex` em imagens. Essa conversão fica definida no ADR 0021, sem bundling e sem promessa de compatibilidade. Execução de shaders `.dxs`, runtime de cenas/efeitos/áudio, animações e vídeo/GIF continuam fora do suporte; compatibilidade com projetos do Wallpaper Engine continua a não ser prometida.
+
+**Análise de `SPIRV-Cross-WallpaperEngine` (2026-12-16):** a cópia local é um snapshot sem alterações do SPIRV-Cross upstream no commit `ad4d02220b01c1800e5a4e6671d6d8ca8ab07783`; aceita apenas SPIR-V e produz GLSL/HLSL/MSL/JSON, sem DXBC nem WGSL. Não foi integrada. O ADR 0024 adiciona 20 variações de efeitos WGSL próprios e vídeo MP4; `.dxs` continua rejeitado.
 
 **Análise de `linux-wallpaperengine` (2026-12-16):** o projecto local `linux-wallpaperengine-main` foi inspeccionado como possível referência para `.dxs`:
 

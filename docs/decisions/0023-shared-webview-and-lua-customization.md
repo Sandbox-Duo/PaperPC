@@ -27,13 +27,13 @@ Implementado no crate `crates/notchtiva-embedded`: uma única aplicação Tauri/
 ### WindowsNoBarHelper
 
 - Vista React (`frontend/nobar`, bundle em `dist/nobar.{html,js,css}`) na janela `nobar` do host partilhado.
-- A janela fica oculta até o cursor chegar à borda configurada (direita/por omissão; esquerda suportada) e, por omissão, só em fullscreen foreground (`foreground_is_fullscreen`); `require_fullscreen=false` permite testar sem fullscreen. Ao sair do painel/fullscreen fica oculta.
+- A janela fica oculta até o cursor chegar à borda configurada (direita/por omissão; esquerda suportada) e, por omissão, aparece na borda mesmo com janelas à frente (`require_fullscreen=false`); `require_fullscreen=true` restringe a fullscreen foreground. Reafirma `HWND_TOPMOST` periodicamente enquanto visível; ao sair do painel fica oculta.
 - Painel com lançadores configuráveis; predefinições: lixeira, Gestor de Tarefas, Spotify e última captura de ecrã. `ShellExecuteW` para iniciar apps; `SHFileOperationW` com `FOF_ALLOWUNDO` para mover ficheiros largados para a lixeira; botão direito na lixeira confirma e usa `SHEmptyRecycleBinW`; última captura procura em Pictures/Screenshots, OneDrive/Pictures/Screenshots e Videos/Captures.
-- Personalização Lua em `widget_options["windows-no-bar-helper"]`: `side` (`left`/`right`), `width` 140–480, `height` 180–1400, `font_family`, `font_size` 9–32, `require_fullscreen`, `edge_trigger_px` 1–40, `apps` (`id=nome=target|...`, com `builtin:trash`/`builtin:last_screenshot`) e `icons` (`id=ícone|...`).
+- Personalização Lua em `widget_options["windows-no-bar-helper"]`: `side` (`left`/`right`), `width` 140–480, `height` 180–1400, `font_family`, `font_size` 9–32, `require_fullscreen`, `edge_trigger_px` 4–80 (predefinição 24), `apps` (`id=nome=target|...`, com `builtin:trash`/`builtin:last_screenshot`) e `icons` (`id=ícone|...`).
 
 ### Lua
 
-O schema Lua existente aceita opções reais apenas para `notchtiva` e `windows-no-bar-helper`; os IDs falsos continuam rejeitados. Opções Notchtiva: `scale_percent` 50–200, `alignment`, `offset_x`, `offset_y`, `hidden_tabs`, `tab_order`, `bar_style`, `theme`. As opções são validadas, persistidas no estado activo e aplicadas ao host embutido. A personalização total do PaperPC e as bases default fornecidas pelo utilizador ficam para a próxima iteracão; propriedades do catálogo que exigem injection/hooks em processos alheios continuam rejeitadas por princípio.
+O schema Lua existente aceita opções reais para `notchtiva`, `windows-no-bar-helper` e a tabela `wallpaper` (ver ADR 0024); os IDs falsos continuam rejeitados e chaves desconhecidas em `theme`/`image`/`wallpaper` são rejeitadas. Opções Notchtiva: `scale_percent` 50–200, `alignment`, `offset_x`, `offset_y`, `hidden_tabs`, `tab_order`, `bar_style`, `theme`. As opções são validadas, persistidas no estado activo e aplicadas ao host embutido.
 
 ### Notchtiva
 

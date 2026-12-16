@@ -9,8 +9,9 @@ use std::time::Duration;
 use paperpc_platform_windows::file_lock::{lock_file, lock_path_for, replace_file};
 
 use super::{
-    parse_widget_option_text, validate_file, validate_widget_options, ActiveList, Config,
-    ImageConfig, ImageFit, Theme, ThemeMode, WidgetOptions, SUPPORTED_SCHEMA_VERSION,
+    parse_widget_option_text, validate_file, validate_wallpaper_config, validate_widget_options,
+    ActiveList, Config, ImageConfig, ImageFit, Theme, ThemeMode, WallpaperConfig, WallpaperGpu,
+    WallpaperPlacement, WallpaperQuality, WidgetOptions, SUPPORTED_SCHEMA_VERSION,
 };
 
 /// Tempo máximo de espera por outra aplicação em curso.
@@ -149,13 +150,28 @@ impl ConfigStore {
         validate_active_list("plugin", &config.plugins.enabled)?;
         validate_widget_options(&config.widget_options)
             .map_err(|error| StoreError::new(format!("opções de widget inválidas: {error}")))?;
+        validate_wallpaper_config(&config.wallpaper)
+            .map_err(|error| StoreError::new(format!("opções de wallpaper inválidas: {error}")))?;
 
         let mut text = format!(
-            "schema_version={}\ntheme.mode={}\nimage.fit={}\n",
+            "schema_version={}\ntheme.mode={}\nimage.fit={}\nwallpaper.display={}\nwallpaper.placement={}\nwallpaper.fps={}\nwallpaper.quality={}\nwallpaper.gpu={}\nwallpaper.sound={}\nwallpaper.volume={}\nwallpaper.effect={}\n",
             config.schema_version,
             config.theme.mode.as_str(),
-            config.image.fit.as_str()
+            config.image.fit.as_str(),
+            config.wallpaper.display,
+            config.wallpaper.placement.as_str(),
+            config.wallpaper.fps,
+            config.wallpaper.quality.as_str(),
+            config.wallpaper.gpu.as_str(),
+            config.wallpaper.sound,
+            config.wallpaper.volume,
+            config.wallpaper.effect
         );
+        if let Some(path) = &config.wallpaper.path {
+            text.push_str("wallpaper.path=");
+            text.push_str(path);
+            text.push('\n');
+        }
         for widget in &config.widgets.enabled {
             text.push_str("widget=");
             text.push_str(widget);
@@ -239,6 +255,16 @@ fn parse_snapshot(text: &str) -> Result<Config, StoreError> {
     let mut schema_version = None;
     let mut mode = None;
     let mut fit = None;
+    let mut wallpaper = WallpaperConfig::default();
+    let mut wallpaper_path_seen = false;
+    let mut wallpaper_display_seen = false;
+    let mut wallpaper_placement_seen = false;
+    let mut wallpaper_fps_seen = false;
+    let mut wallpaper_quality_seen = false;
+    let mut wallpaper_gpu_seen = false;
+    let mut wallpaper_sound_seen = false;
+    let mut wallpaper_volume_seen = false;
+    let mut wallpaper_effect_seen = false;
     let mut widgets: Vec<String> = Vec::new();
     let mut widget_options = WidgetOptions::new();
     let mut plugins: Vec<String> = Vec::new();
@@ -286,6 +312,99 @@ fn parse_snapshot(text: &str) -> Result<Config, StoreError> {
                 fit = Some(ImageFit::parse(value).ok_or_else(|| {
                     StoreError::new(format!("image.fit inválido no estado ativo: '{value}'"))
                 })?);
+            }
+            "wallpaper.path" => {
+                if wallpaper_path_seen {
+                    return Err(StoreError::new("wallpaper.path duplicado no estado ativo"));
+                }
+                wallpaper_path_seen = true;
+                wallpaper.path = Some(value.to_owned());
+            }
+            "wallpaper.display" => {
+                if wallpaper_display_seen {
+                    return Err(StoreError::new(
+                        "wallpaper.display duplicado no estado ativo",
+                    ));
+                }
+                wallpaper_display_seen = true;
+                wallpaper.display = value.to_owned();
+            }
+            "wallpaper.placement" => {
+                if wallpaper_placement_seen {
+                    return Err(StoreError::new(
+                        "wallpaper.placement duplicado no estado ativo",
+                    ));
+                }
+                wallpaper_placement_seen = true;
+                wallpaper.placement = WallpaperPlacement::parse(value).ok_or_else(|| {
+                    StoreError::new(format!(
+                        "wallpaper.placement inválido no estado ativo: '{value}'"
+                    ))
+                })?;
+            }
+            "wallpaper.fps" => {
+                if wallpaper_fps_seen {
+                    return Err(StoreError::new("wallpaper.fps duplicado no estado ativo"));
+                }
+                wallpaper_fps_seen = true;
+                wallpaper.fps = value.parse::<u32>().map_err(|_| {
+                    StoreError::new(format!("wallpaper.fps inválido no estado ativo: '{value}'"))
+                })?;
+            }
+            "wallpaper.quality" => {
+                if wallpaper_quality_seen {
+                    return Err(StoreError::new(
+                        "wallpaper.quality duplicado no estado ativo",
+                    ));
+                }
+                wallpaper_quality_seen = true;
+                wallpaper.quality = WallpaperQuality::parse(value).ok_or_else(|| {
+                    StoreError::new(format!(
+                        "wallpaper.quality inválido no estado ativo: '{value}'"
+                    ))
+                })?;
+            }
+            "wallpaper.gpu" => {
+                if wallpaper_gpu_seen {
+                    return Err(StoreError::new("wallpaper.gpu duplicado no estado ativo"));
+                }
+                wallpaper_gpu_seen = true;
+                wallpaper.gpu = WallpaperGpu::parse(value).ok_or_else(|| {
+                    StoreError::new(format!("wallpaper.gpu inválido no estado ativo: '{value}'"))
+                })?;
+            }
+            "wallpaper.sound" => {
+                if wallpaper_sound_seen {
+                    return Err(StoreError::new("wallpaper.sound duplicado no estado ativo"));
+                }
+                wallpaper_sound_seen = true;
+                wallpaper.sound = value.parse::<bool>().map_err(|_| {
+                    StoreError::new(format!(
+                        "wallpaper.sound inválido no estado ativo: '{value}'"
+                    ))
+                })?;
+            }
+            "wallpaper.volume" => {
+                if wallpaper_volume_seen {
+                    return Err(StoreError::new(
+                        "wallpaper.volume duplicado no estado ativo",
+                    ));
+                }
+                wallpaper_volume_seen = true;
+                wallpaper.volume = value.parse::<u8>().map_err(|_| {
+                    StoreError::new(format!(
+                        "wallpaper.volume inválido no estado ativo: '{value}'"
+                    ))
+                })?;
+            }
+            "wallpaper.effect" => {
+                if wallpaper_effect_seen {
+                    return Err(StoreError::new(
+                        "wallpaper.effect duplicado no estado ativo",
+                    ));
+                }
+                wallpaper_effect_seen = true;
+                wallpaper.effect = value.to_owned();
             }
             "widget" | "plugin" => {
                 if !super::is_extension_id(value) {
@@ -337,6 +456,8 @@ fn parse_snapshot(text: &str) -> Result<Config, StoreError> {
     let mode = mode.ok_or_else(|| StoreError::new("theme.mode em falta no estado ativo"))?;
     validate_widget_options(&widget_options)
         .map_err(|error| StoreError::new(format!("opções de widget inválidas: {error}")))?;
+    validate_wallpaper_config(&wallpaper)
+        .map_err(|error| StoreError::new(format!("opções de wallpaper inválidas: {error}")))?;
 
     Ok(Config {
         schema_version,
@@ -344,6 +465,7 @@ fn parse_snapshot(text: &str) -> Result<Config, StoreError> {
         image: ImageConfig {
             fit: fit.unwrap_or(ImageFit::Cover),
         },
+        wallpaper,
         widgets: ActiveList { enabled: widgets },
         widget_options,
         plugins: ActiveList { enabled: plugins },
@@ -374,6 +496,7 @@ mod tests {
             schema_version: SUPPORTED_SCHEMA_VERSION,
             theme: Theme { mode },
             image: ImageConfig::default(),
+            wallpaper: WallpaperConfig::default(),
             widgets: ActiveList::default(),
             widget_options: WidgetOptions::default(),
             plugins: ActiveList::default(),
@@ -453,6 +576,29 @@ mod tests {
                 .collect(),
         );
         assert!(store.apply(&legacy).is_err());
+        let _ = fs::remove_file(store.path());
+        let _ = fs::remove_file(lock_path_for(store.path()));
+    }
+
+    #[test]
+    fn wallpaper_configuration_roundtrips_in_active_state() {
+        let store = ConfigStore::new(temp_path("wallpaper"));
+        let expected = Config {
+            wallpaper: WallpaperConfig {
+                path: Some("C:\\wallpapers\\video.mp4".to_owned()),
+                display: "2".to_owned(),
+                placement: WallpaperPlacement::Span,
+                fps: 120,
+                quality: WallpaperQuality::High,
+                gpu: WallpaperGpu::Integrated,
+                sound: true,
+                volume: 42,
+                effect: "vhs".to_owned(),
+            },
+            ..config(ThemeMode::Dark)
+        };
+        store.apply(&expected).unwrap();
+        assert_eq!(store.current().unwrap(), Some(expected));
         let _ = fs::remove_file(store.path());
         let _ = fs::remove_file(lock_path_for(store.path()));
     }

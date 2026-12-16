@@ -16,10 +16,12 @@ pub const WIDGETS: &[CatalogEntry] = &[CatalogEntry {
     requirements: "Vista React no host WebView2 embutido; aparece em fullscreen/borda do ecrã, usa Shell APIs documentadas e permissões normais do utilizador.",
     defaults: &[
         ("side", "right"),
-        ("width", "260"),
+        ("width", "280"),
         ("height", "560"),
         ("font_family", "Segoe UI"),
-        ("font_size", "13"),
+        ("font_size", "14"),
+        ("require_fullscreen", "false"),
+        ("edge_trigger_px", "24"),
     ],
 }];
 
