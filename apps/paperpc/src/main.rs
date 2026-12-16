@@ -3,7 +3,7 @@ use std::process::ExitCode;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use paperpc_config::store::ConfigStore;
+use paperpc_config::store::{ConfigStore, ExtensionKind};
 use paperpc_config::watch::{fingerprint, Debounce};
 use paperpc_config::ImageFit;
 use paperpc_core::PRODUCT_NAME;
@@ -20,6 +20,9 @@ enum Command {
     Show,
     Watch(PathBuf),
     Doctor(Option<PathBuf>),
+    Enable(ExtensionKind, String),
+    Disable(ExtensionKind, String),
+    Tree,
     Preview(PathBuf),
     /// Comandos internos usados apenas pelo processo isolado; não aparecem em `--help`.
     ValidateWorker(PathBuf),
@@ -50,11 +53,18 @@ fn main() -> ExitCode {
         Ok(Command::Show) => show_config(),
         Ok(Command::Watch(path)) => watch_config(&path),
         Ok(Command::Doctor(source)) => show_diagnosis(source.as_deref()),
+        Ok(Command::Enable(kind, id)) => set_extension(kind, &id, true),
+        Ok(Command::Disable(kind, id)) => set_extension(kind, &id, false),
+        Ok(Command::Tree) => show_tree(),
         Ok(Command::Preview(path)) => preview_image(&path),
         Ok(Command::ValidateWorker(path)) => validate_and_report(&path),
         Ok(Command::ApplyWorker { file, store }) => apply_and_report(&file, &store),
         Err(argument) => {
-            eprintln!("Argumento desconhecido: {argument}");
+            if argument.starts_with("uso:") {
+                eprintln!("{argument}");
+            } else {
+                eprintln!("Argumento desconhecido: {argument}");
+            }
             eprintln!("Usa 'paperpc --help' para ver as opções.");
             ExitCode::from(2)
         }
@@ -80,10 +90,12 @@ fn validate_and_report(path: &Path) -> ExitCode {
     match paperpc_config::validate_file(path) {
         Ok(config) => {
             println!(
-                "Configuração válida: schema_version = {}, theme.mode = {}, image.fit = {}",
+                "Configuração válida: schema_version = {}, theme.mode = {}, image.fit = {}, widgets = [{}], plugins = [{}]",
                 config.schema_version,
                 config.theme.mode.as_str(),
-                config.image.fit.as_str()
+                config.image.fit.as_str(),
+                config.widgets.enabled.join(", "),
+                config.plugins.enabled.join(", ")
             );
             ExitCode::SUCCESS
         }
@@ -121,6 +133,79 @@ fn show_config() -> ExitCode {
                 config.theme.mode.as_str(),
                 config.image.fit.as_str()
             );
+            ExitCode::SUCCESS
+        }
+        Ok(None) => {
+            println!("Sem configuração ativa.");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("Estado ativo inválido: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn extension_kind(value: &str) -> Option<ExtensionKind> {
+    match value {
+        "widget" | "widgets" => Some(ExtensionKind::Widget),
+        "plugin" | "plugins" => Some(ExtensionKind::Plugin),
+        _ => None,
+    }
+}
+
+fn set_extension(kind: ExtensionKind, id: &str, enabled: bool) -> ExitCode {
+    let store = ConfigStore::new(store_path());
+    let result = if enabled {
+        store.enable(kind, id)
+    } else {
+        store.disable(kind, id)
+    };
+    match result {
+        Ok(config) => {
+            let list = match kind {
+                ExtensionKind::Widget => &config.widgets,
+                ExtensionKind::Plugin => &config.plugins,
+            };
+            let action = if enabled { "ativado" } else { "desativado" };
+            println!(
+                "{} '{id}' {action}. Ativos: [{}]",
+                kind.label(),
+                list.enabled.join(", ")
+            );
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!(
+                "Não foi possível atualizar o {} '{id}': {error}",
+                kind.label()
+            );
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn show_tree() -> ExitCode {
+    match ConfigStore::new(store_path()).current() {
+        Ok(Some(config)) => {
+            println!("Configuração ativa");
+            println!("  schema_version = {}", config.schema_version);
+            println!("  theme.mode = {}", config.theme.mode.as_str());
+            println!("  image.fit = {}", config.image.fit.as_str());
+            println!("  widgets:");
+            if config.widgets.enabled.is_empty() {
+                println!("    (nenhum)");
+            }
+            for widget in &config.widgets.enabled {
+                println!("    - {widget}");
+            }
+            println!("  plugins:");
+            if config.plugins.enabled.is_empty() {
+                println!("    (nenhum)");
+            }
+            for plugin in &config.plugins.enabled {
+                println!("    - {plugin}");
+            }
             ExitCode::SUCCESS
         }
         Ok(None) => {
@@ -284,7 +369,8 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> Result<Command, Stri
         }
         Some("config") => {
             let action = args.next().ok_or_else(|| {
-                "uso: paperpc config <validate|apply|show|watch|doctor>".to_owned()
+                "uso: paperpc config <validate|apply|show|watch|doctor|tree|enable|disable>"
+                    .to_owned()
             })?;
             match action.as_str() {
                 "validate" => {
@@ -316,6 +402,23 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> Result<Command, Stri
                     let source = args.next().map(PathBuf::from);
                     reject_extra(args)?;
                     Ok(Command::Doctor(source))
+                }
+                "tree" => {
+                    reject_extra(args)?;
+                    Ok(Command::Tree)
+                }
+                "enable" | "disable" => {
+                    let usage =
+                        format!("uso: paperpc config {action} <widget|plugin> <identificador>");
+                    let kind = args.next().ok_or_else(|| usage.clone())?;
+                    let kind = extension_kind(&kind).ok_or_else(|| usage.clone())?;
+                    let id = args.next().ok_or_else(|| usage.clone())?;
+                    reject_extra(args)?;
+                    if action == "enable" {
+                        Ok(Command::Enable(kind, id))
+                    } else {
+                        Ok(Command::Disable(kind, id))
+                    }
                 }
                 other => Err(format!("ação desconhecida em 'config': {other}")),
             }
@@ -382,6 +485,9 @@ fn print_help() {
     println!("  show                     Mostra a configuração ativa");
     println!("  watch <ficheiro.lua>     Observa alterações e reaplica configurações válidas");
     println!("  doctor [ficheiro.lua]    Diagnostica o estado ativo e, opcionalmente, uma fonte");
+    println!("  tree                     Mostra a configuração ativa em árvore");
+    println!("  enable <widget|plugin> <id>   Ativa um widget ou plugin no estado ativo");
+    println!("  disable <widget|plugin> <id>  Desativa um widget ou plugin no estado ativo");
     println!();
     println!("Imagem:");
     println!("  preview <ficheiro.bmp>   Abre uma janela por 2 s com a imagem estática");
@@ -393,6 +499,8 @@ fn print_help() {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+
+    use paperpc_config::store::ExtensionKind;
 
     use super::{parse_command, Command};
 
@@ -460,6 +568,27 @@ mod tests {
             Ok(Command::Doctor(Some(PathBuf::from("config.lua"))))
         );
         assert!(parse(&["config", "doctor", "a.lua", "b.lua"]).is_err());
+    }
+
+    #[test]
+    fn parses_config_enable_disable_and_tree() {
+        assert_eq!(
+            parse(&["config", "enable", "widget", "clock"]),
+            Ok(Command::Enable(ExtensionKind::Widget, "clock".to_owned()))
+        );
+        assert_eq!(
+            parse(&["config", "disable", "plugins", "theme-engine"]),
+            Ok(Command::Disable(
+                ExtensionKind::Plugin,
+                "theme-engine".to_owned()
+            ))
+        );
+        assert_eq!(parse(&["config", "tree"]), Ok(Command::Tree));
+        assert!(parse(&["config", "enable"]).is_err());
+        assert!(parse(&["config", "enable", "widget"]).is_err());
+        assert!(parse(&["config", "enable", "other", "clock"]).is_err());
+        assert!(parse(&["config", "enable", "widget", "clock", "extra"]).is_err());
+        assert!(parse(&["config", "tree", "extra"]).is_err());
     }
 
     #[test]

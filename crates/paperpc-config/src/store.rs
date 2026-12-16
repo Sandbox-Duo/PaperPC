@@ -9,11 +9,28 @@ use std::time::Duration;
 use paperpc_platform_windows::file_lock::{lock_file, lock_path_for, replace_file};
 
 use super::{
-    validate_file, Config, ImageConfig, ImageFit, Theme, ThemeMode, SUPPORTED_SCHEMA_VERSION,
+    validate_file, ActiveList, Config, ImageConfig, ImageFit, Theme, ThemeMode,
+    SUPPORTED_SCHEMA_VERSION,
 };
 
 /// Tempo máximo de espera por outra aplicação em curso.
 const APPLY_LOCK_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Que tipo de extensão ativa está a ser gerida.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExtensionKind {
+    Widget,
+    Plugin,
+}
+
+impl ExtensionKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Widget => "widget",
+            Self::Plugin => "plugin",
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoreError {
@@ -43,7 +60,8 @@ impl std::error::Error for StoreError {}
 /// Armazenamento da configuração ativa.
 ///
 /// O formato é deliberadamente simples e texto: `schema_version=N`,
-/// `theme.mode=...` e `image.fit=...` (opcional, omissível em estados antigos).
+/// `theme.mode=...`, `image.fit=...` (opcional em estados antigos) e listas
+/// `widget=...`/`plugin=...` (repetíveis; ausência = lista vazia).
 /// O ficheiro só é substituído depois de a nova configuração
 /// passar na validação e de a escrita temporária terminar sem erros.
 pub struct ConfigStore {
@@ -78,6 +96,47 @@ impl ConfigStore {
         Ok(config)
     }
 
+    /// Ativa um widget ou plugin no estado ativo. Idempotente.
+    pub fn enable(&self, kind: ExtensionKind, id: &str) -> Result<Config, StoreError> {
+        self.mutate_active(kind, id, true)
+    }
+
+    /// Desativa um widget ou plugin no estado ativo. Idempotente.
+    pub fn disable(&self, kind: ExtensionKind, id: &str) -> Result<Config, StoreError> {
+        self.mutate_active(kind, id, false)
+    }
+
+    fn mutate_active(
+        &self,
+        kind: ExtensionKind,
+        id: &str,
+        enabled: bool,
+    ) -> Result<Config, StoreError> {
+        if !super::is_extension_id(id) {
+            return Err(StoreError::new(format!(
+                "identificador inválido para {}: '{id}'",
+                kind.label()
+            )));
+        }
+        let mut config = self.current()?.ok_or_else(|| {
+            StoreError::new("não existe configuração ativa; usa 'config apply' primeiro")
+        })?;
+        let list = match kind {
+            ExtensionKind::Widget => &mut config.widgets,
+            ExtensionKind::Plugin => &mut config.plugins,
+        };
+        let position = list.enabled.iter().position(|item| item == id);
+        match (enabled, position) {
+            (true, None) => list.enabled.push(id.to_owned()),
+            (false, Some(index)) => {
+                list.enabled.remove(index);
+            }
+            _ => {}
+        }
+        self.apply(&config)?;
+        Ok(config)
+    }
+
     pub fn apply(&self, config: &Config) -> Result<(), StoreError> {
         if config.schema_version != SUPPORTED_SCHEMA_VERSION {
             return Err(StoreError::new(format!(
@@ -86,12 +145,22 @@ impl ConfigStore {
             )));
         }
 
-        let text = format!(
+        let mut text = format!(
             "schema_version={}\ntheme.mode={}\nimage.fit={}\n",
             config.schema_version,
             config.theme.mode.as_str(),
             config.image.fit.as_str()
         );
+        for widget in &config.widgets.enabled {
+            text.push_str("widget=");
+            text.push_str(widget);
+            text.push('\n');
+        }
+        for plugin in &config.plugins.enabled {
+            text.push_str("plugin=");
+            text.push_str(plugin);
+            text.push('\n');
+        }
         let temporary = self.path.with_extension("tmp");
 
         if let Some(parent) = self
@@ -131,6 +200,8 @@ fn parse_snapshot(text: &str) -> Result<Config, StoreError> {
     let mut schema_version = None;
     let mut mode = None;
     let mut fit = None;
+    let mut widgets: Vec<String> = Vec::new();
+    let mut plugins: Vec<String> = Vec::new();
 
     for (index, line) in text.lines().enumerate() {
         let line = line.trim();
@@ -175,6 +246,29 @@ fn parse_snapshot(text: &str) -> Result<Config, StoreError> {
                     StoreError::new(format!("image.fit inválido no estado ativo: '{value}'"))
                 })?);
             }
+            "widget" | "plugin" => {
+                if !super::is_extension_id(value) {
+                    return Err(StoreError::new(format!(
+                        "identificador inválido no estado ativo: '{value}'"
+                    )));
+                }
+                let list = if key.trim() == "widget" {
+                    &mut widgets
+                } else {
+                    &mut plugins
+                };
+                if list.iter().any(|item| item == value) {
+                    return Err(StoreError::new(format!(
+                        "identificador duplicado no estado ativo: '{value}'"
+                    )));
+                }
+                if list.len() >= 256 {
+                    return Err(StoreError::new(
+                        "demasiadas entradas no estado ativo (máximo 256 por lista)",
+                    ));
+                }
+                list.push(value.to_owned());
+            }
             other => {
                 return Err(StoreError::new(format!(
                     "chave desconhecida no estado ativo: '{other}'"
@@ -193,6 +287,8 @@ fn parse_snapshot(text: &str) -> Result<Config, StoreError> {
         image: ImageConfig {
             fit: fit.unwrap_or(ImageFit::Cover),
         },
+        widgets: ActiveList { enabled: widgets },
+        plugins: ActiveList { enabled: plugins },
     })
 }
 
@@ -218,6 +314,8 @@ mod tests {
             schema_version: SUPPORTED_SCHEMA_VERSION,
             theme: Theme { mode },
             image: ImageConfig::default(),
+            widgets: ActiveList::default(),
+            plugins: ActiveList::default(),
         }
     }
 
@@ -302,6 +400,74 @@ mod tests {
         let current = store.current().unwrap().unwrap();
         assert!(modes.contains(&current.theme.mode));
         assert_eq!(current.image.fit, ImageFit::Cover);
+        let _ = fs::remove_file(store.path());
+        let _ = fs::remove_file(lock_path_for(store.path()));
+    }
+
+    fn ids(list: &ActiveList) -> Vec<&str> {
+        list.enabled.iter().map(String::as_str).collect()
+    }
+
+    #[test]
+    fn enables_and_disables_widgets_idempotently() {
+        let store = ConfigStore::new(temp_path("widgets"));
+        store.apply(&config(ThemeMode::Dark)).unwrap();
+
+        store.enable(ExtensionKind::Widget, "clock").unwrap();
+        store.enable(ExtensionKind::Widget, "clock").unwrap();
+        store
+            .enable(ExtensionKind::Widget, "system-monitor")
+            .unwrap();
+        let current = store.current().unwrap().unwrap();
+        assert_eq!(ids(&current.widgets), vec!["clock", "system-monitor"]);
+        assert!(current.plugins.enabled.is_empty());
+
+        store.disable(ExtensionKind::Widget, "clock").unwrap();
+        store.disable(ExtensionKind::Widget, "clock").unwrap();
+        let current = store.current().unwrap().unwrap();
+        assert_eq!(ids(&current.widgets), vec!["system-monitor"]);
+
+        let _ = fs::remove_file(store.path());
+        let _ = fs::remove_file(lock_path_for(store.path()));
+    }
+
+    #[test]
+    fn enables_plugins_separately_from_widgets() {
+        let store = ConfigStore::new(temp_path("plugins"));
+        store.apply(&config(ThemeMode::Light)).unwrap();
+        store.enable(ExtensionKind::Plugin, "theme-engine").unwrap();
+        let current = store.current().unwrap().unwrap();
+        assert_eq!(ids(&current.plugins), vec!["theme-engine"]);
+        assert!(current.widgets.enabled.is_empty());
+        let _ = fs::remove_file(store.path());
+        let _ = fs::remove_file(lock_path_for(store.path()));
+    }
+
+    #[test]
+    fn enable_rejects_invalid_id_and_missing_active_state() {
+        let store = ConfigStore::new(temp_path("enable-invalid"));
+        assert!(store.enable(ExtensionKind::Widget, "clock").is_err());
+        store.apply(&config(ThemeMode::Dark)).unwrap();
+        assert!(store.enable(ExtensionKind::Plugin, "Bad Id").is_err());
+        assert!(store.enable(ExtensionKind::Widget, "").is_err());
+        let _ = fs::remove_file(store.path());
+        let _ = fs::remove_file(lock_path_for(store.path()));
+    }
+
+    #[test]
+    fn persistent_lists_roundtrip() {
+        let store = ConfigStore::new(temp_path("lists"));
+        let expected = Config {
+            widgets: ActiveList {
+                enabled: vec!["clock".to_owned(), "weather".to_owned()],
+            },
+            plugins: ActiveList {
+                enabled: vec!["theme-engine".to_owned()],
+            },
+            ..config(ThemeMode::Dark)
+        };
+        store.apply(&expected).unwrap();
+        assert_eq!(store.current().unwrap(), Some(expected));
         let _ = fs::remove_file(store.path());
         let _ = fs::remove_file(lock_path_for(store.path()));
     }

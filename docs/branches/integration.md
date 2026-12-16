@@ -9,14 +9,25 @@ Nota: existe uma branch `windows-gpu-system` criada no remoto pelo colega; é tr
 
 ## Fronteira
 
-| `personalizacao` pode alterar | `wallpapers-gpu-system` pode alterar |
+| `personalizacao` pode alterar | `wallpapers-gpu-system` / `windows-gpu-system` pode alterar |
 |---|---|
 | `crates/paperpc-config/**` | `crates/paperpc-renderer/**` (novo) e/ou módulos de rendering em `paperpc-platform-windows` |
 | `apps/paperpc/src/main.rs` (comandos e orquestração) | código de rendering atrás de uma entrada própria |
 | `crates/paperpc-core/src/visibility.rs`, `widget.rs` (regras puras) | consumo das regras puras, sem as redefinir |
 | `crates/paperpc-platform-windows/src/file_lock.rs`, `lib.rs` | `crates/paperpc-platform-windows/Cargo.toml` (features windows-sys necessárias) |
 
-Regra comum: **não alterar o schema Lua nem os comandos `config`** a partir do branch de rendering; a integração com a configuração (ex.: obter o `image.fit` ou a imagem atual) faz-se por API em `paperpc-config` ou por PR combinado.
+Regra comum: **não alterar o schema Lua nem os comandos `config`** a partir do branch de rendering; a integração com a configuração (ex.: obter o `image.fit`, `widgets` ou `plugins` ativos) faz-se por API em `paperpc-config` ou por PR combinado.
+
+## API de integração com a configuração
+
+O branch de rendering/UI deve consumir o estado ativo através de:
+
+- `paperpc_config::store::ConfigStore::current()` → `Option<Config>` com `theme.mode`, `image.fit`, `widgets.enabled` e `plugins.enabled`;
+- `paperpc_config::ImageFit` → `paperpc_platform_windows::image::Fit` (mapeamento já feito na CLI);
+- `paperpc_core::visibility::decide(...)` para pausa;
+- `paperpc_core::widget::{activate, should_draw, WidgetState, Permissions}` para widgets.
+
+Não duplicar estas regras no rendering.
 
 ## Ficheiros partilhados (risco de conflito)
 

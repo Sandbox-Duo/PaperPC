@@ -30,7 +30,8 @@ Este documento é o índice de orientação para humanos e agentes. Diz **onde e
 | Área | Estado | Onde |
 |---|---|---|
 | Validação Lua isolada | Feito: APIs removidas, limites de VM, Job Object | `paperpc-config`, `paperpc-platform-windows` |
-| Schema (`schema_version`, `theme.mode`, `image.fit`) | Feito, retrocompatível | `crates/paperpc-config/src/lib.rs` |
+| Schema (`schema_version`, `theme.mode`, `image.fit`, `widgets`, `plugins`) | Feito, retrocompatível | `crates/paperpc-config/src/lib.rs` |
+| Gestão de ativos | Feito: `config enable/disable <widget|plugin> <id>`, `config tree` | `crates/paperpc-config/src/store.rs`, CLI |
 | Estado ativo + rollback lógico | Feito: lock interprocessos 2 s, substituição atómica | `crates/paperpc-config/src/store.rs` |
 | Hot reload | Feito: polling 200 ms + debounce | `crates/paperpc-config/src/watch.rs`, `config watch` |
 | Diagnóstico | Feito: estado ativo vs fonte, validade | `crates/paperpc-config/src/diagnose.rs`, `config doctor` |
@@ -54,6 +55,7 @@ Este documento é o índice de orientação para humanos e agentes. Diz **onde e
 - `0009` — hot reload com watcher.
 - `0010` — substituição atómica e serialização do estado ativo.
 - `0011` — modelo declarativo de widgets.
+- `0012` — widgets e plugins ativos na configuração.
 
 ## Branches
 

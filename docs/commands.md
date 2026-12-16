@@ -13,6 +13,9 @@ paperpc config apply <ficheiro.lua>
 paperpc config show
 paperpc config watch <ficheiro.lua>
 paperpc config doctor [ficheiro.lua]
+paperpc config tree
+paperpc config enable <widget|plugin> <identificador>
+paperpc config disable <widget|plugin> <identificador>
 
 paperpc image preview <ficheiro.bmp>
 ```
@@ -24,6 +27,8 @@ paperpc image preview <ficheiro.bmp>
 | `config show` | Lê o estado ativo | `0`, ou `1` se o estado estiver corrompido |
 | `config watch` | Aplica e observa alterações; termina após a duração | `0`, ou `1` se o ficheiro inicial faltar |
 | `config doctor` | Compara estado ativo e fonte opcional | `0` saudável, `1` com erros |
+| `config tree` | Mostra a configuração ativa em árvore | `0`, ou `1` se o estado estiver corrompido |
+| `config enable/disable` | Ativa/desativa um widget ou plugin no estado ativo (idempotente) | `0`, `1` se id inválido ou sem estado ativo |
 | `image preview` | Abre uma janela GDI 640×360 durante 2 s | `0`, ou `1` em falha |
 
 Nota: `config watch` e `config apply` passam pelo worker isolado (`__validate-worker`/`__apply-worker`), que não aparece em `--help`.
@@ -46,8 +51,12 @@ return {
     image = {                 -- opcional
         fit = "cover",        -- opcional: cover (omissão) | contain
     },
+    widgets = { "clock" },    -- opcional: ids ativos (sem duplicados, máx. 256)
+    plugins = { "theme-engine" }, -- opcional: ids ativos (sem duplicados, máx. 256)
 }
 ```
+
+Identificadores de `widgets`/`plugins`: minúsculas, dígitos, `-` e `_`, até 64 caracteres. Tem de ser uma lista contínua (sem chaves nomeadas).
 
 Regras:
 
@@ -65,6 +74,9 @@ Ficheiro de texto com chaves:
 schema_version=1
 theme.mode=dark
 image.fit=cover
+widget=clock
+widget=weather
+plugin=theme-engine
 ```
 
-`image.fit` é opcional ao ler estados antigos (omite-se e assume `cover`). O formato é interno e sem promessa de compatibilidade entre versões.
+`image.fit`, `widget` e `plugin` são opcionais ao ler estados antigos (assumem `cover` e listas vazias). O formato é interno e sem promessa de compatibilidade entre versões.

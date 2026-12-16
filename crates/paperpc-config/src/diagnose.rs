@@ -47,6 +47,17 @@ impl fmt::Display for Diagnosis {
     }
 }
 
+fn summary(config: &super::Config) -> String {
+    format!(
+        "schema_version = {}, theme.mode = {}, image.fit = {}, widgets = [{}], plugins = [{}]",
+        config.schema_version,
+        config.theme.mode.as_str(),
+        config.image.fit.as_str(),
+        config.widgets.enabled.join(", "),
+        config.plugins.enabled.join(", ")
+    )
+}
+
 /// Compara o estado ativo com a fonte (se indicada) sem alterar nenhum deles.
 pub fn diagnose(store_path: &Path, source: Option<&Path>) -> Diagnosis {
     let store = ConfigStore::new(store_path);
@@ -61,12 +72,7 @@ pub fn diagnose(store_path: &Path, source: Option<&Path>) -> Diagnosis {
 
     match store.current() {
         Ok(Some(config)) => {
-            diagnosis.active = Some(format!(
-                "schema_version = {}, theme.mode = {}, image.fit = {}",
-                config.schema_version,
-                config.theme.mode.as_str(),
-                config.image.fit.as_str()
-            ));
+            diagnosis.active = Some(summary(&config));
         }
         Ok(None) => {
             diagnosis
@@ -79,20 +85,9 @@ pub fn diagnose(store_path: &Path, source: Option<&Path>) -> Diagnosis {
     if let Some(source) = source {
         match super::validate_file(source) {
             Ok(config) => {
-                diagnosis.source = Some(format!(
-                    "{} — schema_version = {}, theme.mode = {}, image.fit = {}",
-                    source.display(),
-                    config.schema_version,
-                    config.theme.mode.as_str(),
-                    config.image.fit.as_str()
-                ));
+                diagnosis.source = Some(format!("{} — {}", source.display(), summary(&config)));
                 if let Some(active) = &diagnosis.active {
-                    let expected = format!(
-                        "schema_version = {}, theme.mode = {}, image.fit = {}",
-                        config.schema_version,
-                        config.theme.mode.as_str(),
-                        config.image.fit.as_str()
-                    );
+                    let expected = summary(&config);
                     if active != &expected {
                         diagnosis
                             .warnings
@@ -159,6 +154,8 @@ mod tests {
                     mode: ThemeMode::Dark,
                 },
                 image: ImageConfig::default(),
+                widgets: crate::ActiveList::default(),
+                plugins: crate::ActiveList::default(),
             })
             .unwrap();
         let source = temp_path("match.lua");

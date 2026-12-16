@@ -115,11 +115,25 @@ impl Default for ImageConfig {
     }
 }
 
+/// Lista ordenada de identificadores de extensões ativas (widgets/plugins).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ActiveList {
+    pub enabled: Vec<String>,
+}
+
+impl ActiveList {
+    pub fn contains(&self, id: &str) -> bool {
+        self.enabled.iter().any(|item| item == id)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub schema_version: u32,
     pub theme: Theme,
     pub image: ImageConfig,
+    pub widgets: ActiveList,
+    pub plugins: ActiveList,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -350,11 +364,101 @@ fn parse_config(value: Value) -> Result<Config, ConfigError> {
         }
     };
 
+    let widgets = parse_active_list(&table, "widgets")?;
+    let plugins = parse_active_list(&table, "plugins")?;
+
     Ok(Config {
         schema_version,
         theme: Theme { mode },
         image,
+        widgets,
+        plugins,
     })
+}
+
+/// Valida uma lista de identificadores: tabela de sequência de textos, sem duplicados.
+fn parse_active_list(table: &mlua::Table, field: &str) -> Result<ActiveList, ConfigError> {
+    let value = table
+        .get::<Value>(field)
+        .map_err(|error| ConfigError::new(format!("{field}: {error}")))?;
+    let list = match value {
+        Value::Nil => return Ok(ActiveList::default()),
+        Value::Table(list) => list,
+        other => {
+            return Err(ConfigError::new(format!(
+                "{field} deve ser uma lista de identificadores (recebido {})",
+                type_name(&other)
+            )))
+        }
+    };
+
+    let length = list.raw_len();
+    if length > 256 {
+        return Err(ConfigError::new(format!(
+            "{field} excede o máximo de 256 entradas"
+        )));
+    }
+
+    let mut enabled: Vec<String> = Vec::with_capacity(length);
+    for index in 1..=length {
+        let value = list
+            .get::<Value>(index)
+            .map_err(|error| ConfigError::new(format!("{field}[{index}]: {error}")))?;
+        let text = match value {
+            Value::String(text) => text.to_str().map_err(|error| {
+                ConfigError::new(format!("{field}[{index}] não é UTF-8 válido: {error}"))
+            })?,
+            other => {
+                return Err(ConfigError::new(format!(
+                    "{field}[{index}] deve ser texto (recebido {})",
+                    type_name(&other)
+                )))
+            }
+        };
+        let id = text.as_ref();
+        if !is_extension_id(id) {
+            return Err(ConfigError::new(format!(
+                "{field}[{index}] é um identificador inválido: '{id}' (use minúsculas, dígitos, '-' e '_')"
+            )));
+        }
+        if enabled.iter().any(|item| item == id) {
+            return Err(ConfigError::new(format!(
+                "{field} contém o identificador duplicado '{id}'"
+            )));
+        }
+        enabled.push(id.to_owned());
+    }
+
+    // Rejeita chaves que não façam parte da sequência (1..=len).
+    // Nota: `raw_len` pode ser 0 apesar de existirem chaves; iterar `pairs`
+    // apanha esse caso e verifica cada índice.
+    let mut count = 0usize;
+    for entry in list.pairs::<Value, Value>() {
+        let (key, _) = entry.map_err(|error| ConfigError::new(format!("{field}: {error}")))?;
+        let is_index =
+            matches!(key, Value::Integer(index) if index >= 1 && (index as usize) <= length);
+        if !is_index {
+            return Err(ConfigError::new(format!(
+                "{field} deve ser uma lista de identificadores, sem chaves nomeadas"
+            )));
+        }
+        count += 1;
+    }
+    if count != length {
+        return Err(ConfigError::new(format!(
+            "{field} deve ser uma sequência contínua de identificadores"
+        )));
+    }
+
+    Ok(ActiveList { enabled })
+}
+
+pub(crate) fn is_extension_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-' || byte == b'_'
+        })
 }
 
 fn type_name(value: &Value) -> &'static str {
@@ -393,6 +497,8 @@ mod tests {
                     mode: ThemeMode::System,
                 },
                 image: ImageConfig::default(),
+                widgets: ActiveList::default(),
+                plugins: ActiveList::default(),
             }
         );
     }
@@ -434,6 +540,43 @@ mod tests {
                 .unwrap_or_else(|error| panic!("{example}: {error}"));
             assert_eq!(config.schema_version, SUPPORTED_SCHEMA_VERSION);
         }
+    }
+
+    #[test]
+    fn accepts_active_widget_and_plugin_lists() {
+        let config = validate_lua(
+            r#"return {
+                schema_version = 1,
+                theme = { mode = "dark" },
+                widgets = { "clock", "system-monitor" },
+                plugins = { "theme-engine" },
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(config.widgets.enabled, vec!["clock", "system-monitor"]);
+        assert_eq!(config.plugins.enabled, vec!["theme-engine"]);
+
+        let minimal = validate_lua(MINIMAL_CONFIG).unwrap();
+        assert!(minimal.widgets.enabled.is_empty());
+        assert!(minimal.plugins.enabled.is_empty());
+    }
+
+    #[test]
+    fn rejects_invalid_active_lists() {
+        for source in [
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widgets = "clock" }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widgets = { "Clock" } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widgets = { "clock", "clock" } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widgets = { 1 } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, plugins = { name = "x" } }"#,
+        ] {
+            assert!(validate_lua(source).is_err(), "devia rejeitar: {source}");
+        }
+        // Lista vazia é válida.
+        assert!(validate_lua(
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widgets = {} }"#
+        )
+        .is_ok());
     }
 
     #[test]

@@ -37,9 +37,11 @@ cargo run -p paperpc -- config apply config.lua
 cargo run -p paperpc -- config show
 cargo run -p paperpc -- config watch config.lua
 cargo run -p paperpc -- config doctor config.lua
+cargo run -p paperpc -- config tree
+cargo run -p paperpc -- config enable widget clock
 cargo run -p paperpc -- image preview imagem.bmp
 ```
 
 Exemplos de configuração: `examples/minimal.lua` e `examples/dark-contain.lua`.
 
-O workspace inclui a fundação e o ciclo de configuração Lua (`schema_version = 1`, `theme.mode` em `system`, `light` ou `dark`, e `image.fit` opcional em `cover` ou `contain`): validação isolada num Job Object, aplicação do estado ativo e manutenção da última configuração válida quando uma nova falha. `PAPERPC_CONFIG_PATH` escolhe o ficheiro de estado. Existe uma janela GDI de pré-visualização de BMP por 2 s (640×360, com recorte sem distorção), com pausa de desenho quando oculta ou em fullscreen. Ainda não há wallpaper, overlay, widgets ou hot reload.
+O workspace inclui a fundação e o ciclo de configuração Lua (`schema_version = 1`, `theme.mode` em `system`, `light` ou `dark`, `image.fit` opcional em `cover` ou `contain`, e listas opcionais `widgets`/`plugins` de ids ativos): validação isolada num Job Object, aplicação do estado ativo, gestão de widgets/plugins ativos (`config enable/disable/tree`) e manutenção da última configuração válida quando uma nova falha. `PAPERPC_CONFIG_PATH` escolhe o ficheiro de estado. Existe uma janela GDI de pré-visualização de BMP por 2 s (640×360, com recorte sem distorção), com pausa de desenho quando oculta ou em fullscreen. Ainda não há wallpaper, overlay, widgets ou hot reload.

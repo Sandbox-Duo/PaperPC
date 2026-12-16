@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 16
+current_turn: 17
 branch: personalizacao
 completed:
   - "Inspecionadas as referências públicas e corrigida a atribuição de Lua ao Hyprland."
@@ -27,9 +27,11 @@ completed:
   - "Criados exemplos validados por teste: examples/minimal.lua e examples/dark-contain.lua."
   - "Organização do conhecimento: docs/project-map.md, docs/commands.md, docs/branches/integration.md."
   - "Modelo declarativo de widgets em paperpc-core::widget: WidgetId, Capability, Permissions, WidgetManifest, activate, WidgetState, contain_failure e should_draw; 6 testes. ADR 0011."
-  - "Testes: 9 na CLI, 27 em paperpc-config, 10 em paperpc-core e 16 em paperpc-platform-windows; `cargo test --workspace` e `cargo fmt --all -- --check` passam."
+  - "Schema: listas opcionais `widgets`/`plugins` (sequência de ids, sem duplicados, máx. 256) e estado ativo com linhas `widget=`/`plugin=`; retrocompatível. ADR 0012."
+  - "Gestão: ConfigStore::enable/disable para widget/plugin (idempotente, via apply) e CLI `config enable|disable <widget|plugin> <id>` e `config tree`."
+  - "Testes: 10 na CLI, 33 em paperpc-config, 10 em paperpc-core e 16 em paperpc-platform-windows; `cargo test --workspace` e `cargo fmt --all -- --check` passam."
   - "Validação manual: config apply/show/validate/doctor, help/version, `image preview` e `config watch` com alteração real do ficheiro."
-  - "Atualizados PaperPC.md, README.md, docs/architecture.md, docs/project-map.md, docs/commands.md, docs/branches/integration.md e ADRs 0002-0011."
+  - "Atualizados PaperPC.md, README.md, docs/architecture.md, docs/project-map.md, docs/commands.md, docs/branches/integration.md e ADRs 0002-0012."
 branches:
   personalizacao:
     owner: "agente"
@@ -65,6 +67,8 @@ decisions:
   - "Diagnóstico (`config doctor`) não é isolado: só lê estado e valida a fonte via validate_file; não aplica nem escreve."
   - "Conhecimento organizado em docs/project-map.md (índice), docs/commands.md (CLI/schema) e docs/branches/integration.md (fronteira entre branches)."
   - "Widgets começam pelo domínio declarativo (ADR 0011); UI/rendering de widgets pertence à frente de rendering."
+  - "Widgets/plugins ativos são listas declarativas no schema e no estado (ADR 0012); enable/disable só altera o estado, não carrega código."
+  - "Visualização da configuração ativa em texto estruturado (`config tree`); não há UI gráfica."
 known_issues:
   - "Job Object não nega ficheiros/rede; a contenção de acesso depende da remoção de APIs Lua."
   - "Um processo que retenha o lock mais de 2 s faz futuras aplicações falharem com erro explícito."
@@ -73,7 +77,8 @@ known_issues:
   - "Protótipo GDI suporta apenas BMP; Cover pode cortar conteúdo e Contain não é escolhível por UI."
   - "Testes de pausa usam factos injectados, não uma janela real minimizada; janela não é Send/Sync."
   - "Trabalho paralelo em branches exige integração via PR; `personalizacao` não altera renderização GPU e `wallpapers-gpu-system` não altera configuração."
-  - "Existe modelo de widgets (id, capacidades, permissões, falha contida, gate de desenho), mas não há UI, carregador, rendering nem persistência de widgets."
+  - "Existe modelo de widgets (id, capacidades, permissões, falha contida, gate de desenho) e listas ativas `widgets`/`plugins`, mas não há UI, carregador, rendering, verificação de existência nem permissões ligadas ao schema."
+  - "`config enable/disable` não valida se o widget/plugin existe; só valida o formato do id e exige estado ativo."
   - "`Capability`/`Permissions` são regras declarativas: não demonstram isolamento em runtime."
   - "A construção exige compilador C e Windows; ainda não existe wallpaper, overlay, plugins ou taskbar."
-next_prompt: "Rever/integrar PRs do branch de rendering (`wallpapers-gpu-system`/`windows-gpu-system`) e definir o primeiro widget real quando houver UI/superfície."
+next_prompt: "Definir o registo/catálogo de widgets e um validador de ids ativos; rever/integrar PRs do branch de rendering (`wallpapers-gpu-system`/`windows-gpu-system`) quando existirem."
