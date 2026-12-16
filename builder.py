@@ -1,0 +1,366 @@
+#!/usr/bin/env python3
+"""Builder completo do PaperPC para pacotes de release do GitHub.
+
+Executa validacao (`cargo fmt`/`cargo test`), compila em release e cria em
+`dist/github/`:
+
+- `PaperPC-<versao>-windows-x64-portable.zip` (executavel + docs + exemplos)
+- `PaperPC-<versao>-source.zip` (codigo-fonte do repositorio)
+- `PaperPC.exe` (executavel isolado)
+- `SHA256SUMS.txt`
+- `PaperPC-<versao>-release-notes.md`
+- `latest.json` (metadados/manifest para atualizacoes futuras)
+
+Usa apenas a biblioteca standard do Python 3.14; o `builder.bat` cria/usa
+`.venv` com o Python 3.14 do utilizador antes de chamar este ficheiro.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import zipfile
+from pathlib import Path
+
+if sys.version_info[:2] != (3, 14):
+    raise SystemExit(
+        "builder.py tem de ser executado com Python 3.14 (usa builder.bat). "
+        f"Versao atual: {sys.version_info.major}.{sys.version_info.minor}"
+    )
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # pragma: no cover
+    raise SystemExit("tomllib indisponivel; Python 3.11+ e necessario")
+
+
+ROOT = Path(__file__).resolve().parent
+DIST_DIR = ROOT / "dist" / "github"
+PAPERPC_DIR = ROOT / "apps" / "paperpc"
+CARGO_TOML = ROOT / "Cargo.toml"
+TARGET_EXE = ROOT / "target" / "release" / "paperpc.exe"
+
+
+def log(message: str) -> None:
+    print(f"[builder] {message}", flush=True)
+
+
+def run(command: list[str], *, cwd: Path = ROOT, capture: bool = False) -> str:
+    log("$ " + " ".join(command))
+    completed = subprocess.run(
+        command,
+        cwd=str(cwd),
+        check=False,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        stdout=subprocess.PIPE if capture else None,
+        stderr=subprocess.STDOUT if capture else None,
+    )
+    if completed.returncode != 0:
+        if capture and completed.stdout:
+            print(completed.stdout)
+        raise SystemExit(f"[builder] comando falhou ({completed.returncode}): {' '.join(command)}")
+    return (completed.stdout or "").strip() if capture else ""
+
+
+def read_version() -> str:
+    with CARGO_TOML.open("rb") as handle:
+        manifest = tomllib.load(handle)
+    version = manifest.get("workspace", {}).get("package", {}).get("version")
+    if not isinstance(version, str) or not version.strip():
+        raise SystemExit("[builder] nao foi possivel ler a versao do workspace em Cargo.toml")
+    return version.strip()
+
+
+def git_info() -> dict[str, object]:
+    def git(*args: str) -> str:
+        try:
+            return run(["git", *args], capture=True)
+        except SystemExit:
+            return ""
+
+    commit = git("rev-parse", "HEAD")
+    short = git("rev-parse", "--short", "HEAD")
+    branch = git("rev-parse", "--abbrev-ref", "HEAD")
+    status = git("status", "--porcelain")
+    remote = git("remote", "get-url", "origin")
+    return {
+        "commit": commit,
+        "short_commit": short,
+        "branch": branch,
+        "dirty": bool(status),
+        "remote": remote,
+    }
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def add_file_to_zip(
+    archive: zipfile.ZipFile,
+    source: Path,
+    arcname: str,
+    *,
+    compresslevel: int = 9,
+) -> None:
+    info = zipfile.ZipInfo.from_file(source, arcname)
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.compress_level = compresslevel
+    with source.open("rb") as src, archive.open(info, "w") as dst:
+        shutil.copyfileobj(src, dst, length=1024 * 1024)
+
+
+def write_bytes_to_zip(archive: zipfile.ZipFile, arcname: str, data: bytes) -> None:
+    info = zipfile.ZipInfo(arcname, date_time=time.localtime()[:6])
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.compress_level = 9
+    archive.writestr(info, data)
+
+
+def create_portable_zip(version: str, output: Path) -> list[str]:
+    prefix = f"PaperPC-{version}-windows-x64"
+    entries: list[str] = []
+    readme = f"""PaperPC {version} (Windows x64 portatil)
+=========================================
+
+1. Extrai este ZIP para uma pasta, por exemplo C:\\PaperPC.
+2. Executa PaperPC.exe (nao abre janela de consola).
+3. A bandeja permite reabrir a janela e sair. System Tray/Auto Run/Start Minimized
+   podem ser configurados na pagina Configuracao.
+4. Wallpapers em pasta/imagem/MP4 e efeitos WGSL estao na aba Wallpapers.
+   Exemplos de configuracao Lua estao em examples/.
+
+Requisitos: Windows 10/11 x64 com WebView2 Runtime (Notchtiva/
+WindowsNoBarHelper), Windows Media Foundation e Media Feature Pack para MP4.
+O RePKG nao esta incluido; e opcional e instalado localmente pelo utilizador.
+Os shaders .dxs/cenas proprietarias do Wallpaper Engine nao sao suportados.
+
+Notas: nao ha instalador; a aplicacao e portatil. Para auto-arranque usa a
+opcao Auto Run na UI (regista HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run).
+"""
+    with zipfile.ZipFile(output, "w", allowZip64=True) as archive:
+        add_file_to_zip(archive, TARGET_EXE, f"{prefix}/PaperPC.exe")
+        write_bytes_to_zip(archive, f"{prefix}/LEIA-ME.txt", readme.encode("utf-8"))
+        entries.append("LEIA-ME.txt")
+        for relative in [
+            "README.md",
+            "PaperPC.md",
+            "crates/notchtiva-embedded/SOURCE-NOTICE.md",
+        ]:
+            source = ROOT / relative
+            if source.is_file():
+                target_name = (
+                    "NOTCHTIVA-SOURCE-NOTICE.md"
+                    if relative.endswith("SOURCE-NOTICE.md")
+                    else relative
+                )
+                add_file_to_zip(archive, source, f"{prefix}/{target_name}")
+                entries.append(target_name)
+        # Inclui toda a documentacao e exemplos existentes.
+        for folder, arc_folder in [(ROOT / "docs", "docs"), (ROOT / "examples", "examples")]:
+            if not folder.is_dir():
+                continue
+            for path in sorted(folder.rglob("*")):
+                if not path.is_file():
+                    continue
+                arc = f"{prefix}/{arc_folder}/{path.relative_to(folder).as_posix()}"
+                add_file_to_zip(archive, path, arc)
+                entries.append(f"{arc_folder}/{path.relative_to(folder).as_posix()}")
+    log(f"Pacote portatil criado: {output.name} ({len(entries)} ficheiros)")
+    return entries
+
+
+def repo_files() -> list[Path]:
+    """Lista ficheiros do projeto (inclui alteracoes ainda nao commitadas)."""
+    output = run(["git", "ls-files", "--cached", "--others", "--exclude-standard"], capture=True)
+    files: list[Path] = []
+    for line in output.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        path = ROOT / Path(line)
+        if not path.is_file():
+            continue
+        rel = path.relative_to(ROOT).as_posix()
+        if rel.startswith((".git/", "target/", ".venv/", "dist/")) or "/node_modules/" in rel:
+            continue
+        files.append(path)
+    return sorted(set(files))
+
+
+def create_source_zip(version: str, output: Path) -> int:
+    prefix = f"PaperPC-{version}"
+    files = repo_files()
+    with zipfile.ZipFile(output, "w", allowZip64=True) as archive:
+        for path in files:
+            rel = path.relative_to(ROOT).as_posix()
+            add_file_to_zip(archive, path, f"{prefix}/{rel}")
+    log(f"Pacote de codigo-fonte criado: {output.name} ({len(files)} ficheiros)")
+    return len(files)
+
+
+def create_release_notes(
+    version: str,
+    git: dict[str, object],
+    assets: list[dict[str, object]],
+    output: Path,
+) -> None:
+    asset_lines = "\n".join(
+        f"- `{asset['name']}` ({asset['size']} bytes, SHA256 `{asset['sha256']}`)"
+        for asset in assets
+    )
+    text = f"""# PaperPC {version}
+
+Branch: `{git.get('branch') or 'desconhecida'}` · commit `{git.get('short_commit') or '?'}`
+
+## Pacotes
+{asset_lines}
+
+## Destaques
+- Host WebView2/Tauri unico no processo PaperPC para Notchtiva (Voice to Text) e WindowsNoBarHelper (borda, topmost, lixeira, captura).
+- Wallpaper GPU por monitor com BMP/PNG/JPEG e MP4 (Media Foundation) + audio opcional, placement fill/fit/stretch/center/span, FPS/qualidade/GPU/som e 20 efeitos WGSL proprios.
+- Aba **Wallpapers** dedicada, opcoes Lua `wallpaper = {{ ... }}`, definicoes gerais (Auto Run, System Tray, Start Minimized, Hardware Acceleration, Auto Update, Language & Theme, Reset Settings).
+- Bandeja corrigida (abrir/sair/clique), release sem consola e wallpaper mantem-se visivel em "Mostrar area de trabalho" (Win+D).
+- Wallpaper permanece por cima do desktop enquanto o desktop estiver em primeiro plano e volta para tras das janelas quando outra aplicacao e ativada.
+
+## Limitacoes conhecidas
+- Auto Update persiste a preferencia, mas ainda sem feed/instalador automatico configurado.
+- Shaders `.dxs`/DXBC e runtime de cenas proprietarias do Wallpaper Engine continuam fora do suporte.
+- Traducao English e tema claro cobrem as superficies principais; restantes paginas herdadas e revisao visual completa ficam pendentes.
+- Sem sandbox de ficheiros/rede; RePKG e externo e opcional.
+
+## Verificacao
+- `cargo fmt --all -- --check`
+- `cargo test --workspace`
+- `cargo build --release -p paperpc`
+
+Versao gerada pelo `builder.py` com Python `{sys.version.split()[0]}`.
+"""
+    output.write_text(text, encoding="utf-8")
+    log(f"Notas de release criadas: {output.name}")
+
+
+def write_checksums(output_dir: Path) -> None:
+    sums_path = output_dir / "SHA256SUMS.txt"
+    lines: list[str] = []
+    for path in sorted(output_dir.iterdir()):
+        if not path.is_file() or path.name == "SHA256SUMS.txt":
+            continue
+        lines.append(f"{sha256_file(path)}  {path.name}")
+    sums_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    log(f"Checksums criados: {sums_path.name}")
+
+
+def build_packages(version: str, output_dir: Path) -> None:
+    if output_dir.exists():
+        shutil.rmtree(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    portable = output_dir / f"PaperPC-{version}-windows-x64-portable.zip"
+    create_portable_zip(version, portable)
+
+    source = output_dir / f"PaperPC-{version}-source.zip"
+    create_source_zip(version, source)
+
+    raw_exe = output_dir / "PaperPC.exe"
+    shutil.copy2(TARGET_EXE, raw_exe)
+
+    git = git_info()
+    generated_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    rustc = ""
+    try:
+        rustc = run(["rustc", "--version"], capture=True)
+    except SystemExit:
+        rustc = "desconhecido"
+
+    asset_paths = [portable, source, raw_exe]
+    assets = [
+        {
+            "name": path.name,
+            "size": path.stat().st_size,
+            "sha256": sha256_file(path),
+        }
+        for path in asset_paths
+    ]
+
+    manifest = {
+        "name": "PaperPC",
+        "version": version,
+        "tag": f"v{version}",
+        "generated_at": generated_at,
+        "python": sys.version.split()[0],
+        "rustc": rustc,
+        "branch": git.get("branch"),
+        "commit": git.get("commit"),
+        "short_commit": git.get("short_commit"),
+        "dirty": git.get("dirty"),
+        "remote": git.get("remote"),
+        "assets": assets,
+    }
+    manifest_path = output_dir / "latest.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    log(f"Manifest criado: {manifest_path.name}")
+
+    create_release_notes(version, git, assets, output_dir / f"PaperPC-{version}-release-notes.md")
+    write_checksums(output_dir)
+
+    log("Pacotes GitHub completos:")
+    for path in sorted(output_dir.iterdir()):
+        if path.is_file():
+            log(f"  - {path.relative_to(ROOT)} ({path.stat().st_size / 1024:.1f} KiB)")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Builder de pacotes GitHub do PaperPC")
+    parser.add_argument("--skip-tests", action="store_true", help="nao correr cargo test")
+    parser.add_argument("--skip-build", action="store_true", help="nao compilar release (reutiliza exe)")
+    parser.add_argument("--skip-fmt", action="store_true", help="nao correr cargo fmt --check")
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=DIST_DIR,
+        help=f"pasta de saida (por omissao: {DIST_DIR})",
+    )
+    parser.add_argument("--version", help="versao a usar no nome dos pacotes (por omissao: Cargo.toml)")
+    args = parser.parse_args()
+
+    if sys.platform != "win32":
+        raise SystemExit("[builder] este builder gera pacotes Windows x64 e deve correr no Windows")
+
+    log(f"Python: {sys.executable} ({sys.version.split()[0]})")
+    log(f"Projeto: {ROOT}")
+    version = args.version or read_version()
+    log(f"Versao: {version}")
+
+    if not args.skip_fmt:
+        run(["cargo", "fmt", "--all", "--", "--check"])
+    if not args.skip_tests:
+        run(["cargo", "test", "--workspace"])
+    if not args.skip_build:
+        run(["cargo", "build", "--release", "-p", "paperpc"])
+
+    if not TARGET_EXE.is_file():
+        raise SystemExit(
+            f"[builder] executavel release em falta: {TARGET_EXE}. "
+            "Corre `cargo build --release -p paperpc` ou remove --skip-build."
+        )
+
+    build_packages(version, args.output_dir)
+    log("Concluido.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -22,14 +22,15 @@ use windows_sys::Win32::UI::HiDpi::{
     SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
-    GetForegroundWindow, GetWindowLongPtrW, GetWindowLongW, GetWindowRect, IsIconic, PeekMessageW,
-    PostMessageW, PostQuitMessage, RegisterClassExW, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    TranslateMessage, CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, GWLP_USERDATA,
-    GWL_STYLE, HWND_BOTTOM, PM_REMOVE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetAncestor, GetClassNameW,
+    GetClientRect, GetForegroundWindow, GetWindowLongPtrW, GetWindowLongW, GetWindowRect, IsIconic,
+    PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, TranslateMessage, CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, GA_ROOT,
+    GWLP_USERDATA, GWL_EXSTYLE, GWL_STYLE, HWND_BOTTOM, HWND_TOPMOST, PM_REMOVE, SC_MINIMIZE,
+    SIZE_MINIMIZED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
     SW_SHOWNOACTIVATE, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_NCCREATE, WM_NCDESTROY, WM_QUIT,
-    WM_SIZE, WNDCLASSEXW, WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW,
-    WS_POPUP, WS_THICKFRAME, WS_VISIBLE,
+    WM_SIZE, WM_SYSCOMMAND, WNDCLASSEXW, WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_OVERLAPPEDWINDOW, WS_POPUP, WS_THICKFRAME, WS_VISIBLE,
 };
 
 use crate::image::{Fit, StaticImage};
@@ -205,6 +206,36 @@ pub fn collect_power() -> PowerState {
     )
 }
 
+fn window_class_name(hwnd: HWND) -> Option<String> {
+    if hwnd.is_null() {
+        return None;
+    }
+    let mut buffer = [0u16; 64];
+    let length = unsafe { GetClassNameW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32) };
+    if length <= 0 {
+        return None;
+    }
+    Some(String::from_utf16_lossy(&buffer[..length as usize]))
+}
+
+fn is_desktop_window(hwnd: HWND) -> bool {
+    if hwnd.is_null() {
+        return false;
+    }
+    let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
+    let root = if root.is_null() { hwnd } else { root };
+    matches!(
+        window_class_name(root).as_deref(),
+        Some("Progman" | "WorkerW" | "SHELLDLL_DefView" | "SysListView32")
+    )
+}
+
+fn is_wallpaper_window(hwnd: HWND) -> bool {
+    let ex = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
+    let mask = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+    ex & mask == mask
+}
+
 fn geometry_flag(hwnd: HWND) -> Option<&'static AtomicBool> {
     let pointer = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const AtomicBool;
     if pointer.is_null() {
@@ -263,6 +294,21 @@ unsafe extern "system" fn window_proc(
             PostQuitMessage(0);
             0
         }
+        WM_SYSCOMMAND
+            if is_wallpaper_window(hwnd) && (wparam as u32 & 0xFFF0) == (SC_MINIMIZE & 0xFFF0) =>
+        {
+            // Manter o wallpaper visível em "Mostrar área de trabalho"/minimizar tudo.
+            0
+        }
+        WM_SIZE if is_wallpaper_window(hwnd) && wparam as u32 == SIZE_MINIMIZED => {
+            if let Some(flag) = geometry_flag(hwnd) {
+                flag.store(true, Ordering::Release);
+            }
+            unsafe {
+                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
+            0
+        }
         WM_DISPLAYCHANGE | WM_SIZE => {
             if let Some(flag) = geometry_flag(hwnd) {
                 flag.store(true, Ordering::Release);
@@ -312,6 +358,7 @@ pub fn collect_visibility_with_pause(hwnd: HWND, user_paused: bool) -> Visibilit
         let mut rect = RECT::default();
         let fullscreen = if foreground.is_null()
             || foreground == hwnd
+            || is_desktop_window(foreground)
             || unsafe { GetWindowRect(foreground, &mut rect) } == 0
         {
             false
@@ -345,6 +392,8 @@ pub fn collect_visibility_with_pause(hwnd: HWND, user_paused: bool) -> Visibilit
 /// Janela simples para o protótipo de imagem estática.
 pub struct Window {
     hwnd: HWND,
+    is_wallpaper: bool,
+    wallpaper_topmost: AtomicBool,
 }
 
 impl Window {
@@ -397,7 +446,11 @@ impl Window {
             ));
         }
 
-        Ok(Self { hwnd })
+        Ok(Self {
+            hwnd,
+            is_wallpaper: false,
+            wallpaper_topmost: AtomicBool::new(false),
+        })
     }
 
     pub fn handle(&self) -> HWND {
@@ -531,7 +584,56 @@ impl Window {
         unsafe {
             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         }
-        Ok(Self { hwnd })
+        Ok(Self {
+            hwnd,
+            is_wallpaper: true,
+            wallpaper_topmost: AtomicBool::new(false),
+        })
+    }
+
+    /// Depois de "Mostrar área de trabalho" (Win+D / botão da taskbar), o
+    /// desktop fica em primeiro plano e cobre a janela de wallpaper normal.
+    /// Enquanto o desktop for a janela foreground, o wallpaper passa
+    /// temporariamente a topmost para continuar visível; assim que outra
+    /// aplicação fica em primeiro plano, volta a HWND_BOTTOM (não topmost)
+    /// para não tapar janelas. Não usa WorkerW/Progman nem altera a order de
+    /// outras janelas.
+    fn keep_above_desktop(&self) {
+        if !self.is_wallpaper {
+            return;
+        }
+        let foreground = unsafe { GetForegroundWindow() };
+        let desktop_visible = is_desktop_window(foreground);
+        let is_topmost = self.wallpaper_topmost.load(Ordering::Acquire);
+        if desktop_visible {
+            if !is_topmost {
+                unsafe {
+                    let _ = SetWindowPos(
+                        self.hwnd,
+                        HWND_TOPMOST,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                    );
+                }
+                self.wallpaper_topmost.store(true, Ordering::Release);
+            }
+        } else if is_topmost {
+            unsafe {
+                let _ = SetWindowPos(
+                    self.hwnd,
+                    HWND_BOTTOM,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+            }
+            self.wallpaper_topmost.store(false, Ordering::Release);
+        }
     }
 
     fn paint_with(&self, image: &StaticImage, fit: Fit) -> Result<(), String> {
@@ -704,6 +806,8 @@ impl Window {
                     DispatchMessageW(&message);
                 }
             }
+
+            self.keep_above_desktop();
 
             if !prepare()? {
                 return Ok(cycle.into_stats(started.elapsed()));

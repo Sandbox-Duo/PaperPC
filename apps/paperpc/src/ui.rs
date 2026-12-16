@@ -50,6 +50,7 @@ struct TrayMenu {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Home,
+    Wallpapers,
     Widgets,
     Plugins,
     Settings,
@@ -82,6 +83,7 @@ enum CatalogScope {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum UiIcon {
     Home,
+    Wallpaper,
     Grid,
     Plugins,
     Settings,
@@ -615,6 +617,11 @@ impl SettingsApp {
             );
             let tabs = [
                 (Page::Home, UiIcon::Home, self.tr("Início", "Home")),
+                (
+                    Page::Wallpapers,
+                    UiIcon::Wallpaper,
+                    self.tr("Wallpapers", "Wallpapers"),
+                ),
                 (Page::Widgets, UiIcon::Grid, "Widgets"),
                 (Page::Plugins, UiIcon::Plugins, "Plugins"),
                 (
@@ -1313,6 +1320,44 @@ impl SettingsApp {
         ui.add_space(14.0);
     }
 
+    fn show_wallpapers(&mut self, ui: &mut egui::Ui) {
+        let en = self.settings.is_english();
+        let status = self.wallpaper_status.clone();
+        page_heading(
+            ui,
+            if en {
+                "DESKTOP"
+            } else {
+                "AMBIENTE DE TRABALHO"
+            },
+            "Wallpapers",
+            if en {
+                "Images, MP4 video, WGSL effects and display options."
+            } else {
+                "Imagens, vídeo MP4, efeitos WGSL e opções de monitor."
+            },
+            if status.active() {
+                if status.paused {
+                    if en {
+                        "PAUSED"
+                    } else {
+                        "PAUSADO"
+                    }
+                } else if en {
+                    "ACTIVE"
+                } else {
+                    "ATIVO"
+                }
+            } else if en {
+                "STOPPED"
+            } else {
+                "PARADO"
+            },
+        );
+        ui.add_space(20.0);
+        self.show_wallpaper_controls(ui);
+    }
+
     fn show_settings(&mut self, ui: &mut egui::Ui) {
         page_heading(
             ui,
@@ -1327,7 +1372,6 @@ impl SettingsApp {
         );
         ui.add_space(20.0);
         self.show_app_settings(ui);
-        self.show_wallpaper_controls(ui);
 
         match &self.state {
             ConfigState::Missing => {
@@ -2157,6 +2201,22 @@ fn paint_ui_icon(painter: &egui::Painter, rect: egui::Rect, icon: UiIcon, color:
             ]);
             line(vec![p(0.42, 0.88), p(0.42, 0.60), p(0.58, 0.60)]);
         }
+        UiIcon::Wallpaper => {
+            painter.rect_stroke(
+                egui::Rect::from_min_max(p(0.10, 0.16), p(0.90, 0.84)),
+                CornerRadius::same(2),
+                stroke,
+                egui::StrokeKind::Inside,
+            );
+            painter.circle_filled(p(0.68, 0.36), unit * 0.075, color);
+            line(vec![
+                p(0.16, 0.74),
+                p(0.38, 0.50),
+                p(0.54, 0.64),
+                p(0.68, 0.46),
+                p(0.86, 0.72),
+            ]);
+        }
         UiIcon::Grid | UiIcon::GridLayout => {
             let r = CornerRadius::same(1);
             for (x1, y1, x2, y2) in [
@@ -2912,6 +2972,7 @@ impl eframe::App for SettingsApp {
                                 ui.set_min_width(ui.available_width());
                                 match self.page {
                                     Page::Home => self.show_home(ui),
+                                    Page::Wallpapers => self.show_wallpapers(ui),
                                     Page::Widgets => self.show_widgets(ui),
                                     Page::Plugins => self.show_plugins(ui),
                                     Page::Settings => self.show_settings(ui),

@@ -53,6 +53,12 @@ Notchtiva e WindowsNoBarHelper usam o mesmo host Tauri/WebView2 embutido no proc
 
 O comando `render wallpaper` cria uma janela `WS_POPUP` não ativável por monitor, dimensionada com coordenadas DPI-aware. Reutiliza a política `Active`/`Reduced`/`Paused` e permanece ativa até Ctrl+C; `--duration 3` é útil para um smoke test. O overlay fica no fundo da ordem Z, pode cobrir os ícones, não é gerido pela UI/bandeja e não altera o wallpaper persistente do Windows. Aceita BMP/PNG/JPEG e MP4 (Media Foundation); `.dxs`/cenas proprietárias do Wallpaper Engine continuam fora do suporte.
 
+## Builder de pacotes GitHub
+
+`builder.bat` cria/usa `.venv` com Python 3.14 e chama `builder.py`, que valida (`cargo fmt --check`), testa (`cargo test --workspace`), compila release e gera em `dist/github/` o pacote portátil (`PaperPC-<versao>-windows-x64-portable.zip`), o código-fonte (`PaperPC-<versao>-source.zip`), `PaperPC.exe`, `latest.json`, notas de release e `SHA256SUMS.txt`. Opções: `--skip-fmt`, `--skip-tests`, `--skip-build`, `--output-dir`, `--version`.
+
+A aba **Wallpapers** na UI contém os controlos de wallpaper; a página **Configuração** contém as definições gerais da aplicação, aparência e Material Lab.
+
 ## Variáveis de ambiente
 
 | Variável | Por omissão | Uso |

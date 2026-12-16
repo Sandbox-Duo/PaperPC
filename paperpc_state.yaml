@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 49
+current_turn: 50
 branch: liquid-glass-ui
 
 status:
@@ -13,6 +13,9 @@ status:
     - "Plugin Notchtiva embutido: teclado no overlay corrigido, aba Voice to Text (`SpeechRecognizer`, toggle/hold-to-talk, parcial/final, copiar/limpar) e personalização Lua de escala/alinhamento/offset/separadores/estilo/tema."
     - "Widget WindowsNoBarHelper em React: painel lateral configurável (lado, tamanho, fonte), lançadores/ícones configuráveis, `ShellExecuteW`, lixeira por arrastar com `SHFileOperationW`/`FOF_ALLOWUNDO`, abrir/esvaziar lixeira (`SHEmptyRecycleBinW` com confirmação) e última captura de ecrã."
     - "Wallpaper GPU persistente por monitor com imagens BMP/PNG/JPEG e vídeo MP4/M4V/MOV (Windows Media Foundation RGB32→RGBA em loop) e áudio de vídeo opcional via `Windows.Media.Playback.MediaPlayer` com volume; overlay não altera resolução nem wallpaper persistente do Windows."
+    - "Aba **Wallpapers** dedicada na navegação (ícone próprio) com todos os controlos de wallpaper, efeitos WGSL e RePKG; página Configuração focada nas definições gerais, aparência e Material Lab."
+    - "Wallpaper mantém-se visível e animado em Mostrar área de trabalho/Win+D: deteta desktop em foreground (`Progman`/`WorkerW`/`SHELLDLL_DefView`/`SysListView32`), usa `SetWindowPos(HWND_TOPMOST)` temporário sem WorkerW/Progman e repõe `HWND_BOTTOM` quando outra aplicação fica em foreground; `collect_visibility` ignora desktop como fullscreen e `WM_SYSCOMMAND SC_MINIMIZE`/`WM_SIZE SIZE_MINIMIZED` são tratados. Testado com BMP verde e MP4 (pixel do wallpaper visível em Win+D, restaurado atrás das janelas)."
+    - "Builder `builder.bat` + `builder.py` com `.venv` Python 3.14 (via py -3.14/C:\\Python314): corre fmt/test/build release e gera em `dist/github/` pacote portátil ZIP, source ZIP, PaperPC.exe isolado, notas de release, latest.json e SHA256SUMS; `dist/` e `.venv/` ignorados no git."
     - "Opções de wallpaper em Lua (`wallpaper = { path, display, placement, fps, quality, gpu, sound, volume, effect }`) e na UI: display todos/1..16, placement fill/fit/stretch/center/span (span usa união dos monitores), FPS 30/60/120/ilimitado (limite no loop), quality optimized/high/low (filtro linear/nearest), GPU auto/integrada/dedicada, som/volume, 20 efeitos WGSL próprios (`none`, `aurora`, `plasma`, `wave`, `ripple`, `kaleidoscope`, `crt`, `noir`, `neon`, `pixelate`, `vignette`, `mirror`, `chroma`, `drift`, `zoom`, `twilight`, `vhs`, `holo`, `dream`, `frost`) e botões Set wallpaper/Remove/Pause/Stop; configuração guardada no estado ativo e wallpaper configurado arranca ao abrir a UI."
     - "Análise do repositório local SPIRV-Cross-WallpaperEngine: snapshot upstream do SPIRV-Cross, apenas SPIR-V→GLSL/HLSL/MSL/JSON, sem DXBC nem WGSL; não integrado (`.dxs` continua fora do suporte). Efeitos próprios WGSL validados por naga em teste."
     - "Opções Lua validadas para `notchtiva`, `windows-no-bar-helper` e `wallpaper`, rejeitando chaves/valores/listas desconhecidos (incluindo chaves desconhecidas em `theme`/`image`/`wallpaper`); estado ativo serializa/relê todas as opções."
@@ -46,6 +49,8 @@ decisions:
   - "Efeitos de wallpaper são shaders WGSL próprios (20 variações) validados por naga; o SPIRV-Cross local é upstream puro (SPIR-V→GLSL/HLSL/MSL/JSON) e não foi integrado; `.dxs`/DXBC continua rejeitado (ADRs 0014/0024)."
   - "Definições gerais em `settings.json`; Auto Run usa apenas chave HKCU Run do utilizador actual e nunca pede elevação; Auto Update só persiste preferência sem feed/instalação automática nesta fatia."
   - "Build/execução habitual passa a ser release (`cargo build --release -p paperpc`), com `windows_subsystem=windows` para não mostrar consola; CLI tenta anexar consola pai preservando handles redirecionados."
+  - "Wallpaper em Win+D usa topmost temporário apenas enquanto o desktop é o foreground e volta a HWND_BOTTOM quando outra app é ativada; proibido WorkerW/Progman e sem alterar z-order de outras janelas. A aba Wallpapers centraliza wallpapers/RePKG."
+  - "Builder de release usa Python 3.14 em `.venv` e apenas biblioteca standard; os pacotes em `dist/github/` são artefactos locais ignorados no git."
   - "Opções Notchtiva/NoBar/outras propriedades do catálogo externo que exijam injection/hooks em processos alheios ou alteração de work area continuam rejeitadas."
 
 known_issues:
@@ -61,8 +66,15 @@ known_issues:
   - "O overlay GPU suporta BMP/PNG/JPEG/MP4; shaders `.dxs`/DXBC, cenas animadas e runtime do Wallpaper Engine continuam fora do suporte."
 
 last_change:
-  summary: "Implementa arranjos da bandeja/WindowsNoBarHelper (abrir/sair, topmost, hitbox 24px/4–80, estilo glass, noRedirectionBitmap, drag-drop validado), wallpaper MP4 com Media Foundation e áudio MediaPlayer, opções Lua/UI completas de wallpaper (display/placement/fps/quality/gpu/sound/volume/effect), 20 efeitos WGSL próprios, definições gerais da aplicação (Auto Run, System Tray, Start Minimized, Hardware Acceleration, Auto Update, Language & Theme, Reset Settings) e build release sem consola; análise do SPIRV-Cross local conclui que não traduz `.dxs`."
+  summary: "Adiciona aba Wallpapers dedicada, corrige wallpaper em Mostrar área de trabalho/Win+D (topmost temporário só com desktop foreground e volta a HWND_BOTTOM, sem WorkerW/Progman), adiciona builder.bat/builder.py com .venv Python 3.14 e geração de pacotes GitHub completos (portátil/source/exe/notas/latest.json/SHA256SUMS); actualiza README/docs/ADR 0025."
   files:
+    - "builder.bat"
+    - "builder.py"
+    - ".gitignore"
+    - "README.md"
+    - "docs/decisions/0025-wallpaper-show-desktop-and-builder.md"
+    - "apps/paperpc/src/ui.rs"
+    - "crates/paperpc-platform-windows/src/window.rs"
     - "apps/paperpc/src/app_settings.rs"
     - "apps/paperpc/src/main.rs"
     - "apps/paperpc/src/ui.rs"
@@ -96,6 +108,6 @@ last_change:
     - "docs/decisions/0024-wallpaper-mp4-effects-and-app-settings.md"
     - "PaperPC.md"
     - "paperpc_state.yaml"
-  tests: "cargo fmt --all -- --check e cargo test --workspace verdes (2 ignorados); naga valida os dois shaders WGSL; build release concluído. Smokes release: CLI config validate e render wallpaper MP4 (short.mp4) executam; UI NoBar mostra/oculta na borda, estilo novo capturado, ficheiro arrastado para lixeira movido; fechar com System Tray on esconde/processo alive e off termina; --minimized inicia oculto; wallpaper MP4 com efeito aurora+span e som=true arranca sem erro."
-  limitations: "Sem validação manual de todos os menus/ícones da bandeja, audição de áudio, tema claro completo/tradução total, Auto Update real (sem feed), shaders `.dxs`/runtime proprietário; artefacto Windows 7 não reproduzido, mitigado com noRedirectionBitmap/transparente/CSS inicial."
-  next_prompt: "Validar visualmente no ambiente do utilizador os arranjos (bandeja, lixeira, janela React sem artefacto), revisar tema claro e tradução, configurar feed/assinatura para Auto Update se desejado e continuar a personalização Lua/bases default sem aceitar hooks/injection; manter builds release."
+  tests: "cargo fmt --all -- --check e cargo test --workspace verdes (2 ignorados); naga valida os dois shaders WGSL; build release concluído via builder.bat. Smokes release: aba Wallpapers visível na UI; Win+D com BMP verde mantém wallpaper visível (pixel verde) e taskbar visível, e após restaurar volta atrás da janela; builder.bat criou/validou .venv Python 3.14.7 e gerou dist/github/{portable zip, source zip, PaperPC.exe, release notes, latest.json, SHA256SUMS}."
+  limitations: "Pacotes em dist/github não são enviados para o GitHub por falta de credenciais/release remoto; builder gera artefactos prontos a anexar. Continua sem feed/instalador Auto Update, sem `.dxs`/runtime proprietário, tradução/tema claro parciais. Aviso benigno 'Could not find platform independent libraries <prefix>' surge do Python 3.14 local ao criar .venv mas o venv funciona."
+  next_prompt: "Testar no ambiente do utilizador a aba Wallpapers, Win+D com vídeo/efeitos/multi-monitor, bandeja e tema claro; anexar dist/github a uma release GitHub; opcionalmente configurar feed/assinatura Auto Update e bases Lua default sem aceitar hooks/injection; manter builds release/builder."
