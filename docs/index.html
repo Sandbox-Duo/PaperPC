@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Documentação oficial do PaperPC: wallpapers, extensões, configuração Lua, instalação e compilação.">
+  <title>PaperPC — documentação</title>
+  <link rel="stylesheet" href="./assets/site.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./">PaperPC <span aria-hidden="true">/</span> Docs</a>
+    <nav class="languages" aria-label="Idioma">
+      <a href="./" aria-current="page">PT-PT</a>
+      <a href="./pt-BR/">PT-BR</a>
+      <a href="./en/">English</a>
+      <a href="./zh-CN/">中文</a>
+    </nav>
+  </header>
+  <div class="hero">
+    <div class="eyebrow">Documentação oficial · Windows 10/11</div>
+    <h1>Personaliza o ambiente de trabalho, com controlo.</h1>
+    <p class="lead">O PaperPC gere wallpapers animados, widgets e plugins no Windows. Este guia explica a instalação, as opções reais de configuração Lua, os limites de segurança e como compilar o projecto.</p>
+    <div class="hero-actions">
+      <a class="button primary" href="https://github.com/Sandbox-Duo/PaperPC/releases">Transferir versões</a>
+      <a class="button" href="https://github.com/Sandbox-Duo/PaperPC">Ver código-fonte</a>
+    </div>
+  </div>
+  <div class="layout">
+    <nav class="toc" aria-label="Nesta página">
+      <strong>Nesta página</strong>
+      <a href="#overview">Visão geral</a>
+      <a href="#install">Instalar e executar</a>
+      <a href="#features">Usar o PaperPC</a>
+      <a href="#lua">Configuração Lua</a>
+      <a href="#extensions">Extensões e templates</a>
+      <a href="#cli">CLI</a>
+      <a href="#limits">Segurança e limites</a>
+      <a href="#troubleshooting">Problemas comuns</a>
+    </nav>
+    <main>
+      <section id="overview">
+        <h2>Visão geral</h2>
+        <p>O PaperPC é uma aplicação Windows escrita em Rust. A interface egui inclui uma biblioteca local de wallpapers, controlos para reprodução por monitor, definições gerais, uma área de demonstração visual e um catálogo de extensões. O projecto está em desenvolvimento; consulta as notas da versão antes de actualizar.</p>
+        <ul>
+          <li>Wallpapers: BMP, PNG, JPEG, GIF animado e formatos de vídeo suportados pelos codecs do Windows Media Foundation.</li>
+          <li>Extensões reais: plugin <code>notchtiva</code> e widget <code>windows-no-bar-helper</code>; ambos começam desactivados.</li>
+          <li>Lua: configuração declarativa validada. Não é uma API de scripting para controlar todas as funções da aplicação.</li>
+        </ul>
+      </section>
+      <section id="install">
+        <h2>Instalar e executar</h2>
+        <h3>Requisitos</h3>
+        <ul>
+          <li>Windows 10/11 x64.</li>
+          <li>WebView2 Runtime para Notchtiva e WindowsNoBarHelper.</li>
+          <li>Codecs do Windows Media Foundation para reprodução de vídeo; a disponibilidade de formatos varia com os codecs instalados.</li>
+          <li>Rust stable e Cargo para compilar. Python 3.14 é necessário apenas para o builder de pacotes.</li>
+        </ul>
+        <h3>Versão publicada</h3>
+        <p>Transfere <code>PaperPC-Setup.exe</code> na página de versões e segue o assistente para escolher a pasta. O instalador guarda a localização seleccionada e as actualizações substituem os binários sem remover definições e personalizações em <code>%APPDATA%\PaperPC</code>. Só instala actualizações quando existe uma versão estável publicada e pede confirmação antes de actualizar.</p>
+        <h3>Compilar e abrir</h3>
+        <pre><code>cargo build --release -p paperpc
+.\target\release\paperpc.exe
+
+# Abrir a interface minimizada na bandeja
+.\target\release\paperpc.exe ui --minimized</code></pre>
+        <p>Para gerar os pacotes de release no Windows, executa <code>builder.bat</code>. O builder usa Python 3.14 e prepara o ambiente virtual local.</p>
+      </section>
+      <section id="features">
+        <h2>Usar o PaperPC</h2>
+        <h3>Wallpapers</h3>
+        <p>Na aba Wallpapers, usa <strong>Add wallpaper</strong> ou <strong>Add folder</strong> para criar a biblioteca local. Pesquisa, ordena e filtra os itens; selecciona um wallpaper para pré-visualizar e definir o ecrã, posicionamento, FPS, qualidade, GPU, som, volume e efeito WGSL. A janela ampliada reproduz o meio principal, incluindo GIF e vídeo.</p>
+        <p>O overlay pode ser pausado, retomado ou parado pela interface e pela bandeja. A biblioteca fica em <code>%APPDATA%\PaperPC\wallpapers-library.json</code>; remover uma entrada da biblioteca não apaga a origem. A conversão opcional de projectos Wallpaper Engine usa um RePKG instalado localmente, não distribuído com o PaperPC.</p>
+        <h3>Widgets, plugins e definições</h3>
+        <p>Activa apenas as extensões que queres usar. Notchtiva oferece opções de disposição, tema e separadores; WindowsNoBarHelper é um painel lateral com lançadores e atalhos de sistema. As definições gerais incluem arranque, bandeja, actualizações, idioma, aparência da interface e aceleração de hardware; estas preferências são guardadas separadamente da configuração Lua.</p>
+      </section>
+      <section id="lua">
+        <h2>Configuração Lua</h2>
+        <p>Um ficheiro Lua tem de devolver uma tabela com <code>schema_version = 1</code>. A configuração inválida é rejeitada e não substitui o estado válido. Usa os comandos <code>config validate</code> e <code>config apply</code> antes de depender de um ficheiro.</p>
+        <pre><code>return {
+  schema_version = 1,
+  theme = { mode = "system" },
+  image = { fit = "cover" },
+  wallpaper = {
+    path = "C:\\Users\\Ana\\Pictures\\wallpaper.mp4",
+    display = "all",
+    placement = "fill",
+    fps = 60,
+    quality = "optimized",
+    gpu = "auto",
+    sound = false,
+    volume = 50,
+    effect = "aurora"
+  },
+  widgets = {},
+  plugins = {}
+}</code></pre>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Campo</th><th>Valores e comportamento</th></tr></thead>
+            <tbody>
+              <tr><td><code>theme.mode</code></td><td><code>system</code>, <code>light</code> ou <code>dark</code>.</td></tr>
+              <tr><td><code>image.fit</code></td><td><code>cover</code> ou <code>contain</code>.</td></tr>
+              <tr><td><code>wallpaper.path</code></td><td>Caminho para um meio local suportado; pode ser omitido para não configurar wallpaper.</td></tr>
+              <tr><td><code>wallpaper.display</code></td><td><code>all</code> ou um monitor de 1 a 16.</td></tr>
+              <tr><td><code>wallpaper.placement</code></td><td><code>fill</code>, <code>fit</code>, <code>stretch</code>, <code>center</code> ou <code>span</code>.</td></tr>
+              <tr><td><code>wallpaper.fps</code></td><td>Inteiro de 0 a 240; <code>0</code> significa sem limite configurado.</td></tr>
+              <tr><td><code>wallpaper.quality</code></td><td><code>optimized</code>, <code>high</code> ou <code>low</code>.</td></tr>
+              <tr><td><code>wallpaper.gpu</code></td><td><code>auto</code>, <code>integrated</code> ou <code>dedicated</code>.</td></tr>
+              <tr><td><code>wallpaper.sound</code> / <code>volume</code></td><td>Som booleano; volume inteiro de 0 a 100.</td></tr>
+              <tr><td><code>wallpaper.effect</code></td><td><code>none</code>, <code>aurora</code>, <code>plasma</code>, <code>wave</code>, <code>ripple</code>, <code>kaleidoscope</code>, <code>crt</code>, <code>noir</code>, <code>neon</code>, <code>pixelate</code>, <code>vignette</code>, <code>mirror</code>, <code>chroma</code>, <code>drift</code>, <code>zoom</code>, <code>twilight</code>, <code>vhs</code>, <code>holo</code>, <code>dream</code> ou <code>frost</code>.</td></tr>
+              <tr><td><code>widgets</code> / <code>plugins</code></td><td>Listas de identificadores activos; não instalam nem criam extensões.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Para personalizar uma extensão, declara opções em <code>widget_options["id"]</code>. Só são aceites as chaves e os valores documentados abaixo; valores desconhecidos causam erro. Uma personalização equipada aplica apenas as opções do identificador correspondente.</p>
+      </section>
+      <section id="extensions">
+        <h2>Extensões e templates Lua</h2>
+        <div class="cards">
+          <article class="card">
+            <h3>Plugin Notchtiva</h3>
+            <p>Escala 50–200%; alinhamento <code>left</code>, <code>center</code> ou <code>right</code>; <code>offset_x</code> -2000–2000; <code>offset_y</code> 0–4000. <code>bar_style</code>: wave, pixels, comet, shape, simple ou hearts. <code>theme</code>: obsidian, graphite, liquid-glass, rose, lavender, peach ou sakura. <code>hidden_tabs</code> e <code>tab_order</code> aceitam listas separadas por vírgulas dos separadores music, web, notifications, widgets, shelf, clipboard, controls, launcher, calls, agents e transcribe.</p>
+            <a href="../examples/lua-templates/notchtiva-customization.lua" download>Transferir template Notchtiva</a>
+          </article>
+          <article class="card">
+            <h3>Widget WindowsNoBarHelper</h3>
+            <p><code>side</code>: left/right; largura 140–480; altura 180–1400; tamanho de letra 9–32; <code>require_fullscreen</code>: booleano; zona de activação 4–80 px. <code>apps</code> usa <code>id=nome=destino</code> com entradas separadas por <code>|</code>; destinos built-in: <code>builtin:trash</code> e <code>builtin:last_screenshot</code>. <code>icons</code> usa <code>id=ícone</code>, também separado por <code>|</code>.</p>
+            <a href="../examples/lua-templates/windows-no-bar-helper-customization.lua" download>Transferir template WindowsNoBarHelper</a>
+          </article>
+        </div>
+        <h3>Carregar e equipar um template</h3>
+        <ol>
+          <li>Transfere o template adequado à extensão.</li>
+          <li>No catálogo, abre <strong>Lua</strong> e escolhe <strong>Nova personalização</strong> para criar uma pasta de personalizações; fecha o editor que abrir.</li>
+          <li>Copia o template para <code>%APPDATA%\PaperPC\customizations\notchtiva\</code> ou <code>%APPDATA%\PaperPC\customizations\windows-no-bar-helper\</code>. Usa um nome de ficheiro terminado em <code>.lua</code>.</li>
+          <li>Na janela Lua da extensão, escolhe <strong>Equipar</strong>. O PaperPC valida e aplica o ficheiro, mantendo a extensão activa. Só pode estar equipada uma personalização por extensão.</li>
+        </ol>
+        <p>Também podes editar o template gerado pela própria aplicação. As personalizações ficam em <code>%APPDATA%\PaperPC\customizations\</code>; o estado equipado é guardado separadamente em <code>customizations.json</code>.</p>
+      </section>
+      <section id="cli">
+        <h2>CLI</h2>
+        <p>Executa os comandos a partir da pasta do projecto ou usa o caminho completo para o executável. No build release, a CLI escreve o resultado e o código de saída; a UI abre sem argumentos.</p>
+        <pre><code>paperpc --help
+paperpc --version
+paperpc ui --minimized
+paperpc config validate examples/minimal.lua
+paperpc config apply examples/minimal.lua
+paperpc config show
+paperpc config watch examples/minimal.lua
+paperpc config doctor
+paperpc config tree
+paperpc config enable plugin notchtiva
+paperpc config disable widget windows-no-bar-helper
+paperpc image preview imagem.bmp
+paperpc convert projecto.pkg --output convertido
+paperpc render wallpaper imagem.bmp --duration 10
+paperpc render bench
+paperpc render gpu imagem.bmp</code></pre>
+        <p><code>config validate &lt;ficheiro.lua&gt;</code> valida sem aplicar; <code>config apply</code> aplica ao estado activo; <code>config show</code> mostra esse estado. <code>config watch</code> observa alterações ao ficheiro (por omissão, 30 segundos, configurável com <code>PAPERPC_WATCH_SECONDS</code>). <code>PAPERPC_CONFIG_PATH</code> permite escolher o ficheiro de estado activo. A conversão requer RePKG instalado localmente.</p>
+      </section>
+      <section id="limits">
+        <h2>Segurança e limites</h2>
+        <ul>
+          <li>Lua é avaliado numa VM com as bibliotecas <code>table</code> e <code>string</code>, limite de 1 MiB por ficheiro, 1 milhão de instruções e 4 MiB de memória. APIs como <code>io</code>, <code>os</code>, <code>package</code>, <code>debug</code>, <code>require</code>, <code>loadfile</code> e <code>dofile</code> não estão disponíveis.</li>
+          <li>Esta VM restringe a configuração, mas não é uma sandbox de processo ou de sistema de ficheiros. Usa apenas ficheiros de confiança.</li>
+          <li>Lua não altera as definições gerais da aplicação, não executa código React/JavaScript, não instala plugins, não cria widgets e não controla qualquer função arbitrária. Apenas o schema e as opções explicitamente permitidas são aplicados.</li>
+          <li>Não há DLL injection, hooks em processos alheios, elevação silenciosa nem execução de cenas ou shaders DXBC do Wallpaper Engine. Os efeitos suportados são WGSL próprios.</li>
+          <li>Notchtiva e WindowsNoBarHelper usam WebView2; o host não tem isolamento de processo.</li>
+        </ul>
+      </section>
+      <section id="troubleshooting">
+        <h2>Problemas comuns</h2>
+        <ul>
+          <li><strong>Um vídeo não reproduz:</strong> confirma se o codec existe no Windows Media Foundation; instala o Media Feature Pack quando aplicável.</li>
+          <li><strong>Uma extensão não aparece ou não inicia:</strong> activa-a explicitamente e confirma que o WebView2 Runtime está instalado.</li>
+          <li><strong>O template Lua não equipa:</strong> confirma o identificador e as opções, valida o ficheiro com <code>paperpc config validate caminho.lua</code> e consulta a mensagem de erro no PaperPC.</li>
+          <li><strong>Não há actualização automática:</strong> é necessária uma release estável publicada com o Setup e o manifesto de versão.</li>
+          <li><strong>O site não aparece:</strong> no repositório, define GitHub Pages para publicar com GitHub Actions e executa novamente o workflow <em>Publish documentation</em>.</li>
+        </ul>
+      </section>
+    </main>
+  </div>
+  <footer>PaperPC · Documentação comunitária · <a href="https://github.com/Sandbox-Duo/PaperPC">Código-fonte no GitHub</a></footer>
+</body>
+</html>

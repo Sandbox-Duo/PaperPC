@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 54
+current_turn: 55
 branch: liquid-glass-ui
 
 status:
@@ -29,6 +29,7 @@ status:
     - "Personalizações Lua por plugin/widget: botão Lua no catálogo/Detalhes, vários ficheiros `.lua` por extensão em `%APPDATA%\\PaperPC\\customizations\\<id>\\` com no máximo uma equipada (`customizations.json`), template gerado/aberto no editor externo, validação na VM Lua isolada e aplicação apenas de `widget_options['<id>']` ao estado ativo (ADR 0027)."
     - "Melhorias na aba Wallpapers: sites sugeridos em menu com botões Abrir/Fechar (`ShellExecuteW` apenas http/https), preview com badges de áudio/shaders e janela **Ampliar** com o meio principal (imagem/GIF/vídeo) em resolução maior."
     - "Som do wallpaper controlável em segundo plano: `AudioControl` atómico partilhado com o worker, item Silenciar/Reativar áudio na bandeja e botões Mute/Unmute na UI; volume da UI aplicado em tempo real sem alterar a configuração guardada."
+    - "Documentação estática GitHub Pages em PT-PT, PT-BR, inglês e chinês; READMEs localizados; workflow Actions e templates Lua Notchtiva/WindowsNoBarHelper validados pelo parser real."
   missing:
     - "Tradução completa pt/en de todas as páginas herdadas (catálogo/plugins/RePKG/Material Lab continuam sobretudo em português) e revisão visual manual do tema claro em todos os ecrãs."
     - "Execução de shaders `.dxs`/DXBC e runtime de cenas/partículas/animações do Wallpaper Engine; fontes SPIR-V/GLSL com licença verificada poderiam ser traduzidas offline via naga, mas não há runtime de cenas."
@@ -36,6 +37,7 @@ status:
     - "Isolamento/sandbox do host WebView2 embutido: corre no processo PaperPC com permissões normais; WebView2 mantém processos de browser próprios."
     - "Hot-plug de adição de monitores durante execução e validação física multi-monitor/2K/4K com áudio/vídeo/efeitos; sincronização fina entre áudio MediaPlayer e frames do vídeo; cache/descodificação por hardware garantida."
     - "Editor Lua, efeitos do sistema e personalização de taskbar por APIs suportadas."
+    - "GitHub Pages ainda não está configurado no repositório (API devolve 404); activar Pages com GitHub Actions após integrar a branch de documentação em main."
 
 branches:
   main: "settings-ui, wallpapers-gpu-system, liquid-glass-ui e Notchtiva gerido integrados, validados e publicados em main."
@@ -82,20 +84,22 @@ known_issues:
   - "As personalizações Lua abrem o template no editor associado a `.lua` (fallback Notepad); não há editor integrado. Equipar aplica apenas `widget_options['<id>']`, pelo que o resto do ficheiro é ignorado."
   - "O estado de mudo do áudio é por sessão (não persistido); ao reiniciar o wallpaper, o som volta ao valor de `wallpaper.sound`/volume. A janela ampliada descodifica o meio principal e pode demorar brevemente em ficheiros grandes."
 last_change:
-  summary: "Melhora os controlos da bandeja e o preview de vídeo, guarda a última aba, preserva a taskbar em Win+D e limpa intermediários do builder; retira documentos AI do repositório."
+  summary: "Adiciona site de documentação multilíngue, READMEs localizados e templates Lua válidos para as duas extensões existentes."
   files:
-    - ".gitignore"
     - "README.md"
-    - "apps/paperpc/src/app_settings.rs"
-    - "apps/paperpc/src/ui.rs"
-    - "crates/paperpc-platform-windows/src/window.rs"
-    - "builder.py"
-    - "tests/test_builder.py"
-    - "docs/.gitkeep"
-    - "PaperPC.md (retirado do índice; mantido local)"
-    - "docs/*.md atuais (retirados do índice; mantidos local)"
+    - "README.pt-BR.md"
+    - "README.en.md"
+    - "README.zh-CN.md"
+    - ".github/workflows/pages.yml"
+    - "docs/index.html"
+    - "docs/pt-BR/index.html"
+    - "docs/en/index.html"
+    - "docs/zh-CN/index.html"
+    - "docs/assets/site.css"
+    - "examples/lua-templates/notchtiva-customization.lua"
+    - "examples/lua-templates/windows-no-bar-helper-customization.lua"
     - "paperpc_state.yaml"
   tests: >-
-    `cargo fmt --all -- --check` passou; `cargo test -p paperpc -p paperpc-platform-windows` passou (49 testes PaperPC e 33 platform-windows, 2 ignorados); `cargo build --release -p paperpc` passou; Python unittest passou (8 testes). `builder.bat --skip-tests --skip-build --skip-fmt` criou Setup e ZIPs num diretório temporário; conteúdo dos ZIPs confirmou exclusão de PaperPC.md/docs AI e nenhum intermediário ou cache Python do projeto permaneceu. Removido o antigo `target/setup-build` gerado (cerca de 30 MB).
-  limitations: "Não houve validação visual interativa da bandeja, do preview de vídeo ou da taskbar em Win+D; o preview animado não inicia áudio."
-  next_prompt: "Validar visualmente o painel da bandeja, o preview de vídeo e Win+D em monitores com taskbar primária/secundária."
+    `cargo run -p paperpc -- config validate examples/lua-templates/notchtiva-customization.lua` e o mesmo comando para `windows-no-bar-helper-customization.lua` passaram; script Python com HTMLParser validou as quatro páginas, todas as ligações relativas/âncoras e os parâmetros essenciais do workflow.
+  limitations: "GitHub Pages ainda não está activado (API devolveu 404) e o workflow só será executado após a integração em main; falta revisão visual manual do site e confirmação do primeiro deploy."
+  next_prompt: "Integrar a branch em main, activar/configurar GitHub Pages com GitHub Actions e confirmar o primeiro deploy."

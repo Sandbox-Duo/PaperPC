@@ -1,0 +1,306 @@
+:root {
+  color-scheme: dark;
+  --background: #090d16;
+  --surface: #111827;
+  --surface-raised: #172235;
+  --border: #28364d;
+  --text: #e8eef8;
+  --muted: #a7b5ca;
+  --accent: #75b7ff;
+  --accent-strong: #2879d0;
+  --code: #0b1220;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(ellipse at 70% -15%, #16345a 0, transparent 42rem),
+    var(--background);
+  color: var(--text);
+  font: 16px/1.7 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+
+a:hover {
+  color: #b6d9ff;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  max-width: 1160px;
+  margin: auto;
+  padding: 1.15rem 1.5rem;
+}
+
+.brand {
+  color: var(--text);
+  font-size: 1.05rem;
+  font-weight: 750;
+  text-decoration: none;
+}
+
+.languages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.languages a {
+  padding: 0.3rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-decoration: none;
+}
+
+.languages a[aria-current="page"] {
+  border-color: var(--accent-strong);
+  background: #15325a;
+  color: #fff;
+}
+
+.hero,
+.layout {
+  max-width: 1160px;
+  margin: auto;
+  padding: 1.5rem;
+}
+
+.hero {
+  padding-top: 4.5rem;
+  padding-bottom: 3.25rem;
+}
+
+.eyebrow {
+  color: var(--accent);
+  font-size: 0.82rem;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.2;
+}
+
+h1 {
+  max-width: 850px;
+  margin: 0.8rem 0 1rem;
+  font-size: clamp(2.4rem, 6vw, 4.7rem);
+  letter-spacing: -0.045em;
+}
+
+.lead {
+  max-width: 780px;
+  color: var(--muted);
+  font-size: 1.15rem;
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.7rem;
+}
+
+.button {
+  display: inline-block;
+  padding: 0.65rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.7rem;
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.button.primary {
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  align-items: start;
+  gap: 2rem;
+  padding-top: 0;
+}
+
+.toc {
+  position: sticky;
+  top: 1rem;
+  display: grid;
+  gap: 0.25rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: #0d1420eF;
+}
+
+.toc strong {
+  margin: 0 0 0.35rem;
+}
+
+.toc a {
+  color: var(--muted);
+  font-size: 0.9rem;
+  text-decoration: none;
+}
+
+.toc a:hover {
+  color: var(--accent);
+}
+
+main {
+  min-width: 0;
+}
+
+section {
+  scroll-margin-top: 1.5rem;
+  margin-bottom: 1.2rem;
+  padding: clamp(1.2rem, 3vw, 2rem);
+  border: 1px solid var(--border);
+  border-radius: 1.1rem;
+  background: linear-gradient(145deg, #121b2a, #0d1420);
+}
+
+section h2 {
+  margin-top: 0;
+  font-size: 1.65rem;
+}
+
+h3 {
+  margin-bottom: 0.4rem;
+}
+
+p,
+li {
+  color: var(--muted);
+}
+
+li + li {
+  margin-top: 0.35rem;
+}
+
+code,
+pre {
+  font-family: Consolas, "Cascadia Code", monospace;
+}
+
+code {
+  overflow-wrap: anywhere;
+  color: #c5e1ff;
+}
+
+pre {
+  overflow-x: auto;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--code);
+  color: #d7e5f7;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.callout {
+  padding: 0.9rem 1rem;
+  border-left: 3px solid var(--accent);
+  border-radius: 0.35rem;
+  background: #14243a;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.93rem;
+}
+
+th,
+td {
+  padding: 0.65rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  color: var(--text);
+}
+
+td {
+  color: var(--muted);
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.8rem;
+}
+
+.card {
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.8rem;
+  background: var(--surface);
+}
+
+.card h3 {
+  margin-top: 0;
+}
+
+footer {
+  max-width: 1160px;
+  margin: auto;
+  padding: 1.5rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+@media (max-width: 760px) {
+  .topbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .hero {
+    padding-top: 2.5rem;
+  }
+
+  .layout {
+    display: block;
+  }
+
+  .toc {
+    position: static;
+    margin-bottom: 1rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .toc strong {
+    grid-column: 1 / -1;
+  }
+}
