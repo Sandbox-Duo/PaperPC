@@ -4,7 +4,7 @@
 
 - `settings-ui` foi integrado em `main`: UI egui liquid-inspired, bandeja e catálogo declarativo de extensões.
 - `wallpapers-gpu-system` foi integrado em `main`: renderer, backend wgpu/WGSL e comandos de preview/wallpaper temporário.
-- `liquid-glass-ui` foi integrado localmente em `main` por fast-forward: Material Lab, ajustes de wallpaper e qualidade de imagem. O suporte a opções Lua explícitas de widgets foi concluído na mesma linha de commits; falta publicar `main`.
+- `liquid-glass-ui` foi integrado em `main` por fast-forward e publicado: Material Lab, ajustes de wallpaper/qualidade e suporte a opções Lua explícitas de widgets.
 - `personalizacao` não tinha commits exclusivos face a `main`.
 - `windows-gpu-system` não tinha commits exclusivos face a `main` e foi removida após a integração.
 - `personalizacao`, `settings-ui` e `wallpapers-gpu-system` foram removidas localmente e do remoto depois de confirmar que os seus commits estão contidos em `main`.
