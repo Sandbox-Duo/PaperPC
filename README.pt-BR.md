@@ -2,7 +2,7 @@
 
 Aplicativo open source para personalizar a área de trabalho do Windows, com wallpapers animados, widgets e plugins.
 
-[Site oficial](https://sandbox-duo.github.io/PaperPC/) · [Documentação completa](https://sandbox-duo.github.io/PaperPC/docs/pt-BR/) · [Versões](https://github.com/Sandbox-Duo/PaperPC/releases) · [Código-fonte](https://github.com/Sandbox-Duo/PaperPC)
+[Site oficial](https://sandbox-duo.github.io/PaperPC/) · [Documentação completa](https://sandbox-duo.github.io/PaperPC/pt-BR/) · [Versões](https://github.com/Sandbox-Duo/PaperPC/releases) · [Código-fonte](https://github.com/Sandbox-Duo/PaperPC)
 
 **Idiomas:** [Português (Portugal)](README.md) · [Português (Brasil)](README.pt-BR.md) · [English](README.en.md) · [简体中文](README.zh-CN.md)
 
@@ -66,4 +66,4 @@ cargo test --workspace
 
 A configuração Lua é validada em uma VM limitada e sem APIs como `io`, `os`, `package`, `debug` e `require`; isso não é um sandbox de processo ou sistema de arquivos. Não há DLL injection, hooks em processos alheios ou elevação silenciosa. Shaders DXBC e cenas proprietárias do Wallpaper Engine não são executados.
 
-Consulte a [documentação em quatro idiomas](https://sandbox-duo.github.io/PaperPC/docs/pt-BR/) para o schema completo, opções permitidas, templates, CLI, instalação, compilação e solução de problemas. O site de apresentação e a documentação são publicados pelo workflow do GitHub Pages quando as alterações chegam à branch `main`.
+Consulte a [documentação em quatro idiomas](https://sandbox-duo.github.io/PaperPC/pt-BR/) para o schema completo, opções permitidas, templates, CLI, instalação, compilação e solução de problemas. O site de apresentação e a documentação são publicados pelo workflow do GitHub Pages quando as alterações chegam à branch `main`.

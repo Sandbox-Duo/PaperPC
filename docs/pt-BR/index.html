@@ -20,12 +20,12 @@
       <span>PaperPC</span><span class="brand-divider">Documentation</span>
     </a>
     <nav class="header-links" aria-label="Navegação principal">
-      <a href="../../">Site PaperPC</a>
+      <a href="../">Site PaperPC</a>
       <a href="#overview" aria-current="page">Documentação</a>
       <a href="https://github.com/Sandbox-Duo/PaperPC" target="_blank" rel="noreferrer">GitHub</a>
     </nav>
     <nav class="locale-switcher" aria-label="Idioma">
-      <a href="../">PT-PT</a>
+      <a href="../pt-PT/">PT-PT</a>
       <a href="./" aria-current="page">PT-BR</a>
       <a href="../en/">EN</a>
       <a href="../zh-CN/">中文</a>
@@ -225,8 +225,8 @@
           <h1>Templates Lua</h1>
           <p>Os templates personalizam opções dos dois runtimes existentes. Eles não criam extensões nem carregam código React/JavaScript.</p>
           <section class="section-block"><h2 id="templates-download">Baixar e equipar</h2><div class="quick-grid">
-            <a class="quick-card" href="../../examples/lua-templates/notchtiva-customization.lua" download><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3"></path></svg></span><strong>Template Notchtiva</strong><span>Posição, escala, abas, estilo e tema.</span></a>
-            <a class="quick-card" href="../../examples/lua-templates/windows-no-bar-helper-customization.lua" download><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9h8M8 13h5"></path></svg></span><strong>Template WindowsNoBarHelper</strong><span>Posição, dimensões, atalhos e ícones.</span></a>
+            <a class="quick-card" href="../examples/lua-templates/notchtiva-customization.lua" download><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3"></path></svg></span><strong>Template Notchtiva</strong><span>Posição, escala, abas, estilo e tema.</span></a>
+            <a class="quick-card" href="../examples/lua-templates/windows-no-bar-helper-customization.lua" download><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9h8M8 13h5"></path></svg></span><strong>Template WindowsNoBarHelper</strong><span>Posição, dimensões, atalhos e ícones.</span></a>
           </div><ol class="steps"><li>Abra <strong>Lua</strong> na extensão e escolha <strong>Nova personalização</strong> para criar a pasta local.</li><li>Copie o template para <code>%APPDATA%\PaperPC\customizations\notchtiva\</code> ou <code>%APPDATA%\PaperPC\customizations\windows-no-bar-helper\</code>.</li><li>Escolha <strong>Equipar</strong> na janela Lua. O PaperPC valida e aplica somente as opções da extensão, mantendo-a ativa.</li></ol><p>Você pode manter vários arquivos por extensão, mas somente um fica equipado por vez. Personalizações e estado equipado ficam em <code>%APPDATA%\PaperPC\customizations\</code>.</p></section>
           <section class="section-block"><h2 id="templates-notchtiva">Opções Notchtiva</h2><ul><li><code>scale_percent</code>: 50–200; <code>alignment</code>: left, center ou right.</li><li><code>offset_x</code>: -2000–2000; <code>offset_y</code>: 0–4000.</li><li><code>bar_style</code>: wave, pixels, comet, shape, simple ou hearts.</li><li><code>theme</code>: obsidian, graphite, liquid-glass, rose, lavender, peach ou sakura.</li><li><code>hidden_tabs</code> e <code>tab_order</code>: listas separadas por vírgula de music, web, notifications, widgets, shelf, clipboard, controls, launcher, calls, agents e transcribe.</li></ul></section>
           <section class="section-block"><h2 id="templates-nobar">Opções WindowsNoBarHelper</h2><ul><li><code>side</code>: left/right; <code>width</code>: 140–480; <code>height</code>: 180–1400.</li><li><code>font_family</code>: texto; <code>font_size</code>: 9–32; <code>require_fullscreen</code>: booleano; <code>edge_trigger_px</code>: 4–80.</li><li><code>apps</code>: entradas <code>id=nome=destino</code> separadas por <code>|</code>; destinos internos incluem <code>builtin:trash</code> e <code>builtin:last_screenshot</code>.</li><li><code>icons</code>: entradas <code>id=ícone</code> separadas por <code>|</code>.</li></ul></section>

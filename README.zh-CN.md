@@ -2,7 +2,7 @@
 
 一款开源 Windows 桌面个性化应用，支持动态壁纸、小组件和插件。
 
-[官方网站](https://sandbox-duo.github.io/PaperPC/) · [完整文档](https://sandbox-duo.github.io/PaperPC/docs/zh-CN/) · [发行版](https://github.com/Sandbox-Duo/PaperPC/releases) · [源代码](https://github.com/Sandbox-Duo/PaperPC)
+[官方网站](https://sandbox-duo.github.io/PaperPC/) · [完整文档](https://sandbox-duo.github.io/PaperPC/zh-CN/) · [发行版](https://github.com/Sandbox-Duo/PaperPC/releases) · [源代码](https://github.com/Sandbox-Duo/PaperPC)
 
 **语言：** [Português (Portugal)](README.md) · [Português (Brasil)](README.pt-BR.md) · [English](README.en.md) · [简体中文](README.zh-CN.md)
 
@@ -66,4 +66,4 @@ cargo test --workspace
 
 Lua 配置在受限虚拟机中校验，不提供 `io`、`os`、`package`、`debug` 和 `require` 等 API；这并不等同于进程或文件系统沙箱。应用不使用 DLL 注入、其他进程钩子或静默提权，也不会执行 Wallpaper Engine 的 DXBC 着色器和专有场景。
 
-请参阅[四种语言的完整文档](https://sandbox-duo.github.io/PaperPC/docs/zh-CN/)，了解完整 schema、支持的选项、模板、命令行、安装、构建和故障排除。更改合并到 `main` 分支后，GitHub Pages 工作流会发布产品介绍页和文档。
+请参阅[四种语言的完整文档](https://sandbox-duo.github.io/PaperPC/zh-CN/)，了解完整 schema、支持的选项、模板、命令行、安装、构建和故障排除。更改合并到 `main` 分支后，GitHub Pages 工作流会发布产品介绍页和文档。

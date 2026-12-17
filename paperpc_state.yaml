@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 57
+current_turn: 58
 branch: liquid-glass-ui
 
 status:
@@ -30,8 +30,8 @@ status:
     - "Personalizações Lua por plugin/widget: botão Lua no catálogo/Detalhes, vários ficheiros `.lua` por extensão em `%APPDATA%\\PaperPC\\customizations\\<id>\\` com no máximo uma equipada (`customizations.json`), template gerado/aberto no editor externo, validação na VM Lua isolada e aplicação apenas de `widget_options['<id>']` ao estado ativo (ADR 0027)."
     - "Melhorias na aba Wallpapers: sites sugeridos em menu com botões Abrir/Fechar (`ShellExecuteW` apenas http/https), preview com badges de áudio/shaders e janela **Ampliar** com o meio principal (imagem/GIF/vídeo) em resolução maior."
     - "Som do wallpaper controlável em segundo plano: `AudioControl` atómico partilhado com o worker, item Silenciar/Reativar áudio na bandeja e botões Mute/Unmute na UI; volume da UI aplicado em tempo real sem alterar a configuração guardada."
-    - "Discord Rich Presence opcional (Client ID 1583114858373578926), desligado por omissão e configurável nas definições; IPC local, presença Watching com botões Website/GitHub, sem servidor Discord. Site de apresentação publicado na raiz do GitHub Pages e documentação movida para `/docs/`; homepage responsiva e links actualizados nos quatro READMEs."
-    - "Documentação GitHub Pages em quatro idiomas; workflow Actions usa deploy-pages v5 e prepara apenas o site mais os templates Lua para publicação; READMEs apontam para o domínio do projecto."
+    - "Discord Rich Presence opcional (Client ID 1583114858373578926), desligado por omissão e configurável nas definições; IPC local, presença Watching com botões Website/GitHub, sem servidor Discord. Homepage e recursos do site ficam em `docs/`; documentação disponível em PT-PT, PT-BR, EN e zh-CN."
+    - "Workflow GitHub Pages publica o conteúdo de `docs/` na raiz do site e inclui os templates Lua; homepage em `docs/index.html`, documentação PT-PT em `docs/pt-PT/` e restantes idiomas em `docs/{en,pt-BR,zh-CN}/`."
     - "Redesign do site de documentação estático em quatro idiomas: navegação por categorias/artigos, tema claro/escuro persistido, pesquisa local Ctrl+K, TOC com secção activa, navegação anterior/seguinte, componentes responsivos e páginas limitadas a funcionalidades verificadas."
     - "Creator Docs em quatro idiomas: lista as opções Lua reais de Notchtiva e WindowsNoBarHelper, oferece exemplos e templates para download, descreve o processo de contribuição de um runtime e esclarece que importar extensões arbitrárias e personalizar a taskbar/menus do Windows ainda não é suportado."
   missing:
@@ -41,7 +41,7 @@ status:
     - "Isolamento/sandbox do host WebView2 embutido: corre no processo PaperPC com permissões normais; WebView2 mantém processos de browser próprios."
     - "Hot-plug de adição de monitores durante execução e validação física multi-monitor/2K/4K com áudio/vídeo/efeitos; sincronização fina entre áudio MediaPlayer e frames do vídeo; cache/descodificação por hardware garantida."
     - "Editor Lua, efeitos do sistema e personalização de taskbar por APIs suportadas."
-    - "GitHub Pages está configurado para Actions, mas a publicação inicial aguarda a integração em main; confirmar HTTPS após o primeiro deploy."
+    - "O GitHub Pages está actualmente configurado como origem de branch `liquid-glass-ui/docs`; o workflow Actions publica a partir da branch `main`. Confirmar a publicação final após a integração."
     - "Discord Rich Presence e botões não foram verificados com o Discord Desktop real; o funcionamento depende de o cliente estar instalado e em execução."
 
 branches:
@@ -90,28 +90,26 @@ known_issues:
   - "As personalizações Lua abrem o template no editor associado a `.lua` (fallback Notepad); não há editor integrado. Equipar aplica apenas `widget_options['<id>']`, pelo que o resto do ficheiro é ignorado."
   - "O estado de mudo do áudio é por sessão (não persistido); ao reiniciar o wallpaper, o som volta ao valor de `wallpaper.sound`/volume. A janela ampliada descodifica o meio principal e pode demorar brevemente em ficheiros grandes."
   - "Discord Rich Presence foi testado por compilação e testes unitários, mas a ligação IPC, a presença e os botões ainda não foram confirmados com o Discord Desktop."
-  - "O workflow do Pages publica a homepage na raiz e a documentação em `/docs/`; a estrutura simulada e navegação local foram verificadas, mas a publicação real requer push para `main`."
+  - "O workflow do Pages publica a árvore `docs/` na raiz e só corre automaticamente em `main`; a configuração remota actual ainda usa a origem de branch `liquid-glass-ui/docs`."
 last_change:
-  summary: "Adiciona Discord Rich Presence opcional, homepage pública com o logótipo fornecido e ajusta o GitHub Pages para publicar o site e as docs."
+  summary: "Mantém a homepage e os seus assets dentro de `docs/`, conserva a documentação PT-PT numa rota própria e corrige as rotas do Pages."
   files:
     - ".github/workflows/pages.yml"
-    - "apps/paperpc/src/app_settings.rs"
-    - "apps/paperpc/src/discord_rpc.rs"
-    - "apps/paperpc/src/main.rs"
-    - "apps/paperpc/src/ui.rs"
-    - "website/index.html"
-    - "website/site.css"
-    - "website/assets/paperpc-logo.png"
     - "docs/index.html"
+    - "docs/site.css"
+    - "docs/assets/paperpc-logo.png"
+    - "docs/pt-PT/index.html"
     - "docs/en/index.html"
     - "docs/pt-BR/index.html"
     - "docs/zh-CN/index.html"
+    - "docs/examples/lua-templates/"
+    - "website/ (removida; conteúdo movido para docs/)"
     - "README.md"
     - "README.en.md"
     - "README.pt-BR.md"
     - "README.zh-CN.md"
     - "paperpc_state.yaml"
   tests: >-
-    "`cargo fmt --all -- --check`, `git diff --check` e `cargo test -p paperpc` passaram (54 testes passaram, 2 ignorados). A estrutura Pages simulada não tem links/assets em falta; homepage e documentação abriram por HTTP local. O novo asset foi adicionado à homepage e incluído no artefacto Pages."
-  limitations: "A presença real e os botões Discord não foram verificados com o cliente Desktop; a publicação do Pages depende do push para main."
-  next_prompt: "Confirmar Rich Presence com Discord Desktop e verificar o deploy do GitHub Pages após integrar em main."
+    "`git diff --check` e `cargo fmt --all -- --check` passaram. O verificador validou links, assets e âncoras nas cinco páginas HTML; as cópias dos templates Lua correspondem às originais. No preview HTTP, `/`, `/pt-PT/`, `/en/`, `/pt-BR/`, `/zh-CN/`, os templates, a logo e o CSS devolveram HTTP 200; homepage, PT-PT e EN abriram no browser."
+  limitations: "O Pages está configurado como origem legacy `liquid-glass-ui/docs`; o workflow Actions permanece configurado para `main`. A presença real do Discord continua por validar no cliente Desktop."
+  next_prompt: "Confirmar as rotas do site publicadas no GitHub Pages; validar Discord Rich Presence no Discord Desktop."
