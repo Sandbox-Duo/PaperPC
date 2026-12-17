@@ -4514,13 +4514,17 @@ impl eframe::App for SettingsApp {
         if self.wallpaper_status.active() {
             ctx.request_repaint_after(Duration::from_millis(500));
         }
-        if ctx.input(|input| input.viewport().close_requested())
-            && !self.quit_requested.load(Ordering::Acquire)
-            && self.settings.system_tray
-        {
+        let close_requested = ctx.input(|input| input.viewport().close_requested());
+        if should_hide_to_tray(
+            close_requested,
+            self.quit_requested.load(Ordering::Acquire),
+            self.tray_panel,
+            self.settings.system_tray,
+        ) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-        } else if ctx.input(|input| input.viewport().close_requested()) {
+            self.tray_panel = false;
+        } else if close_requested {
             self.quit_requested.store(true, Ordering::Release);
         }
 
@@ -5015,9 +5019,30 @@ fn minimal_config() -> Config {
     }
 }
 
+fn should_hide_to_tray(
+    close_requested: bool,
+    quit_requested: bool,
+    tray_panel_open: bool,
+    system_tray: bool,
+) -> bool {
+    close_requested && !quit_requested && (tray_panel_open || system_tray)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closing_tray_panel_hides_app_even_when_system_tray_setting_is_off() {
+        assert!(should_hide_to_tray(true, false, true, false));
+    }
+
+    #[test]
+    fn closing_main_window_respects_system_tray_and_explicit_quit() {
+        assert!(should_hide_to_tray(true, false, false, true));
+        assert!(!should_hide_to_tray(true, false, false, false));
+        assert!(!should_hide_to_tray(true, true, true, true));
+    }
 
     #[test]
     fn official_icon_decodes_for_window_and_tray() {
