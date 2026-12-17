@@ -31,3 +31,14 @@ com o Windhawk instalado.
 - Sem watcher de processos: se o Explorer reiniciar, é necessário reativar o tema.
 - O source adaptado não reproduz a reciclagem de ItemsRepeater nem diálogos do
   mod original; temas com `clickThroughTaskbar` usam o subclassing próprio.
+
+## Atualização (elevação, UI e desempenho)
+
+- A injeção passa por um helper elevado (`paperpc.exe --elevated-inject <pid> <dll> <config> <timeout>`)
+  lançado com `ShellExecuteExW` / `runas`; o UAC é pedido antes de tocar no processo alvo.
+- A página Mods executa ativação/desativação em background com indicador animado; os
+  54 temas são apresentados numa grelha de duas colunas e a secção Importar passou
+  para o fim da página.
+- `Wh_Log` do Taskbar Styler fica silencioso por omissão (só com
+  `PAPERPC_TASKBAR_DEBUG_LOG=1`), porque escrever em disco em cada mutação da árvore
+  visual tornava a taskbar lenta.

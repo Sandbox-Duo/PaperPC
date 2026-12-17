@@ -69,6 +69,13 @@ enum Command {
         file: PathBuf,
         store: PathBuf,
     },
+    /// Helper elevado (UAC) para injetar a DLL do motor num processo alvo.
+    ElevatedInject {
+        pid: u32,
+        dll: PathBuf,
+        config: PathBuf,
+        timeout_ms: u32,
+    },
 }
 
 fn main() -> ExitCode {
@@ -137,6 +144,22 @@ fn main() -> ExitCode {
         }) => convert_wallpaper(&input, output.as_deref(), force),
         Ok(Command::ValidateWorker(path)) => validate_and_report(&path),
         Ok(Command::ApplyWorker { file, store }) => apply_and_report(&file, &store),
+        Ok(Command::ElevatedInject {
+            pid,
+            dll,
+            config,
+            timeout_ms,
+        }) => {
+            let error_file = config.with_file_name("elevated-inject-error.txt");
+            let _ = std::fs::remove_file(&error_file);
+            match paperpc_mod_engine::inject::inject_host(pid, &dll, &config, timeout_ms) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    let _ = std::fs::write(&error_file, error);
+                    ExitCode::from(2)
+                }
+            }
+        }
         Err(argument) => {
             if argument.starts_with("uso:") {
                 eprintln!("{argument}");
@@ -985,6 +1008,35 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> Result<Command, Stri
             Ok(Command::ApplyWorker {
                 file: PathBuf::from(file),
                 store: PathBuf::from(store),
+            })
+        }
+        Some("--elevated-inject") => {
+            let pid = args
+                .next()
+                .ok_or_else(|| {
+                    "uso interno: --elevated-inject <pid> <dll> <config> <timeout>".to_owned()
+                })?
+                .parse::<u32>()
+                .map_err(|_| "uso interno: pid inválido".to_owned())?;
+            let dll = args.next().ok_or_else(|| {
+                "uso interno: --elevated-inject <pid> <dll> <config> <timeout>".to_owned()
+            })?;
+            let config = args.next().ok_or_else(|| {
+                "uso interno: --elevated-inject <pid> <dll> <config> <timeout>".to_owned()
+            })?;
+            let timeout_ms = args
+                .next()
+                .ok_or_else(|| {
+                    "uso interno: --elevated-inject <pid> <dll> <config> <timeout>".to_owned()
+                })?
+                .parse::<u32>()
+                .map_err(|_| "uso interno: timeout inválido".to_owned())?;
+            reject_extra(args)?;
+            Ok(Command::ElevatedInject {
+                pid,
+                dll: PathBuf::from(dll),
+                config: PathBuf::from(config),
+                timeout_ms,
             })
         }
         Some(argument) => {

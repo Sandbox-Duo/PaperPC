@@ -22,10 +22,12 @@ use windows_sys::Win32::System::Memory::{
     VirtualAllocEx, VirtualFreeEx, MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateRemoteThread, GetCurrentProcessId, GetExitCodeThread, IsWow64Process, OpenProcess,
-    WaitForSingleObject, PROCESS_CREATE_THREAD, PROCESS_QUERY_INFORMATION, PROCESS_VM_OPERATION,
-    PROCESS_VM_READ, PROCESS_VM_WRITE,
+    CreateRemoteThread, GetCurrentProcessId, GetExitCodeProcess, GetExitCodeThread, IsWow64Process,
+    OpenProcess, WaitForSingleObject, PROCESS_CREATE_THREAD, PROCESS_QUERY_INFORMATION,
+    PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
 };
+use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
+use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessInfo {
@@ -405,6 +407,97 @@ pub fn shutdown_host(pid: u32, host_dll: &Path, timeout_ms: u32) -> Result<(), S
         .map(|_| ());
         CloseHandle(process);
         result
+    }
+}
+
+fn quote_argument(argument: &str) -> String {
+    if argument.contains('"') {
+        return format!("\"{}\"", argument.replace('"', ""));
+    }
+    if argument.is_empty() || argument.contains([' ', '\t']) {
+        format!("\"{argument}\"")
+    } else {
+        argument.to_owned()
+    }
+}
+
+/// Executa o proprio executavel elevado (UAC `runas`) com os argumentos
+/// indicados, escondido, e devolve o codigo de saida.
+fn run_elevated_self(arguments: &[String]) -> Result<u32, String> {
+    let exe = std::env::current_exe()
+        .map_err(|error| format!("nao foi possivel localizar o executavel PaperPC: {error}"))?;
+    let parameters = arguments
+        .iter()
+        .map(|argument| quote_argument(argument))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let verb = wide_null("runas");
+    let file = wide_null(&exe.to_string_lossy());
+    let params = wide_null(&parameters);
+    unsafe {
+        let mut info: SHELLEXECUTEINFOW = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+        info.fMask = SEE_MASK_NOCLOSEPROCESS;
+        info.lpVerb = verb.as_ptr();
+        info.lpFile = file.as_ptr();
+        info.lpParameters = params.as_ptr();
+        info.nShow = SW_HIDE;
+        if ShellExecuteExW(&mut info) == 0 {
+            let error = std::io::Error::last_os_error();
+            let code = error.raw_os_error().unwrap_or(0);
+            if code == 1223 {
+                return Err("elevacao cancelada pelo utilizador (UAC)".to_owned());
+            }
+            return Err(format!("pedido de elevacao falhou: {error}"));
+        }
+        if info.hProcess.is_null() {
+            return Err("ShellExecuteExW nao devolveu o processo elevado".to_owned());
+        }
+        let wait = WaitForSingleObject(info.hProcess, 120_000);
+        let mut exit_code = 0u32;
+        let read_ok = GetExitCodeProcess(info.hProcess, &mut exit_code);
+        CloseHandle(info.hProcess);
+        if wait != WAIT_OBJECT_0 {
+            return Err("o processo elevado nao terminou dentro do tempo previsto".to_owned());
+        }
+        if read_ok == 0 {
+            return Err(format!(
+                "GetExitCodeProcess falhou: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok(exit_code)
+    }
+}
+
+/// Injeta a DLL do motor pedindo elevacao (UAC) antes de tocar no processo
+/// alvo. O proprio executavel PaperPC arranca elevado em modo helper.
+pub fn inject_host_elevated(
+    pid: u32,
+    host_dll: &Path,
+    config_path: &Path,
+    timeout_ms: u32,
+) -> Result<(), String> {
+    let arguments = vec![
+        "--elevated-inject".to_owned(),
+        pid.to_string(),
+        host_dll.to_string_lossy().into_owned(),
+        config_path.to_string_lossy().into_owned(),
+        timeout_ms.to_string(),
+    ];
+    match run_elevated_self(&arguments)? {
+        0 => Ok(()),
+        2 => {
+            let detail =
+                std::fs::read_to_string(config_path.with_file_name("elevated-inject-error.txt"))
+                    .unwrap_or_default();
+            if detail.trim().is_empty() {
+                Err("o processo elevado nao conseguiu injetar o motor no processo alvo".to_owned())
+            } else {
+                Err(detail.trim().to_owned())
+            }
+        }
+        other => Err(format!("o helper elevado terminou com codigo {other}")),
     }
 }
 

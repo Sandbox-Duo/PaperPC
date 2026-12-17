@@ -315,6 +315,8 @@ struct SettingsApp {
     mods_notice: Option<String>,
     mods_preview: Option<String>,
     mods_theme_search: String,
+    mods_job: Option<mpsc::Receiver<Result<String, String>>>,
+    mods_job_label: Option<String>,
     notice: Option<String>,
     tray: TrayIcon,
     tray_command: Arc<Mutex<Option<TrayCommand>>>,
@@ -401,6 +403,8 @@ impl SettingsApp {
             mods_notice: None,
             mods_preview: None,
             mods_theme_search: String::new(),
+            mods_job: None,
+            mods_job_label: None,
             notice: None,
             tray,
             tray_command: Arc::new(Mutex::new(None)),
@@ -2576,7 +2580,112 @@ impl SettingsApp {
         });
     }
 
+    fn start_mods_job(
+        &mut self,
+        label: String,
+        job: impl FnOnce() -> Result<String, String> + Send + 'static,
+    ) {
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let _ = tx.send(job());
+        });
+        self.mods_job = Some(rx);
+        self.mods_job_label = Some(label);
+        self.mods_notice = None;
+    }
+
+    fn poll_mods_job(&mut self) {
+        let Some(receiver) = self.mods_job.as_ref() else {
+            return;
+        };
+        match receiver.try_recv() {
+            Ok(result) => {
+                self.mods_job = None;
+                self.mods_job_label = None;
+                self.reload();
+                self.sync_embedded_host();
+                self.mods_state = paperpc_mods::load(&self.settings_path);
+                if let Some(preview) = self.mods_preview.clone() {
+                    if !self
+                        .mods_state
+                        .entries
+                        .iter()
+                        .any(|entry| entry.id == preview)
+                    {
+                        self.mods_preview = None;
+                    }
+                }
+                self.mods_notice = Some(match result {
+                    Ok(message) => message,
+                    Err(error) => error,
+                });
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.mods_job = None;
+                self.mods_job_label = None;
+                self.mods_notice = Some(
+                    self.tr(
+                        "A operação terminou sem resposta.",
+                        "The operation ended without a response.",
+                    )
+                    .to_owned(),
+                );
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+    }
+
+    fn show_mods_loading(&self, ui: &mut egui::Ui) {
+        let Some(label) = self.mods_job_label.clone() else {
+            return;
+        };
+        ui.add_space(10.0);
+        egui::Frame::default()
+            .fill(Color32::from_rgba_unmultiplied(38, 70, 112, 120))
+            .stroke(Stroke::new(
+                1.0_f32,
+                Color32::from_rgba_unmultiplied(115, 176, 230, 110),
+            ))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(12.0)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let time = ui.input(|input| input.time) as f32;
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(28.0), egui::Sense::hover());
+                    let painter = ui.painter_at(rect);
+                    let center = rect.center();
+                    let radius = 9.5;
+                    let phase = time * 3.2;
+                    for index in 0..8 {
+                        let angle = phase + index as f32 * std::f32::consts::TAU / 8.0;
+                        let position = center + Vec2::new(angle.cos(), angle.sin()) * radius;
+                        let brightness = (index as f32 / 8.0 * 235.0 + 20.0) as u8;
+                        painter.circle_filled(
+                            position,
+                            2.7,
+                            Color32::from_rgba_unmultiplied(
+                                150 + brightness / 4,
+                                205,
+                                255,
+                                brightness,
+                            ),
+                        );
+                    }
+                    let dots = ".".repeat(((time * 2.5) as usize % 4) + 1);
+                    ui.label(
+                        RichText::new(format!("{label}{dots}"))
+                            .size(13.0)
+                            .strong()
+                            .color(Color32::from_rgb(210, 228, 248)),
+                    );
+                });
+            });
+        ui.ctx().request_repaint_after(Duration::from_millis(33));
+    }
+
     fn show_mods(&mut self, ui: &mut egui::Ui) {
+        self.poll_mods_job();
+        let busy = self.mods_job.is_some();
         let en = self.settings.is_english();
         page_heading(
             ui,
@@ -2604,69 +2713,37 @@ impl SettingsApp {
                     ui.label(RichText::new(notice).color(Color32::from_rgb(196, 216, 240)));
                 });
         }
+        if busy {
+            self.show_mods_loading(ui);
+        }
 
+        // 1. Temas nativos da barra de tarefas (Windows 11 Taskbar Styler).
         ui.add_space(14.0);
-        card_frame(tint).show(ui, |ui| {
-            section_title(ui, UiIcon::Mods, self.tr("Importar", "Import"));
+        ui.horizontal(|ui| {
             ui.label(
                 RichText::new(self.tr(
-                    "Importa um mod declarativo PaperPC (.json) ou um mod Windhawk (.wh.cpp), traduzido para um pacote nativo mod.yaml + mod.lua. Importar nunca ativa nada automaticamente.",
-                    "Import a PaperPC declarative mod (.json) or a Windhawk mod (.wh.cpp), translated into a native mod.yaml + mod.lua package. Importing never activates anything automatically.",
+                    "TEMAS NATIVOS DA BARRA DE TAREFAS (WINDOWS 11)",
+                    "NATIVE TASKBAR THEMES (WINDOWS 11)",
                 ))
-                .size(11.0)
+                .size(10.0)
+                .strong()
+                .color(Color32::from_rgb(139, 165, 195)),
+            );
+            ui.label(
+                RichText::new(format!(
+                    "· {} {}",
+                    paperpc_mod_engine::TASKBAR_THEMES.len(),
+                    self.tr("temas", "themes")
+                ))
+                .size(10.0)
                 .color(Color32::from_rgb(151, 172, 197)),
             );
-            ui.add_space(8.0);
-            if action_button(
-                ui,
-                UiIcon::Search,
-                self.tr("Importar ficheiro", "Import file"),
-            )
-            .clicked()
-            {
-                if let Some(path) = paperpc_platform_windows::system::pick_mod_file_dialog(
-                    self.tr("Escolher mod PaperPC ou Windhawk", "Choose a PaperPC or Windhawk mod"),
-                ) {
-                    match paperpc_mods::import_file(&self.settings_path, &path) {
-                        Ok(entry) => {
-                            self.mods_state = paperpc_mods::load(&self.settings_path);
-                            self.mods_preview = None;
-                            self.mods_notice = Some(format!(
-                                "{}: {} ({}) - {}",
-                                self.tr("Importado", "Imported"),
-                                entry.name,
-                                entry.kind.label(en),
-                                entry.summary
-                            ));
-                        }
-                        Err(error) => {
-                            self.mods_state = paperpc_mods::load(&self.settings_path);
-                            self.mods_notice = Some(format!(
-                                "{}: {error}",
-                                self.tr("Importação rejeitada", "Import rejected")
-                            ));
-                        }
-                    }
-                }
-            }
         });
-
-        // Temas nativos da barra de tarefas (Windows 11 Taskbar Styler).
-        ui.add_space(18.0);
-        ui.label(
-            RichText::new(self.tr(
-                "TEMAS NATIVOS DA BARRA DE TAREFAS (WINDOWS 11)",
-                "NATIVE TASKBAR THEMES (WINDOWS 11)",
-            ))
-            .size(10.0)
-            .strong()
-            .color(Color32::from_rgb(139, 165, 195)),
-        );
         ui.add_space(6.0);
         ui.label(
             RichText::new(self.tr(
-                "Temas do guia Windows 11 Taskbar Styling aplicados pelo motor nativo da PaperPC em explorer.exe (x64). Requer Modificações ligadas nas Definições; Desativar remove os estilos.",
-                "Themes from the Windows 11 Taskbar Styling guide applied by PaperPC's native engine in explorer.exe (x64). Requires Modifications enabled in Settings; Deactivate removes the styles.",
+                "Temas do guia Windows 11 Taskbar Styling aplicados pelo motor nativo da PaperPC em explorer.exe (x64) com pedido de elevação (UAC). Requer Modificações ligadas nas Definições.",
+                "Themes from the Windows 11 Taskbar Styling guide applied by PaperPC's native engine in explorer.exe (x64) with an elevation (UAC) prompt. Requires Modifications enabled in Settings.",
             ))
             .size(11.0)
             .color(Color32::from_rgb(151, 172, 197)),
@@ -2681,37 +2758,54 @@ impl SettingsApp {
             let hint = self.tr("nome do tema…", "theme name…").to_owned();
             ui.add(
                 egui::TextEdit::singleline(&mut self.mods_theme_search)
-                    .desired_width(240.0)
+                    .desired_width(260.0)
                     .hint_text(hint),
             );
         });
         ui.add_space(8.0);
         let active_theme = self.mods_state.active_builtin_theme.clone();
         let theme_query = self.mods_theme_search.trim().to_lowercase();
-        let mut theme_action: Option<(bool, String)> = None;
+        let filtered_themes: Vec<&paperpc_mod_engine::TaskbarTheme> =
+            paperpc_mod_engine::TASKBAR_THEMES
+                .iter()
+                .filter(|theme| {
+                    theme_query.is_empty()
+                        || theme.name.to_lowercase().contains(&theme_query)
+                        || theme.id.to_lowercase().contains(&theme_query)
+                })
+                .collect();
+        let mut theme_action: Option<(bool, String, String)> = None;
         card_frame(tint).show(ui, |ui| {
-            egui::ScrollArea::vertical()
-                .id_salt("builtin-taskbar-themes")
-                .max_height(260.0)
-                .show(ui, |ui| {
-                    for theme in paperpc_mod_engine::TASKBAR_THEMES.iter().filter(|theme| {
-                        theme_query.is_empty()
-                            || theme.name.to_lowercase().contains(&theme_query)
-                            || theme.id.to_lowercase().contains(&theme_query)
-                    }) {
-                        let active = active_theme.as_deref() == Some(theme.id);
-                        ui.horizontal(|ui| {
-                            if active {
-                                status_badge(ui, self.tr("Ativo", "Active"));
-                            }
+            if filtered_themes.is_empty() {
+                ui.label(
+                    RichText::new(self.tr(
+                        "Nenhum tema corresponde à pesquisa.",
+                        "No theme matches the search.",
+                    ))
+                    .size(11.0)
+                    .color(Color32::from_rgb(151, 172, 197)),
+                );
+                return;
+            }
+            ui.columns(2, |columns| {
+                for (index, theme) in filtered_themes.iter().enumerate() {
+                    let column = &mut columns[index % 2];
+                    let active = active_theme.as_deref() == Some(theme.id);
+                    column.horizontal(|ui| {
+                        if active {
+                            status_badge(ui, self.tr("Ativo", "Active"));
+                        }
+                        ui.vertical(|ui| {
                             ui.label(RichText::new(theme.name).size(12.0).strong());
                             ui.label(
                                 RichText::new(theme.id)
                                     .monospace()
-                                    .size(10.0)
+                                    .size(9.5)
                                     .color(Color32::from_rgb(140, 157, 178)),
                             );
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        });
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if !busy {
                                 if active {
                                     if action_button(
                                         ui,
@@ -2720,7 +2814,11 @@ impl SettingsApp {
                                     )
                                     .clicked()
                                     {
-                                        theme_action = Some((false, theme.id.to_owned()));
+                                        theme_action = Some((
+                                            false,
+                                            theme.id.to_owned(),
+                                            theme.name.to_owned(),
+                                        ));
                                     }
                                 } else if action_button(
                                     ui,
@@ -2729,36 +2827,42 @@ impl SettingsApp {
                                 )
                                 .clicked()
                                 {
-                                    theme_action = Some((true, theme.id.to_owned()));
+                                    theme_action =
+                                        Some((true, theme.id.to_owned(), theme.name.to_owned()));
                                 }
-                            });
+                            }
                         });
-                        ui.separator();
-                    }
-                });
-        });
-        if let Some((activate, id)) = theme_action {
-            let modifications_enabled = self.settings.modifications_enabled;
-            let result = if activate {
-                paperpc_mods::activate_builtin_theme(
-                    &self.settings_path,
-                    &id,
-                    modifications_enabled,
-                )
-            } else {
-                paperpc_mods::deactivate_builtin_theme(&self.settings_path)
-            };
-            self.mods_state = paperpc_mods::load(&self.settings_path);
-            self.mods_notice = Some(match result {
-                Ok(message) => message,
-                Err(error) => error,
+                    });
+                    column.separator();
+                }
             });
+        });
+        if let Some((activate, id, name)) = theme_action {
+            let modifications_enabled = self.settings.modifications_enabled;
+            let settings_path = self.settings_path.clone();
+            if activate {
+                self.start_mods_job(
+                    format!("{}: {name}", self.tr("A carregar tema", "Loading theme")),
+                    move || {
+                        paperpc_mods::activate_builtin_theme(
+                            &settings_path,
+                            &id,
+                            modifications_enabled,
+                        )
+                    },
+                );
+            } else {
+                self.start_mods_job(
+                    self.tr("A desativar tema", "Deactivating theme").to_owned(),
+                    move || paperpc_mods::deactivate_builtin_theme(&settings_path),
+                );
+            }
         }
 
+        // 2. Mods importados.
         let entries = self.mods_state.entries.clone();
         let active_mod = self.mods_state.active_mod.clone();
         let modifications_enabled = self.settings.modifications_enabled;
-
         ui.add_space(18.0);
         ui.label(
             RichText::new(self.tr("MODS IMPORTADOS", "IMPORTED MODS"))
@@ -2771,8 +2875,8 @@ impl SettingsApp {
             card_frame(tint).show(ui, |ui| {
                 ui.label(
                     RichText::new(self.tr(
-                        "Ainda não há mods importados. Importa um manifesto declarativo PaperPC (.json) ou um mod Windhawk (.wh.cpp) para traduzir para Lua/YAML.",
-                        "No mods imported yet. Import a PaperPC declarative manifest (.json) or a Windhawk mod (.wh.cpp) to translate it to Lua/YAML.",
+                        "Ainda não há mods importados. Usa a secção Importar no fim da página para adicionar um manifesto PaperPC (.json) ou um mod Windhawk (.wh.cpp) traduzido para Lua/YAML.",
+                        "No mods imported yet. Use the Import section at the bottom of the page to add a PaperPC manifest (.json) or a Windhawk mod (.wh.cpp) translated to Lua/YAML.",
                     ))
                     .color(Color32::from_rgb(151, 172, 197)),
                 );
@@ -2791,7 +2895,7 @@ impl SettingsApp {
             });
         }
 
-        let mut mod_action: Option<(u8, String)> = None;
+        let mut mod_action: Option<(u8, String, String)> = None;
         for entry in &entries {
             let active = active_mod.as_deref() == Some(entry.id.as_str());
             let previewing = self.mods_preview.as_deref() == Some(entry.id.as_str());
@@ -2867,16 +2971,22 @@ impl SettingsApp {
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if active {
-                        if action_button(ui, UiIcon::Star, self.tr("Desativar", "Deactivate"))
+                    if !busy {
+                        if active {
+                            if action_button(ui, UiIcon::Star, self.tr("Desativar", "Deactivate"))
+                                .clicked()
+                            {
+                                mod_action = Some((1, entry.id.clone(), entry.name.clone()));
+                            }
+                        } else if action_button(ui, UiIcon::Star, self.tr("Ativar", "Activate"))
                             .clicked()
                         {
-                            mod_action = Some((1, entry.id.clone()));
+                            mod_action = Some((0, entry.id.clone(), entry.name.clone()));
                         }
-                    } else if action_button(ui, UiIcon::Star, self.tr("Ativar", "Activate"))
-                        .clicked()
-                    {
-                        mod_action = Some((0, entry.id.clone()));
+                        if action_button(ui, UiIcon::Trash, self.tr("Remover", "Remove")).clicked()
+                        {
+                            mod_action = Some((2, entry.id.clone(), entry.name.clone()));
+                        }
                     }
                     if entry.kind == paperpc_mods::ModKind::Hook
                         && action_button(
@@ -2895,9 +3005,6 @@ impl SettingsApp {
                         } else {
                             Some(entry.id.clone())
                         };
-                    }
-                    if action_button(ui, UiIcon::Trash, self.tr("Remover", "Remove")).clicked() {
-                        mod_action = Some((2, entry.id.clone()));
                     }
                 });
                 if previewing && entry.kind == paperpc_mods::ModKind::Hook {
@@ -2931,34 +3038,84 @@ impl SettingsApp {
             ui.add_space(8.0);
         }
 
-        if let Some((action, id)) = mod_action {
-            let result = match action {
-                0 => paperpc_mods::activate(
-                    &self.store,
-                    &self.settings_path,
-                    &id,
-                    modifications_enabled,
-                ),
-                1 => paperpc_mods::deactivate(&self.store, &self.settings_path),
-                _ => paperpc_mods::remove(&self.store, &self.settings_path, &id)
-                    .map(|()| self.tr("Mod removido", "Mod removed").to_owned()),
-            };
-            match result {
-                Ok(message) => {
-                    self.reload();
-                    self.sync_embedded_host();
-                    self.mods_state = paperpc_mods::load(&self.settings_path);
-                    if action == 2 && self.mods_preview.as_deref() == Some(id.as_str()) {
-                        self.mods_preview = None;
-                    }
-                    self.mods_notice = Some(format!("{message} ({id})"));
+        if let Some((action, id, name)) = mod_action {
+            let settings_path = self.settings_path.clone();
+            let store_path = self.store.path().to_path_buf();
+            match action {
+                0 => {
+                    let label = format!("{}: {name}", self.tr("A ativar mod", "Activating mod"));
+                    self.start_mods_job(label, move || {
+                        let store = ConfigStore::new(store_path);
+                        paperpc_mods::activate(&store, &settings_path, &id, modifications_enabled)
+                            .map(|message| format!("{message} ({id})"))
+                    });
                 }
-                Err(error) => {
-                    self.mods_state = paperpc_mods::load(&self.settings_path);
-                    self.mods_notice = Some(error);
+                1 => {
+                    let label =
+                        format!("{}: {name}", self.tr("A desativar mod", "Deactivating mod"));
+                    self.start_mods_job(label, move || {
+                        let store = ConfigStore::new(store_path);
+                        paperpc_mods::deactivate(&store, &settings_path)
+                            .map(|message| format!("{message} ({id})"))
+                    });
+                }
+                _ => {
+                    let label = format!("{}: {name}", self.tr("A remover mod", "Removing mod"));
+                    self.start_mods_job(label, move || {
+                        let store = ConfigStore::new(store_path);
+                        paperpc_mods::remove(&store, &settings_path, &id)
+                            .map(|()| format!("{}: {id}", "mod removido"))
+                    });
                 }
             }
         }
+
+        // 3. Importar (no fim da pagina, abaixo dos mods existentes).
+        ui.add_space(18.0);
+        card_frame(tint).show(ui, |ui| {
+            section_title(ui, UiIcon::Mods, self.tr("Importar mods", "Import mods"));
+            ui.label(
+                RichText::new(self.tr(
+                    "Importa um mod declarativo PaperPC (.json) ou um mod Windhawk (.wh.cpp), traduzido para um pacote nativo mod.yaml + mod.lua. Importar nunca ativa nada automaticamente.",
+                    "Import a PaperPC declarative mod (.json) or a Windhawk mod (.wh.cpp), translated into a native mod.yaml + mod.lua package. Importing never activates anything automatically.",
+                ))
+                .size(11.0)
+                .color(Color32::from_rgb(151, 172, 197)),
+            );
+            ui.add_space(8.0);
+            if action_button(
+                ui,
+                UiIcon::Search,
+                self.tr("Importar ficheiro", "Import file"),
+            )
+            .clicked()
+            {
+                if let Some(path) = paperpc_platform_windows::system::pick_mod_file_dialog(
+                    self.tr("Escolher mod PaperPC ou Windhawk", "Choose a PaperPC or Windhawk mod"),
+                ) {
+                    match paperpc_mods::import_file(&self.settings_path, &path) {
+                        Ok(entry) => {
+                            self.mods_state = paperpc_mods::load(&self.settings_path);
+                            self.mods_preview = None;
+                            self.mods_notice = Some(format!(
+                                "{}: {} ({}) - {}",
+                                self.tr("Importado", "Imported"),
+                                entry.name,
+                                entry.kind.label(en),
+                                entry.summary
+                            ));
+                        }
+                        Err(error) => {
+                            self.mods_state = paperpc_mods::load(&self.settings_path);
+                            self.mods_notice = Some(format!(
+                                "{}: {error}",
+                                self.tr("Importação rejeitada", "Import rejected")
+                            ));
+                        }
+                    }
+                }
+            }
+        });
 
         ui.add_space(18.0);
         card_frame(tint).show(ui, |ui| {
@@ -2969,8 +3126,8 @@ impl SettingsApp {
             );
             ui.label(
                 RichText::new(self.tr(
-                    "A PaperPC inclui o seu próprio motor: injeta a DLL paperpc_hook_host.dll nos processos alvo (x64) e aplica hooks com MinHook a partir de scripts Lua com definições YAML. Mods declarativos (.json) só alteram opções permitidas da configuração. O tradutor .wh.cpp -> Lua/YAML converte metadados, definições e guardas booleanas simples; lógica C++ arbitrária é assinalada como tradução parcial.",
-                    "PaperPC ships its own engine: it injects paperpc_hook_host.dll into the target (x64) processes and applies MinHook hooks from Lua scripts with YAML settings. Declarative mods (.json) only change allow-listed configuration options. The .wh.cpp -> Lua/YAML translator converts metadata, settings and simple boolean guards; arbitrary C++ logic is flagged as a partial translation.",
+                    "A PaperPC inclui o seu próprio motor: injeta a DLL paperpc_hook_host.dll nos processos alvo (x64) com pedido de elevação (UAC) e aplica hooks com MinHook a partir de scripts Lua/YAML ou dos temas nativos da barra de tarefas. Mods declarativos (.json) só alteram opções permitidas da configuração. O tradutor .wh.cpp -> Lua/YAML converte metadados, definições e guardas booleanas simples; lógica C++ arbitrária é assinalada como tradução parcial.",
+                    "PaperPC ships its own engine: it injects paperpc_hook_host.dll into the target (x64) processes with an elevation (UAC) prompt and applies MinHook hooks from Lua/YAML scripts or the native taskbar themes. Declarative mods (.json) only change allow-listed configuration options. The .wh.cpp -> Lua/YAML translator converts metadata, settings and simple boolean guards; arbitrary C++ logic is flagged as a partial translation.",
                 ))
                 .size(11.0)
                 .color(Color32::from_rgb(163, 181, 203)),

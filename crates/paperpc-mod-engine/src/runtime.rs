@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
-use crate::inject::{find_processes, inject_host, shutdown_host};
+use crate::inject::{find_processes, inject_host_elevated, shutdown_host};
 use crate::windhawk::TranslatedMod;
 
 #[derive(Debug, Clone, Default)]
@@ -131,7 +131,7 @@ pub fn launch_hook_mod(
                 continue;
             }
             matched += 1;
-            match inject_host(process.pid, &host_dll, &config_path, 10_000) {
+            match inject_host_elevated(process.pid, &host_dll, &config_path, 10_000) {
                 Ok(()) => {
                     report.launched += 1;
                     report.lines.push(format!(
@@ -234,7 +234,7 @@ pub fn launch_taskbar_theme(settings_path: &Path, theme_id: &str) -> Result<Laun
         if process.pid == current_pid {
             continue;
         }
-        match inject_host(process.pid, &host_dll, &config_path, 15_000) {
+        match inject_host_elevated(process.pid, &host_dll, &config_path, 15_000) {
             Ok(()) => {
                 report.launched += 1;
                 report.lines.push(format!(

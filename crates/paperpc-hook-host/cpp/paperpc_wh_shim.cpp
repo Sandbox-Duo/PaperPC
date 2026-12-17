@@ -70,8 +70,19 @@ void AppendLog(const wchar_t* text) {
 
 }  // namespace
 
+bool DebugLogEnabled() {
+    static int enabled = -1;
+    if (enabled < 0) {
+        enabled = GetEnvironmentVariableW(L"PAPERPC_TASKBAR_DEBUG_LOG", nullptr, 0) > 0 ? 1 : 0;
+    }
+    return enabled == 1;
+}
+
 void PaperPcWhLogVa(PCWSTR format, va_list args) {
-    if (!format) {
+    // O Taskbar Styler chama Wh_Log em cada mutacao da arvore visual; escrever
+    // para disco por chamada tornava a taskbar lenta. Log detalhado so com
+    // PAPERPC_TASKBAR_DEBUG_LOG=1.
+    if (!format || !DebugLogEnabled()) {
         return;
     }
     wchar_t buffer[1024];
