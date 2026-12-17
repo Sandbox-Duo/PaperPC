@@ -345,12 +345,14 @@ pub fn inject_host(
                 .ok_or_else(|| "LoadLibraryW nao resolvido".to_owned())?;
             let load_exit = run_remote_thread(process, load_library, dll_remote, timeout_ms)?;
             VirtualFreeEx(process, dll_remote, 0, MEM_RELEASE);
-            if load_exit == 0 {
-                return Err("LoadLibraryW remoto falhou (DLL nao carregada no alvo)".to_owned());
-            }
 
-            let module_base = remote_module_base(pid, &file_name)
-                .ok_or_else(|| format!("modulo '{file_name}' nao encontrado no processo {pid}"))?;
+            // O codigo de saida de CreateRemoteThread e DWORD: o HMODULE x64
+            // pode chegar truncado a 0. Confirma sempre pelo snapshot de modulos.
+            let module_base = remote_module_base(pid, &file_name).ok_or_else(|| {
+                format!(
+                    "LoadLibraryW remoto falhou (codigo {load_exit}): modulo '{file_name}' nao carregado no processo {pid}"
+                )
+            })?;
             let init_address = module_base + export_offset;
             let init_exit = run_remote_thread(process, init_address, config_remote, timeout_ms)?;
             VirtualFreeEx(process, config_remote, 0, MEM_RELEASE);

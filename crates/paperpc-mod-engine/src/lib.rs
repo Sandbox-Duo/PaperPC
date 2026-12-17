@@ -8,12 +8,14 @@
 
 pub mod inject;
 pub mod runtime;
+pub mod taskbar_themes;
 pub mod windhawk;
 pub mod yaml;
 
 pub use runtime::{
-    find_host_dll, launch_hook_mod, settings_to_json, stop_hook_mod, translated_settings_json,
-    LaunchReport,
+    builtin_taskbar_data_dir, find_host_dll, launch_hook_mod, launch_taskbar_theme,
+    settings_to_json, stop_hook_mod, stop_taskbar_theme, translated_settings_json, LaunchReport,
 };
+pub use taskbar_themes::{find_theme as find_taskbar_theme, TaskbarTheme, TASKBAR_THEMES};
 pub use windhawk::{translate_windhawk_source, TranslatedHook, TranslatedMod};
 pub use yaml::Yaml;

@@ -20,7 +20,10 @@ use paperpc_config::{
     validate_config, Config, ImageFit, ThemeMode, WallpaperDecode, WallpaperGpu,
     WallpaperPlacement, WallpaperQuality, WALLPAPER_EFFECTS,
 };
-use paperpc_mod_engine::{launch_hook_mod, stop_hook_mod, translate_windhawk_source};
+use paperpc_mod_engine::{
+    find_taskbar_theme, launch_hook_mod, launch_taskbar_theme, stop_hook_mod, stop_taskbar_theme,
+    translate_windhawk_source,
+};
 use serde::{Deserialize, Serialize};
 
 pub const MODS_SCHEMA: u32 = 2;
@@ -148,6 +151,9 @@ pub struct ModsState {
     pub active_mod: Option<String>,
     #[serde(default)]
     pub rollback_config: Option<Config>,
+    /// Tema nativo da barra de tarefas ativo (ID do catálogo Windows 11 Taskbar Styler).
+    #[serde(default)]
+    pub active_builtin_theme: Option<String>,
 }
 
 impl Default for ModsState {
@@ -157,6 +163,7 @@ impl Default for ModsState {
             entries: Vec::new(),
             active_mod: None,
             rollback_config: None,
+            active_builtin_theme: None,
         }
     }
 }
@@ -477,6 +484,13 @@ pub fn load(settings_path: &Path) -> ModsState {
     {
         state.rollback_config = None;
     }
+    if state
+        .active_builtin_theme
+        .as_deref()
+        .is_some_and(|id| find_taskbar_theme(id).is_none())
+    {
+        state.active_builtin_theme = None;
+    }
     state
 }
 
@@ -796,6 +810,49 @@ pub fn remove(store: &ConfigStore, settings_path: &Path, id: &str) -> Result<(),
     save(settings_path, &state)
 }
 
+/// Ativa um tema nativo da barra de tarefas (Windows 11 Taskbar Styler):
+/// exige `modifications_enabled` e injeta o motor em `explorer.exe`.
+pub fn activate_builtin_theme(
+    settings_path: &Path,
+    theme_id: &str,
+    modifications_enabled: bool,
+) -> Result<String, String> {
+    if find_taskbar_theme(theme_id).is_none() {
+        return Err(format!(
+            "tema de barra de tarefas desconhecido: '{theme_id}'"
+        ));
+    }
+    if !modifications_enabled {
+        return Err(
+            "ativa primeiro Modificações (aviso de risco) na página Configuração para usar temas nativos da barra de tarefas"
+                .to_owned(),
+        );
+    }
+    let report = launch_taskbar_theme(settings_path, theme_id)?;
+    if report.launched == 0 {
+        return Err(format!(
+            "não foi possível carregar o tema no explorer.exe. {}",
+            report.summary()
+        ));
+    }
+    let mut state = load(settings_path);
+    state.active_builtin_theme = Some(theme_id.to_owned());
+    save(settings_path, &state)?;
+    let name = find_taskbar_theme(theme_id)
+        .map(|theme| theme.name)
+        .unwrap_or(theme_id);
+    Ok(format!("{name}: {}", report.summary()))
+}
+
+/// Desativa o tema nativo da barra de tarefas nos processos Explorer.
+pub fn deactivate_builtin_theme(settings_path: &Path) -> Result<String, String> {
+    let report = stop_taskbar_theme();
+    let mut state = load(settings_path);
+    state.active_builtin_theme = None;
+    save(settings_path, &state)?;
+    Ok(format!("tema nativo desativado. {}", report.summary()))
+}
+
 /// Lê o script Lua de um mod de hooks (para pré-visualização/inspeção).
 pub fn read_script(entry: &PaperpcModEntry) -> Result<String, String> {
     let path = entry
@@ -985,6 +1042,16 @@ BOOL Wh_ModInit() {
         import_file(&temp.settings(), &path).unwrap();
         let error = activate(&store, &temp.settings(), "wh-block-open", false).unwrap_err();
         assert!(error.contains("Modificações"));
+    }
+
+    #[test]
+    fn builtin_themes_require_modifications_and_known_id() {
+        let temp = TempDir::new("builtin");
+        let error = activate_builtin_theme(&temp.settings(), "FluentGlass", false).unwrap_err();
+        assert!(error.contains("Modificações"));
+        let error = activate_builtin_theme(&temp.settings(), "nao-existe", true).unwrap_err();
+        assert!(error.contains("desconhecido"));
+        assert!(paperpc_mod_engine::TASKBAR_THEMES.len() >= 40);
     }
 
     #[test]

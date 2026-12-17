@@ -45,12 +45,27 @@ extern "system" {
 
 #[derive(Debug, Deserialize)]
 struct EngineConfig {
+    #[serde(default)]
     script: String,
     #[serde(default)]
     settings: serde_json::Value,
     #[serde(default)]
     log_file: Option<String>,
+    /// Quando presente, carrega o tema nativo Taskbar Styler (em vez de Lua).
+    #[serde(default)]
+    taskbar_theme: Option<String>,
 }
+
+extern "C" {
+    fn paperpc_taskbar_init(
+        theme: *const u16,
+        log_path: *const u16,
+        storage_dir: *const u16,
+    ) -> i32;
+    fn paperpc_taskbar_shutdown();
+}
+
+static TASKBAR_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 struct HookRecord {
     id: u64,
@@ -61,6 +76,8 @@ struct HookRecord {
 }
 
 static LUA: OnceLock<Mutex<Lua>> = OnceLock::new();
+static ENGINE_LUA_STARTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 static HOOKS: OnceLock<Mutex<Vec<HookRecord>>> = OnceLock::new();
 static NEXT_HOOK_ID: AtomicU64 = AtomicU64::new(1);
 static THUNK_REGION: OnceLock<Mutex<Vec<(usize, usize)>>> = OnceLock::new();
@@ -403,12 +420,43 @@ fn run_engine(config_path: &str) -> Result<(), String> {
         GetCurrentProcessId()
     }));
 
+    if let Some(theme) = config.taskbar_theme.as_deref() {
+        let log_wide = wide_null(config.log_file.as_deref().unwrap_or(""));
+        let storage = PathBuf::from(config_path)
+            .parent()
+            .map(|parent| parent.join("taskbar-storage"))
+            .unwrap_or_else(|| PathBuf::from("taskbar-storage"));
+        let _ = std::fs::create_dir_all(&storage);
+        let storage_wide = wide_null(&storage.to_string_lossy());
+        let theme_wide = wide_null(theme);
+        let result = unsafe {
+            paperpc_taskbar_init(
+                theme_wide.as_ptr(),
+                log_wide.as_ptr(),
+                storage_wide.as_ptr(),
+            )
+        };
+        if result != 0 {
+            return Err(format!(
+                "taskbar styler falhou a inicializar o tema '{theme}' (codigo {result})"
+            ));
+        }
+        TASKBAR_ACTIVE.store(true, std::sync::atomic::Ordering::SeqCst);
+        return Ok(());
+    }
+
     let status = unsafe { MH_Initialize() };
     if status != MH_OK && status != 1 {
         // 1 = MH_ERROR_ALREADY_INITIALIZED
         return Err(format!("MH_Initialize falhou: {status}"));
     }
 
+    if ENGINE_LUA_STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return Err(
+            "motor Lua ja iniciado neste processo; reinicia o processo alvo para outro script Lua"
+                .to_owned(),
+        );
+    }
     let lua = Lua::new();
     let settings_value = json_to_lua(&lua, &config.settings)
         .map_err(|error| format!("settings invalidas: {error}"))?;
@@ -467,6 +515,13 @@ fn json_to_lua(lua: &Lua, value: &serde_json::Value) -> mlua::Result<Value> {
 }
 
 fn shutdown_engine() {
+    if TASKBAR_ACTIVE.swap(false, std::sync::atomic::Ordering::SeqCst) {
+        unsafe {
+            paperpc_taskbar_shutdown();
+        }
+        engine_log("taskbar styler terminado");
+        return;
+    }
     let targets: Vec<usize> = hooks()
         .lock()
         .map(|guard| guard.iter().map(|record| record.target).collect())

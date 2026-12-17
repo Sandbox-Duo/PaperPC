@@ -191,6 +191,83 @@ pub fn stop_hook_mod(targets: &[String], excluded: &[String]) -> LaunchReport {
     report
 }
 
+/// Diretório de estado do tema nativo da barra de tarefas.
+fn taskbar_data_dir(settings_path: &Path) -> PathBuf {
+    settings_path.with_file_name("mods").join("builtin-taskbar")
+}
+
+/// Ativa um tema nativo da barra de tarefas (Windows 11 Taskbar Styler)
+/// injetando o motor em `explorer.exe` com o ID do tema escolhido.
+pub fn launch_taskbar_theme(settings_path: &Path, theme_id: &str) -> Result<LaunchReport, String> {
+    if crate::taskbar_themes::find_theme(theme_id).is_none() {
+        return Err(format!(
+            "tema de barra de tarefas desconhecido: '{theme_id}'"
+        ));
+    }
+    let host_dll = find_host_dll().ok_or_else(|| {
+        "DLL do motor (paperpc_hook_host.dll) nao encontrada; compila o workspace (cargo build -p paperpc-hook-host)"
+            .to_owned()
+    })?;
+    let data_dir = taskbar_data_dir(settings_path);
+    fs::create_dir_all(&data_dir)
+        .map_err(|error| format!("nao foi possivel criar '{}': {error}", data_dir.display()))?;
+    let config_path = data_dir.join("taskbar-theme.json");
+    let log_path = data_dir.join("taskbar-theme.log");
+    let config = json!({
+        "taskbar_theme": theme_id,
+        "log_file": log_path.to_string_lossy(),
+    });
+    fs::write(
+        &config_path,
+        serde_json::to_vec_pretty(&config).unwrap_or_default(),
+    )
+    .map_err(|error| {
+        format!(
+            "nao foi possivel escrever '{}': {error}",
+            config_path.display()
+        )
+    })?;
+
+    let mut report = LaunchReport::default();
+    let current_pid = crate::inject::current_process_id();
+    for process in find_processes("explorer.exe") {
+        if process.pid == current_pid {
+            continue;
+        }
+        match inject_host(process.pid, &host_dll, &config_path, 15_000) {
+            Ok(()) => {
+                report.launched += 1;
+                report.lines.push(format!(
+                    "explorer.exe (pid {}): tema '{}' carregado",
+                    process.pid, theme_id
+                ));
+            }
+            Err(error) => {
+                report.failed += 1;
+                report.lines.push(format!(
+                    "explorer.exe (pid {}): falhou - {error}",
+                    process.pid
+                ));
+            }
+        }
+    }
+    if report.launched == 0 && report.failed == 0 {
+        report
+            .lines
+            .push("explorer.exe: nenhum processo em execucao encontrado".to_owned());
+    }
+    Ok(report)
+}
+
+/// Desativa o tema nativo da barra de tarefas nos processos Explorer.
+pub fn stop_taskbar_theme() -> LaunchReport {
+    stop_hook_mod(&["explorer.exe".to_owned()], &[])
+}
+
+pub fn builtin_taskbar_data_dir(settings_path: &Path) -> PathBuf {
+    taskbar_data_dir(settings_path)
+}
+
 /// Converte as definições (YAML) de um mod traduzido para JSON para o runtime.
 pub fn settings_to_json(settings: &crate::yaml::Yaml) -> serde_json::Value {
     use crate::yaml::Yaml;

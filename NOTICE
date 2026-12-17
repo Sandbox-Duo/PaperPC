@@ -15,3 +15,8 @@ Third-party notices
 - Notchtiva 0.5.2 by JosuaZxz (crates/notchtiva-embedded) is distributed under the
   Notchtiva Source-Available License; see crates/notchtiva-embedded/SOURCE-NOTICE.md.
   It is not covered by PaperPC's GPL-3.0 license.
+
+- Windows 11 Taskbar Styler (https://github.com/ramensoftware/windhawk-mods), Copyright (C)
+  m417z and contributors. Adapted into crates/paperpc-hook-host/cpp/paperpc_taskbar_styler.cpp
+  (all embedded themes and styling logic) and linked natively into the PaperPC hook engine
+  under GPL-3.0.

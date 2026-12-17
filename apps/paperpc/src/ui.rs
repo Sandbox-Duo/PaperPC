@@ -314,6 +314,7 @@ struct SettingsApp {
     mods_state: paperpc_mods::ModsState,
     mods_notice: Option<String>,
     mods_preview: Option<String>,
+    mods_theme_search: String,
     notice: Option<String>,
     tray: TrayIcon,
     tray_command: Arc<Mutex<Option<TrayCommand>>>,
@@ -399,6 +400,7 @@ impl SettingsApp {
             mods_state,
             mods_notice: None,
             mods_preview: None,
+            mods_theme_search: String::new(),
             notice: None,
             tray,
             tray_command: Arc::new(Mutex::new(None)),
@@ -2648,6 +2650,110 @@ impl SettingsApp {
                 }
             }
         });
+
+        // Temas nativos da barra de tarefas (Windows 11 Taskbar Styler).
+        ui.add_space(18.0);
+        ui.label(
+            RichText::new(self.tr(
+                "TEMAS NATIVOS DA BARRA DE TAREFAS (WINDOWS 11)",
+                "NATIVE TASKBAR THEMES (WINDOWS 11)",
+            ))
+            .size(10.0)
+            .strong()
+            .color(Color32::from_rgb(139, 165, 195)),
+        );
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(self.tr(
+                "Temas do guia Windows 11 Taskbar Styling aplicados pelo motor nativo da PaperPC em explorer.exe (x64). Requer Modificações ligadas nas Definições; Desativar remove os estilos.",
+                "Themes from the Windows 11 Taskbar Styling guide applied by PaperPC's native engine in explorer.exe (x64). Requires Modifications enabled in Settings; Deactivate removes the styles.",
+            ))
+            .size(11.0)
+            .color(Color32::from_rgb(151, 172, 197)),
+        );
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(self.tr("Pesquisar:", "Search:"))
+                    .size(11.0)
+                    .color(Color32::from_rgb(163, 181, 203)),
+            );
+            let hint = self.tr("nome do tema…", "theme name…").to_owned();
+            ui.add(
+                egui::TextEdit::singleline(&mut self.mods_theme_search)
+                    .desired_width(240.0)
+                    .hint_text(hint),
+            );
+        });
+        ui.add_space(8.0);
+        let active_theme = self.mods_state.active_builtin_theme.clone();
+        let theme_query = self.mods_theme_search.trim().to_lowercase();
+        let mut theme_action: Option<(bool, String)> = None;
+        card_frame(tint).show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("builtin-taskbar-themes")
+                .max_height(260.0)
+                .show(ui, |ui| {
+                    for theme in paperpc_mod_engine::TASKBAR_THEMES.iter().filter(|theme| {
+                        theme_query.is_empty()
+                            || theme.name.to_lowercase().contains(&theme_query)
+                            || theme.id.to_lowercase().contains(&theme_query)
+                    }) {
+                        let active = active_theme.as_deref() == Some(theme.id);
+                        ui.horizontal(|ui| {
+                            if active {
+                                status_badge(ui, self.tr("Ativo", "Active"));
+                            }
+                            ui.label(RichText::new(theme.name).size(12.0).strong());
+                            ui.label(
+                                RichText::new(theme.id)
+                                    .monospace()
+                                    .size(10.0)
+                                    .color(Color32::from_rgb(140, 157, 178)),
+                            );
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if active {
+                                    if action_button(
+                                        ui,
+                                        UiIcon::Star,
+                                        self.tr("Desativar", "Deactivate"),
+                                    )
+                                    .clicked()
+                                    {
+                                        theme_action = Some((false, theme.id.to_owned()));
+                                    }
+                                } else if action_button(
+                                    ui,
+                                    UiIcon::Star,
+                                    self.tr("Ativar", "Activate"),
+                                )
+                                .clicked()
+                                {
+                                    theme_action = Some((true, theme.id.to_owned()));
+                                }
+                            });
+                        });
+                        ui.separator();
+                    }
+                });
+        });
+        if let Some((activate, id)) = theme_action {
+            let modifications_enabled = self.settings.modifications_enabled;
+            let result = if activate {
+                paperpc_mods::activate_builtin_theme(
+                    &self.settings_path,
+                    &id,
+                    modifications_enabled,
+                )
+            } else {
+                paperpc_mods::deactivate_builtin_theme(&self.settings_path)
+            };
+            self.mods_state = paperpc_mods::load(&self.settings_path);
+            self.mods_notice = Some(match result {
+                Ok(message) => message,
+                Err(error) => error,
+            });
+        }
 
         let entries = self.mods_state.entries.clone();
         let active_mod = self.mods_state.active_mod.clone();
