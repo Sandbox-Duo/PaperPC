@@ -15,7 +15,7 @@ Aplicação open source para personalizar o ambiente de trabalho no Windows, com
 - Plugin Notchtiva e widget WindowsNoBarHelper, ambos desactivados até serem activados pelo utilizador.
 - Configuração Lua declarativa e validada, com templates de personalização para extensões suportadas.
 - Perfis (Settings Profiles): aba própria na navegação para criar/activar/apagar perfis e exportar/importar `.ppc` com escolha do que incluir (widgets, personalizações, plugins, wallpapers, definições).
-- Modificações (opt-in, desligado por omissão): secção nas Definições com aviso de risco e deteção read-only do Windhawk instalado; a integração (GPL-3.0, sem código embutido) usará o `windhawk-cli` para mapear temas para Lua. O Material Lab foi removido da interface.
+- Modificações (opt-in, desligado por omissão): secção nas Definições com aviso de risco e deteção do Windhawk instalado; a integração nativa (código Windhawk adaptado ao PaperPC, agora GPL-3.0) será feita diretamente no projeto, sem CLI. O Material Lab foi removido da interface.
 - Bandeja do sistema, preferências de arranque, actualização com confirmação e preservação de definições/personalizações.
 - Otimização de recursos: o vídeo e o áudio pausam automaticamente quando o wallpaper está oculto ou em fullscreen, retomando no alt-tab.
 - Discord Rich Presence opcional, desligado por predefinição e configurável nas definições; não requer servidor Discord.
@@ -67,8 +67,12 @@ cargo fmt --all -- --check
 cargo test --workspace
 ```
 
+## Licença
+
+O PaperPC é distribuído sob a **GNU General Public License v3.0** (`GPL-3.0-only`). Vê [`LICENSE`](LICENSE) e [`NOTICE`](NOTICE). Partes do subsistema de Modificações são derivadas/adaptadas do Windhawk (GPL-3.0). O crate `crates/notchtiva-embedded` (Notchtiva 0.5.2) mantém a sua licença própria — ver `crates/notchtiva-embedded/SOURCE-NOTICE.md`.
+
 ## Segurança e suporte
 
-A configuração Lua é validada numa VM limitada e sem APIs como `io`, `os`, `package`, `debug` e `require`; isto não constitui uma sandbox de processo ou de sistema de ficheiros. Não há DLL injection, hooks em processos alheios ou elevação silenciosa. Shaders DXBC e cenas proprietárias do Wallpaper Engine não são executados.
+A configuração Lua é validada numa VM limitada e sem APIs como `io`, `os`, `package`, `debug` e `require`; isto não constitui uma sandbox de processo ou de sistema de ficheiros. Por omissão não há DLL injection, hooks em processos alheios nem elevação silenciosa; a secção Modificações (opt-in, desligada por omissão) permite ativar a integração Windhawk com aviso de risco. Shaders DXBC e cenas proprietárias do Wallpaper Engine não são executados.
 
 Consulte a [documentação em quatro idiomas](https://sandbox-duo.github.io/PaperPC/pt-PT/) para o schema completo, opções permitidas, instruções de templates, CLI, instalação, compilação e resolução de problemas. O site de apresentação e a documentação são publicados pelo workflow do GitHub Pages quando as alterações chegam à branch `main`.

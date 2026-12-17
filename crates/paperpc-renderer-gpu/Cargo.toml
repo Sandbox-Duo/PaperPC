@@ -3,6 +3,7 @@ name = "paperpc-renderer-gpu"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 
 [dependencies]
 paperpc-renderer = { path = "../paperpc-renderer" }

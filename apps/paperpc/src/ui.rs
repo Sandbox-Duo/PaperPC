@@ -1453,33 +1453,18 @@ impl SettingsApp {
         });
         ui.add_space(12.0);
         let windhawk_line = match crate::modifications::detect_installation() {
-            crate::modifications::WindhawkStatus::Installed {
-                root,
-                portable,
-                cli_available,
-                ..
-            } => {
+            crate::modifications::WindhawkStatus::Installed { root, portable, .. } => {
                 if en {
                     format!(
-                        "Windhawk detected: {} ({}; CLI {})",
+                        "Windhawk detected: {} ({})",
                         root.display(),
-                        if portable { "portable" } else { "registry" },
-                        if cli_available {
-                            "available"
-                        } else {
-                            "not found"
-                        }
+                        if portable { "portable" } else { "registry" }
                     )
                 } else {
                     format!(
-                        "Windhawk detetado: {} ({}; CLI {})",
+                        "Windhawk detetado: {} ({})",
                         root.display(),
-                        if portable { "portátil" } else { "registo" },
-                        if cli_available {
-                            "disponível"
-                        } else {
-                            "não encontrado"
-                        }
+                        if portable { "portátil" } else { "registo" }
                     )
                 }
             }

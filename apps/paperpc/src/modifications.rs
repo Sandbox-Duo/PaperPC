@@ -189,12 +189,6 @@ pub fn is_windhawk_root(root: &Path) -> bool {
     root.join("windhawk.ini").is_file()
 }
 
-/// Localiza `windhawk-cli.exe` na raiz, sem o executar.
-pub fn locate_cli(root: &Path) -> Option<PathBuf> {
-    let candidate = root.join("windhawk-cli.exe");
-    candidate.is_file().then_some(candidate)
-}
-
 /// Estado da deteção de uma instalação Windhawk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WindhawkStatus {
@@ -202,7 +196,6 @@ pub enum WindhawkStatus {
     Installed {
         root: PathBuf,
         portable: bool,
-        cli_available: bool,
         app_data_path: Option<PathBuf>,
         registry_key: Option<String>,
         ini: WindhawkIni,
@@ -221,7 +214,6 @@ pub fn detect_installation_in(candidates: &[PathBuf]) -> WindhawkStatus {
         return WindhawkStatus::Installed {
             root: root.clone(),
             portable: ini.portable,
-            cli_available: locate_cli(root).is_some(),
             app_data_path: ini.app_data_path.as_ref().map(PathBuf::from),
             registry_key: ini.registry_key.clone(),
             ini,
@@ -342,18 +334,13 @@ mod tests {
     }
 
     #[test]
-    fn detects_root_and_locates_cli() {
+    fn detects_root() {
         let root = temp_root("root");
         assert!(!is_windhawk_root(&root));
-        assert_eq!(locate_cli(&root), None);
 
         let ini_path = root.join("windhawk.ini");
         std::fs::write(&ini_path, "[Storage]\nPortable=1\n").unwrap();
         assert!(is_windhawk_root(&root));
-
-        let cli_path = root.join("windhawk-cli.exe");
-        std::fs::write(&cli_path, b"nao executar").unwrap();
-        assert_eq!(locate_cli(&root), Some(cli_path));
 
         let ini = read_windhawk_ini(&root).unwrap();
         assert!(ini.portable);
@@ -396,14 +383,12 @@ mod tests {
             WindhawkStatus::Installed {
                 root,
                 portable,
-                cli_available,
                 app_data_path,
                 registry_key,
                 ini,
             } => {
                 assert_eq!(root, valid);
                 assert!(portable);
-                assert!(!cli_available);
                 assert_eq!(registry_key.as_deref(), Some("Software\\Windhawk"));
                 assert_eq!(ini.registry_key.as_deref(), Some("Software\\Windhawk"));
                 #[cfg(windows)]
