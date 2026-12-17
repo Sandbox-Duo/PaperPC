@@ -41,6 +41,10 @@ pub struct AppSettings {
     pub theme: String,
     #[serde(default = "default_last_page")]
     pub last_page: String,
+    #[serde(default)]
+    pub modifications_enabled: bool,
+    #[serde(default)]
+    pub modifications_acknowledged: bool,
 }
 
 impl Default for AppSettings {
@@ -55,6 +59,8 @@ impl Default for AppSettings {
             language: default_language(),
             theme: default_theme(),
             last_page: default_last_page(),
+            modifications_enabled: false,
+            modifications_acknowledged: false,
         }
     }
 }
@@ -96,9 +102,12 @@ impl AppSettings {
         }
         if !matches!(
             self.last_page.as_str(),
-            "home" | "wallpapers" | "widgets" | "plugins" | "settings"
+            "home" | "wallpapers" | "widgets" | "plugins" | "profiles" | "settings"
         ) {
             self.last_page = default_last_page();
+        }
+        if !self.modifications_acknowledged {
+            self.modifications_enabled = false;
         }
         self
     }
@@ -136,6 +145,8 @@ mod tests {
         assert_eq!(settings.language, "pt");
         assert_eq!(settings.theme, "system");
         assert_eq!(settings.last_page, "home");
+        assert!(!settings.modifications_enabled);
+        assert!(!settings.modifications_acknowledged);
     }
 
     #[test]
@@ -149,7 +160,9 @@ mod tests {
         settings.discord_rpc = true;
         settings.language = "en".to_owned();
         settings.theme = "light".to_owned();
-        settings.last_page = "wallpapers".to_owned();
+        settings.last_page = "profiles".to_owned();
+        settings.modifications_acknowledged = true;
+        settings.modifications_enabled = true;
         settings.save(&path).unwrap();
         let loaded = AppSettings::load(&path);
         assert_eq!(loaded, settings);
@@ -177,5 +190,19 @@ mod tests {
         )
         .expect("older settings should remain compatible");
         assert!(!settings.discord_rpc);
+        assert!(!settings.modifications_enabled);
+        assert!(!settings.modifications_acknowledged);
+    }
+
+    #[test]
+    fn modifications_require_acknowledgement() {
+        let settings = AppSettings {
+            modifications_enabled: true,
+            modifications_acknowledged: false,
+            ..AppSettings::default()
+        }
+        .sanitized();
+        assert!(!settings.modifications_enabled);
+        assert!(!settings.modifications_acknowledged);
     }
 }

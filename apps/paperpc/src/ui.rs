@@ -76,6 +76,7 @@ enum Page {
     Wallpapers,
     Widgets,
     Plugins,
+    Profiles,
     Settings,
 }
 
@@ -85,6 +86,7 @@ impl Page {
             "wallpapers" => Self::Wallpapers,
             "widgets" => Self::Widgets,
             "plugins" => Self::Plugins,
+            "profiles" => Self::Profiles,
             "settings" => Self::Settings,
             _ => Self::Home,
         }
@@ -96,6 +98,7 @@ impl Page {
             Self::Wallpapers => "wallpapers",
             Self::Widgets => "widgets",
             Self::Plugins => "plugins",
+            Self::Profiles => "profiles",
             Self::Settings => "settings",
         }
     }
@@ -147,104 +150,13 @@ enum UiIcon {
     Code,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum MaterialPreset {
-    Regular,
-    Clear,
-    Thick,
-    Lens,
-}
-
-impl MaterialPreset {
-    const ALL: [Self; 4] = [Self::Regular, Self::Clear, Self::Thick, Self::Lens];
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::Regular => "Regular",
-            Self::Clear => "Clear",
-            Self::Thick => "Thick",
-            Self::Lens => "Lens",
-        }
-    }
-
-    fn values(self) -> [f32; 18] {
-        match self {
-            Self::Regular => [
-                0.20, 0.40, 0.55, 0.10, 0.22, 0.12, 0.35, 0.46, 0.68, 0.32, 0.22, 0.27, 0.42, 0.28,
-                0.40, 0.35, 0.36, 0.68,
-            ],
-            Self::Clear => [
-                0.08, 0.18, 0.24, 0.04, 0.08, 0.04, 0.20, 0.28, 0.42, 0.18, 0.10, 0.12, 0.20, 0.12,
-                0.20, 0.20, 0.18, 0.55,
-            ],
-            Self::Thick => [
-                0.32, 0.78, 0.76, 0.18, 0.44, 0.20, 0.42, 0.58, 0.88, 0.62, 0.52, 0.58, 0.72, 0.55,
-                0.68, 0.52, 0.62, 0.76,
-            ],
-            Self::Lens => [
-                0.82, 0.72, 0.92, 0.58, 0.12, 0.86, 0.56, 0.38, 0.94, 0.42, 0.26, 0.44, 0.72, 0.32,
-                0.48, 0.32, 0.42, 0.82,
-            ],
-        }
-    }
-}
-
-const MATERIAL_CONTROLS: [&str; 18] = [
-    "Refração",
-    "Profundidade",
-    "Anel externo",
-    "Dispersão",
-    "Blur",
-    "Ampliação",
-    "Saturação",
-    "Piso de luz",
-    "Rim",
-    "Largura do rim",
-    "Borda escura",
-    "Light spill",
-    "Brilho interno",
-    "Sombra interna",
-    "Sombra",
-    "Cor da sombra",
-    "Tamanho da sombra",
-    "Tamanho",
-];
-
-const MATERIAL_REFRACTION: usize = 0;
-const MATERIAL_DEPTH: usize = 1;
-const MATERIAL_DISPERSION: usize = 3;
-const MATERIAL_MAGNIFICATION: usize = 5;
-const MATERIAL_RIM: usize = 8;
-const MATERIAL_RIM_WIDTH: usize = 9;
-const MATERIAL_DARK_EDGE: usize = 10;
-const MATERIAL_INNER_GLOW: usize = 12;
-const MATERIAL_INNER_SHADE: usize = 13;
-const MATERIAL_SHADOW: usize = 14;
-const MATERIAL_SHADOW_SIZE: usize = 16;
-const MATERIAL_SIZE: usize = 17;
-
 struct LiquidMaterial {
-    preset: MaterialPreset,
-    controls: [f32; 18],
     tint: f32,
-    lens_offset: Vec2,
 }
 
 impl Default for LiquidMaterial {
     fn default() -> Self {
-        Self {
-            preset: MaterialPreset::Regular,
-            controls: MaterialPreset::Regular.values(),
-            tint: 0.54,
-            lens_offset: Vec2::ZERO,
-        }
-    }
-}
-
-impl LiquidMaterial {
-    fn set_preset(&mut self, preset: MaterialPreset) {
-        self.preset = preset;
-        self.controls = preset.values();
+        Self { tint: 0.54 }
     }
 }
 
@@ -1354,6 +1266,7 @@ impl SettingsApp {
                 ),
                 (Page::Widgets, UiIcon::Grid, "Widgets"),
                 (Page::Plugins, UiIcon::Plugins, "Plugins"),
+                (Page::Profiles, UiIcon::Users, self.tr("Perfis", "Profiles")),
                 (
                     Page::Settings,
                     UiIcon::Settings,
@@ -1537,6 +1450,112 @@ impl SettingsApp {
                     }
                 });
             }
+        });
+        ui.add_space(12.0);
+        let windhawk_line = match crate::modifications::detect_installation() {
+            crate::modifications::WindhawkStatus::Installed {
+                root,
+                portable,
+                cli_available,
+                ..
+            } => {
+                if en {
+                    format!(
+                        "Windhawk detected: {} ({}; CLI {})",
+                        root.display(),
+                        if portable { "portable" } else { "registry" },
+                        if cli_available {
+                            "available"
+                        } else {
+                            "not found"
+                        }
+                    )
+                } else {
+                    format!(
+                        "Windhawk detetado: {} ({}; CLI {})",
+                        root.display(),
+                        if portable { "portátil" } else { "registo" },
+                        if cli_available {
+                            "disponível"
+                        } else {
+                            "não encontrado"
+                        }
+                    )
+                }
+            }
+            _ => {
+                if en {
+                    "Windhawk not detected. Install Windhawk (GPL-3.0) separately to use modifications; PaperPC does not redistribute it.".to_owned()
+                } else {
+                    "Windhawk não detetado. Instala o Windhawk (GPL-3.0) separadamente para usar modificações; o PaperPC não o redistribui.".to_owned()
+                }
+            }
+        };
+        card_frame(tint).show(ui, |ui| {
+            ui.label(
+                RichText::new(if en {
+                    "Modifications"
+                } else {
+                    "Modificações"
+                })
+                .size(15.0)
+                .strong(),
+            );
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(if en {
+                    "Enabling modifications allows hooking/DLL injection into Explorer, the taskbar, the Start menu, the cursor and other system components through Windhawk integration. Use at your own risk: it may cause instability or security problems, and PaperPC is not responsible for viruses or damage. It remains disabled by default."
+                } else {
+                    "Ligar modificações permite hooking/DLL injection no Explorer, taskbar, menu Iniciar, cursor e outros componentes do sistema através da integração Windhawk. É usado por tua conta e risco: pode causar instabilidade ou problemas de segurança, e o PaperPC não se responsabiliza por vírus ou danos. Mantém-se desligado por omissão."
+                })
+                .size(11.0)
+                .color(Color32::from_rgb(255, 190, 150)),
+            );
+            ui.add_space(8.0);
+            ui.checkbox(
+                &mut settings.modifications_acknowledged,
+                if en {
+                    "I understand the risks and want to enable modifications"
+                } else {
+                    "Entendo os riscos e quero ativar as modificações"
+                },
+            );
+            if !settings.modifications_acknowledged {
+                settings.modifications_enabled = false;
+            }
+            ui.add_enabled(
+                settings.modifications_acknowledged,
+                egui::Checkbox::new(
+                    &mut settings.modifications_enabled,
+                    if en {
+                        "Enable modifications (hooking/DLL injection via Windhawk)"
+                    } else {
+                        "Ativar modificações (hooking/DLL injection via Windhawk)"
+                    },
+                ),
+            );
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(if settings.modifications_enabled {
+                    if en {
+                        "Modifications enabled — Windhawk integration will be configured here."
+                    } else {
+                        "Modificações ativadas — integração Windhawk será configurada aqui."
+                    }
+                } else if en {
+                    "Modifications disabled (project rule: no hooks by default)"
+                } else {
+                    "Modificações desativadas (regra do projeto: sem hooks por omissão)"
+                })
+                .size(11.0)
+                .color(Color32::from_rgb(151, 172, 197)),
+            );
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(windhawk_line)
+                    .size(11.0)
+                    .color(Color32::from_rgb(151, 172, 197)),
+            );
         });
         if settings != self.settings {
             let before = self.settings.clone();
@@ -2586,10 +2605,21 @@ impl SettingsApp {
                 self.notice = Some("Estado activo recarregado.".to_owned());
             }
         });
-        ui.add_space(22.0);
-        ui.separator();
-        ui.add_space(12.0);
-        self.show_material_lab(ui);
+    }
+
+    fn show_profiles(&mut self, ui: &mut egui::Ui) {
+        let en = self.settings.is_english();
+        page_heading(
+            ui,
+            if en { "PROFILES" } else { "PERFIS" },
+            if en { "Profiles" } else { "Perfis" },
+            if en {
+                "Save and switch between full configuration sets, or export/import a .ppc file."
+            } else {
+                "Guarda e alterna entre conjuntos completos de configuração, ou exporta/importa um ficheiro .ppc."
+            },
+            if en { "PROFILES" } else { "PERFIS" },
+        );
         self.show_profiles_section(ui);
     }
 
@@ -4057,115 +4087,6 @@ impl SettingsApp {
             self.stop_video_preview();
         }
     }
-
-    fn show_material_lab(&mut self, ui: &mut egui::Ui) {
-        page_heading(
-            ui,
-            "INTERFACE",
-            "Material Lab",
-            "Explora superfícies, reflexos e profundidade no PaperPC.",
-            "PREVIEW",
-        );
-        ui.add_space(14.0);
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Material").size(16.0).strong());
-            ui.add_space(8.0);
-            for preset in MaterialPreset::ALL {
-                if ui
-                    .selectable_label(self.material.preset == preset, preset.label())
-                    .clicked()
-                {
-                    self.material.set_preset(preset);
-                }
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.add(
-                    egui::Slider::new(&mut self.material.tint, 0.0..=1.0)
-                        .show_value(false)
-                        .text("Tint"),
-                );
-            });
-        });
-        ui.add_space(8.0);
-
-        let stage_width = ui.available_width();
-        let (stage_rect, _) =
-            ui.allocate_exact_size(Vec2::new(stage_width, 218.0), egui::Sense::hover());
-        paint_material_stage(ui.painter(), stage_rect, &self.material);
-
-        let card_width = (stage_rect.width() - 28.0).clamp(180.0, 330.0);
-        let size = self.material.controls[MATERIAL_SIZE];
-        let card_size = Vec2::new(card_width * (0.82 + size * 0.18), 130.0 + size * 28.0);
-        let default_center = egui::pos2(
-            stage_rect.right() - card_size.x * 0.5 - 16.0,
-            stage_rect.center().y,
-        );
-        let mut center = default_center + self.material.lens_offset;
-        center.x = center.x.clamp(
-            stage_rect.left() + card_size.x * 0.5 + 6.0,
-            stage_rect.right() - card_size.x * 0.5 - 6.0,
-        );
-        center.y = center.y.clamp(
-            stage_rect.top() + card_size.y * 0.5 + 6.0,
-            stage_rect.bottom() - card_size.y * 0.5 - 6.0,
-        );
-        let lens_rect = egui::Rect::from_center_size(center, card_size);
-        paint_lens_preview(ui.painter(), lens_rect, &self.material);
-        let response = ui.interact(
-            lens_rect,
-            ui.make_persistent_id("liquid-lens-preview"),
-            egui::Sense::drag(),
-        );
-        if response.dragged() {
-            center += response.drag_delta();
-            center.x = center.x.clamp(
-                stage_rect.left() + card_size.x * 0.5 + 6.0,
-                stage_rect.right() - card_size.x * 0.5 - 6.0,
-            );
-            center.y = center.y.clamp(
-                stage_rect.top() + card_size.y * 0.5 + 6.0,
-                stage_rect.bottom() - card_size.y * 0.5 - 6.0,
-            );
-            self.material.lens_offset = center - default_center;
-        }
-        response.on_hover_text("Arrasta a lente para a mover.");
-
-        ui.add_space(7.0);
-        ui.label(
-            RichText::new("Pré-visualização de material em egui; refração/blur de framebuffer ainda não fazem parte do renderer.")
-                .size(10.0)
-                .color(Color32::from_rgba_unmultiplied(244, 239, 230, 190)),
-        );
-        ui.add_space(14.0);
-        card_frame(self.material.tint).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Parâmetros ópticos").size(15.0).strong());
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(
-                        RichText::new("18 CONTROLOS · PREVIEW LOCAL")
-                            .size(9.0)
-                            .color(Color32::from_rgba_unmultiplied(240, 236, 228, 160)),
-                    );
-                });
-            });
-            ui.add_space(14.0);
-            ui.columns(3, |columns| {
-                for (column_index, column) in columns.iter_mut().enumerate() {
-                    column.vertical(|ui| {
-                        for row in 0..6 {
-                            let index = column_index * 6 + row;
-                            material_slider(
-                                ui,
-                                MATERIAL_CONTROLS[index],
-                                &mut self.material.controls[index],
-                            );
-                            ui.add_space(5.0);
-                        }
-                    });
-                }
-            });
-        });
-    }
 }
 
 fn catalog_notice(ui: &mut egui::Ui, message: &str) {
@@ -4644,280 +4565,6 @@ fn liquid_card(_tint: f32) -> egui::Frame {
         .corner_radius(CornerRadius::same(10))
 }
 
-fn paint_liquid_backdrop(painter: &egui::Painter, rect: egui::Rect) {
-    painter.rect_filled(rect, 0.0, Color32::from_rgb(20, 20, 20));
-    let top_highlight = egui::Rect::from_min_max(
-        rect.left_top(),
-        egui::pos2(rect.right(), rect.top() + rect.height() * 0.42),
-    );
-    painter.rect_filled(
-        top_highlight,
-        0.0,
-        Color32::from_rgba_unmultiplied(38, 38, 38, 70),
-    );
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(10),
-        Stroke::new(1.0_f32, Color32::from_rgb(38, 38, 38)),
-        egui::StrokeKind::Inside,
-    );
-}
-
-fn bezier_points(rect: egui::Rect, controls: [Vec2; 4]) -> Vec<egui::Pos2> {
-    (0..=48)
-        .map(|step| {
-            let t = step as f32 / 48.0;
-            let inverse = 1.0 - t;
-            let point = controls[0] * inverse.powi(3)
-                + controls[1] * (3.0 * inverse.powi(2) * t)
-                + controls[2] * (3.0 * inverse * t.powi(2))
-                + controls[3] * t.powi(3);
-            egui::pos2(
-                rect.left() + point.x * rect.width(),
-                rect.top() + point.y * rect.height(),
-            )
-        })
-        .collect()
-}
-
-fn paint_polyline(painter: &egui::Painter, points: &[egui::Pos2], stroke: Stroke) {
-    for segment in points.windows(2) {
-        painter.line_segment([segment[0], segment[1]], stroke);
-    }
-}
-
-fn paint_material_stage(painter: &egui::Painter, rect: egui::Rect, material: &LiquidMaterial) {
-    let stage_painter = painter.with_clip_rect(rect);
-    paint_liquid_backdrop(&stage_painter, rect);
-    let saturation = material.controls[6];
-    stage_painter.circle_filled(
-        rect.left_bottom() + Vec2::new(rect.width() * 0.3, -rect.height() * 0.24),
-        rect.height() * 0.7,
-        Color32::from_rgba_unmultiplied(
-            (54.0 + saturation * 32.0) as u8,
-            (75.0 + saturation * 35.0) as u8,
-            (91.0 + saturation * 48.0) as u8,
-            (18.0 + saturation * 22.0) as u8,
-        ),
-    );
-}
-
-fn paint_lens_preview(painter: &egui::Painter, rect: egui::Rect, material: &LiquidMaterial) {
-    let values = &material.controls;
-    let shadow_color = Color32::from_rgba_unmultiplied(
-        (3.0 + values[15] * 19.0) as u8,
-        (4.0 + values[15] * 28.0) as u8,
-        (5.0 + values[15] * 43.0) as u8,
-        (28.0 + values[MATERIAL_SHADOW] * 100.0) as u8,
-    );
-    let shadow_offset = 4.0 + values[MATERIAL_SHADOW_SIZE] * 14.0;
-    painter.rect_filled(
-        rect.translate(Vec2::new(0.0, shadow_offset)),
-        CornerRadius::same(32),
-        shadow_color,
-    );
-
-    let spill = values[11];
-    if spill > 0.02 {
-        painter.rect_stroke(
-            rect.expand(2.0 + spill * 7.0),
-            CornerRadius::same(36),
-            Stroke::new(
-                2.0 + spill * 4.0,
-                Color32::from_rgba_unmultiplied(209, 218, 228, (spill * 38.0) as u8),
-            ),
-            egui::StrokeKind::Inside,
-        );
-    }
-
-    let lens_painter = painter.with_clip_rect(rect.shrink(2.0));
-    let warp = values[MATERIAL_REFRACTION] * 0.28 + values[MATERIAL_MAGNIFICATION] * 0.06;
-    let blur = values[4];
-    for stripe in 0..5 {
-        let y = stripe as f32 / 4.0;
-        let bend = (y - 0.5) * warp;
-        let points = bezier_points(
-            rect,
-            [
-                Vec2::new(-0.08, y - bend),
-                Vec2::new(0.34, y + bend),
-                Vec2::new(0.66, y - bend),
-                Vec2::new(1.08, y + bend),
-            ],
-        );
-        paint_polyline(
-            &lens_painter,
-            &points,
-            Stroke::new(
-                17.0_f32,
-                Color32::from_rgba_unmultiplied(8, 9, 10, (205.0 * (1.0 - blur * 0.55)) as u8),
-            ),
-        );
-        paint_polyline(
-            &lens_painter,
-            &points,
-            Stroke::new(
-                2.5_f32,
-                Color32::from_rgba_unmultiplied(225, 228, 224, (185.0 * (1.0 - blur * 0.45)) as u8),
-            ),
-        );
-    }
-
-    let fill_alpha = (42.0
-        + material.tint * 72.0
-        + values[MATERIAL_DEPTH] * 24.0
-        + blur * 34.0
-        + values[7] * 16.0)
-        .clamp(35.0, 175.0) as u8;
-    painter.rect_filled(
-        rect,
-        CornerRadius::same(32),
-        Color32::from_rgba_unmultiplied(31, 30, 28, fill_alpha),
-    );
-
-    let outer_ring = values[2];
-    painter.rect_stroke(
-        rect.expand(outer_ring * 2.0),
-        CornerRadius::same(34),
-        Stroke::new(
-            1.0 + outer_ring * 2.0,
-            Color32::from_rgba_unmultiplied(240, 238, 231, (outer_ring * 100.0) as u8),
-        ),
-        egui::StrokeKind::Inside,
-    );
-    let rim_alpha = (70.0 + values[MATERIAL_RIM] * 170.0) as u8;
-    let rim_width = 1.0 + values[MATERIAL_RIM_WIDTH] * 2.0;
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(32),
-        Stroke::new(
-            rim_width,
-            Color32::from_rgba_unmultiplied(248, 247, 241, rim_alpha),
-        ),
-        egui::StrokeKind::Inside,
-    );
-    painter.rect_stroke(
-        rect.shrink(3.0),
-        CornerRadius::same(29),
-        Stroke::new(
-            1.0 + values[MATERIAL_DARK_EDGE],
-            Color32::from_rgba_unmultiplied(
-                0,
-                0,
-                0,
-                50 + (values[MATERIAL_DARK_EDGE] * 90.0) as u8,
-            ),
-        ),
-        egui::StrokeKind::Inside,
-    );
-
-    let glow_alpha = (25.0 + values[MATERIAL_INNER_GLOW] * 130.0 + values[7] * 40.0) as u8;
-    painter.line_segment(
-        [
-            rect.left_top() + Vec2::new(30.0, 2.0),
-            rect.right_top() + Vec2::new(-30.0, 2.0),
-        ],
-        Stroke::new(
-            2.0 + values[MATERIAL_INNER_GLOW],
-            Color32::from_rgba_unmultiplied(255, 255, 255, glow_alpha),
-        ),
-    );
-    let shade_alpha = (15.0 + values[MATERIAL_INNER_SHADE] * 85.0) as u8;
-    painter.line_segment(
-        [
-            rect.left_bottom() + Vec2::new(30.0, -3.0),
-            rect.right_bottom() + Vec2::new(-30.0, -3.0),
-        ],
-        Stroke::new(
-            3.0_f32,
-            Color32::from_rgba_unmultiplied(0, 0, 0, shade_alpha),
-        ),
-    );
-    let dispersion = values[MATERIAL_DISPERSION] * 4.0;
-    let saturation = values[6];
-    painter.line_segment(
-        [
-            rect.left_top() + Vec2::new(23.0, 5.0),
-            rect.left_top() + Vec2::new(55.0 + dispersion, 5.0),
-        ],
-        Stroke::new(
-            1.0 + dispersion,
-            Color32::from_rgba_unmultiplied(
-                (94.0 - saturation * 20.0) as u8,
-                (167.0 + saturation * 42.0) as u8,
-                255,
-                (80.0 + saturation * 100.0) as u8,
-            ),
-        ),
-    );
-    painter.text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        "Arraste-me",
-        egui::FontId::proportional(16.0 + values[MATERIAL_MAGNIFICATION] * 3.0),
-        Color32::from_rgb(248, 246, 240),
-    );
-    painter.text(
-        rect.left_top() + Vec2::new(17.0, 15.0),
-        egui::Align2::LEFT_TOP,
-        "PAPERPC  ·  LENS",
-        egui::FontId::proportional(9.0),
-        Color32::from_rgba_unmultiplied(248, 246, 240, 178),
-    );
-}
-
-fn material_slider(ui: &mut egui::Ui, label: &str, value: &mut f32) {
-    ui.horizontal(|ui| {
-        let label_width = ui.available_width().min(76.0);
-        ui.add_sized(
-            [label_width, 18.0],
-            egui::Label::new(
-                RichText::new(label)
-                    .size(10.0)
-                    .color(Color32::from_rgba_unmultiplied(240, 236, 228, 190)),
-            ),
-        );
-        let width = ui.available_width().max(20.0);
-        let (rect, response) =
-            ui.allocate_exact_size(Vec2::new(width, 20.0), egui::Sense::click_and_drag());
-        if response.dragged() || response.clicked() {
-            if let Some(pointer) = response.interact_pointer_pos() {
-                *value = ((pointer.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
-            }
-        }
-        let rail = rect.shrink2(Vec2::new(4.0, 0.0));
-        let center_y = rail.center().y;
-        ui.painter().line_segment(
-            [
-                egui::pos2(rail.left(), center_y),
-                egui::pos2(rail.right(), center_y),
-            ],
-            Stroke::new(5.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 54)),
-        );
-        let thumb_x = egui::lerp(rail.left()..=rail.right(), *value);
-        ui.painter().line_segment(
-            [
-                egui::pos2(rail.left(), center_y),
-                egui::pos2(thumb_x, center_y),
-            ],
-            Stroke::new(5.0_f32, Color32::from_rgb(10, 132, 255)),
-        );
-        let thumb =
-            egui::Rect::from_center_size(egui::pos2(thumb_x, center_y), Vec2::new(20.0, 18.0));
-        ui.painter().rect_filled(
-            thumb.translate(Vec2::new(0.0, 1.0)),
-            CornerRadius::same(9),
-            Color32::from_rgba_unmultiplied(0, 0, 0, 65),
-        );
-        ui.painter().rect_filled(
-            thumb,
-            CornerRadius::same(9),
-            Color32::from_rgb(247, 247, 244),
-        );
-        response.on_hover_text(format!("{label}: {:.2}", *value));
-    });
-}
-
 impl eframe::App for SettingsApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let _keep_tray_alive = &self.tray;
@@ -5001,6 +4648,7 @@ impl eframe::App for SettingsApp {
                                     Page::Wallpapers => self.show_wallpapers(ui),
                                     Page::Widgets => self.show_widgets(ui),
                                     Page::Plugins => self.show_plugins(ui),
+                                    Page::Profiles => self.show_profiles(ui),
                                     Page::Settings => self.show_settings(ui),
                                 }
                                 if let Some(notice) = &self.notice {

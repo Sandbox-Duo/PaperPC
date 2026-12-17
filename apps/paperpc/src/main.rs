@@ -26,6 +26,7 @@ mod discord_rpc;
 mod extension_catalog;
 mod gif;
 mod library;
+mod modifications;
 mod plugin;
 mod profiles;
 mod repkg;

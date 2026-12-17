@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 61
+current_turn: 62
 branch: liquid-glass-ui
 
 status:
@@ -39,6 +39,10 @@ status:
     - "Settings Profiles: módulo `profiles.rs` com perfis em `%APPDATA%\\PaperPC\\profiles\\<nome>\\profile.json` (índice `index.json`), cada um a guardar `Config` + `AppSettings` + `WallpaperLibrary`; criar/ativar/apagar, sem ativar extensões por omissão. Export/import `.ppc` (ZIP com `manifest.json`) com seleção do que incluir (widgets, personalizações, plugins, wallpapers, definições) e validação do `Config` importado via `paperpc_config::validate_config`."
     - "Pausa de áudio em fullscreen/oculto: o closure `prepare` do worker de wallpaper passa a usar `collect_visibility_with_pause` e pausa o `VideoAudio` também quando a presença é `Hidden`/`Fullscreen` (retoma no alt-tab), coerente com a pausa de vídeo já existente."
     - "Oclusão/cobertura: a deteção de presença passa a contar também uma janela de primeiro plano que cobre >=95% do monitor com moldura (não só fullscreen borderless), pausando a descodificação/upload/prefetch e o áudio para poupar GPU/CPU/RAM; o loop continua a sondar e retoma no alt-tab quando o desktop volta à frente."
+    - "Aba **Perfis** de topo na navegação (`Page::Profiles`) com a gestão de perfis/`.ppc` que estava escondida em Configuração; `last_page` aceita `profiles`."
+    - "**Material Lab** removido da interface (show_material_lab, helpers, MaterialPreset e controlos óticos), mantendo `LiquidMaterial { tint }` usado pelos cards."
+    - "Secção **Modificações** nas Definições com opt-in explícito: `modifications_acknowledged` + `modifications_enabled` (ambos false por omissão; ativar exige aceitar o aviso de risco; retirar o acknowledgement desliga a opção)."
+    - "Módulo `modifications.rs` de deteção read-only do Windhawk: parse de `windhawk.ini` (UTF-8/UTF-16LE, `[Storage]`, `Portable`, `AppDataPath`, `EnginePath`, `RegistryKey`), `is_windhawk_root`, `locate_cli` (`windhawk-cli.exe`), `detect_installation` (WINDHAWK_APP_ROOT/ProgramFiles) e estado mostrado na UI; sem copiar/ligar código GPL."
   missing:
     - "Tradução completa pt/en de todas as páginas herdadas (catálogo/plugins/RePKG/Material Lab continuam sobretudo em português) e revisão visual manual do tema claro em todos os ecrãs."
     - "Execução de shaders `.dxs`/DXBC e runtime de cenas/partículas/animações do Wallpaper Engine; fontes SPIR-V/GLSL com licença verificada poderiam ser traduzidas offline via naga, mas não há runtime de cenas."
@@ -79,6 +83,7 @@ decisions:
   - "A UI carrega fontes de sistema como fallback para nomes Unicode (CJK/símbolos), sem embutir fontes de terceiros no repositório."
   - "Streaming/prescale/importação ZIP ficam in-process e opcionais (os defaults preservam o comportamento atual), sem DLL injection/hooks. A regra Windhawk mantém-se; a futura aba Modificações terá toggle opt-in + aviso de responsabilidade própria (ADR 0028)."
   - "Perfis/`.ppc` guardam e reaplicam exatamente o que está no ficheiro/perfil (listas vazias = nada ativo); o `Config` importado é validado antes de aplicar. Sem encriptação AES por omissão (password adiada)."
+  - "Integração Windhawk (GPL-3.0) sem copiar/ligar/embutir código: deteção read-only e futuro `windhawk-cli.exe --json` como processo externo; mods/themes (taskbar/Start/Explorer) mapeados para a config Lua do PaperPC; cursor não é suportado pelo Windhawk e fica capability nativa do PaperPC."
 known_issues:
   - "O overlay de wallpaper pode cobrir ícones; não usa WorkerW/Progman e não altera o wallpaper persistente do Windows."
   - "A UI/bandeja controla o overlay em processo; fechar esconde na bandeja quando System Tray está ativo. Não há hot-plug de monitores adicionados depois do início nem validação física multi-monitor/1440p/4K."
@@ -101,20 +106,17 @@ known_issues:
   - "O `prescale` e o prefetch `sync_zero` estão testados por unidade, mas a validação visual com um vídeo 4K real (qualidade/VRAM) e a pausa de áudio em fullscreen continuam por confirmar manualmente."
   - "A oclusão por janela com moldura a cobrir o monitor está implementada e testada por unidade, mas a validação manual com uma janela maximizada real e a medição de GPU/RAM continuam por confirmar."
   - "Export/import `.ppc` ainda sem password/encriptação AES e sem diálogo de gravação nativo (usa caminho por omissão em Downloads); a importação substitui a biblioteca de wallpapers (não faz merge)."
+  - "Integração Windhawk apenas com deteção read-only nesta fatia; inventário/edição de mods via windhawk-cli, schema Lua modifications.windhawk, snapshot/rollback e mapeamento de temas ficam para as próximas fatias. Cursor não suportado via Windhawk."
+  - "`.ppc` sem password/AES e sem diálogo de gravação nativo; gofile API e RICE/terminal continuam adiados."
 last_change:
-  summary: "Delegado a agentes e integrado: Settings Profiles (perfis + export/import .ppc com seleção), pausa de áudio em fullscreen/oculto, e alargamento da oclusão a janelas com moldura que cobrem o monitor."
+  summary: "Delegado a agentes e integrado: aba Perfis de topo, remoção do Material Lab, secção Modificações opt-in com aviso, e deteção read-only do Windhawk ligada à UI; investigação ao Windhawk documentada (ADR 0029)."
   files:
-    - "apps/paperpc/src/profiles.rs"
-    - "apps/paperpc/src/main.rs"
     - "apps/paperpc/src/ui.rs"
-    - "apps/paperpc/src/wallpaper.rs"
-    - "crates/paperpc-config/Cargo.toml"
-    - "crates/paperpc-config/src/lib.rs"
-    - "crates/paperpc-platform-windows/src/window.rs"
-    - "crates/paperpc-core/src/visibility.rs"
-    - "Cargo.lock"
+    - "apps/paperpc/src/app_settings.rs"
+    - "apps/paperpc/src/main.rs"
+    - "apps/paperpc/src/modifications.rs"
     - "README.md"
     - "paperpc_state.yaml"
-  tests: "cargo fmt --all -- --check, cargo check -p paperpc e cargo test --workspace verdes (67 paperpc, 42 paperpc-config, 35 platform-windows, 13 core, restantes crates). profiles.rs acrescenta 8 testes; window.rs atualiza os testes de fullscreen para a nova deteção de janela com moldura."
-  limitations: ".ppc sem password/AES e sem diálogo de gravação nativo; importação substitui a biblioteca. Oclusão com moldura e prescale/sync_zero ainda sem validação manual com janelas/vídeos reais. Windhawk/gofile/RICE adiados."
-  next_prompt: "Validar manualmente oclusão/prescale com janelas e vídeo 4K reais; adicionar password/AES ao .ppc e diálogo de gravação nativo; seguir com a aba Modificações opt-in e a união de texturas/sons de .pkg."
+  tests: "cargo fmt --all -- --check, cargo check -p paperpc, cargo test --workspace (76 paperpc, 42 paperpc-config, 35 platform-windows, 13 core, restantes crates; 2/1 ignorados) e cargo build --release -p paperpc verdes. app_settings: 5 testes (defaults, roundtrip com last_page profiles e modificações, compatibilidade, acknowledgement). modifications.rs: 8 testes (INI UTF-8/UTF-16LE, root/CLI, env, deteção)."
+  limitations: "Só deteção read-only do Windhawk; sem escrita em mods/registo nem aplicação de temas. Modificações continua desligado por omissão e não executa hooking próprio. Validação manual da UI (aba Perfis, Material Lab removido, secção Modificações) por confirmar."
+  next_prompt: "Implementar inventário read-only de mods via windhawk-cli --json e o schema Lua modifications.windhawk com preview/diff; depois snapshot/rollback e mapeamento de temas taskbar/Start/Explorer. Tratar cursor como capability nativa."
