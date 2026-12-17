@@ -555,6 +555,75 @@ pub fn read_mod_settings(
     }
 }
 
+/// Limite de tamanho para um ficheiro de tema/configuração YAML.
+pub const MAX_THEME_FILE_BYTES: usize = 256 * 1024;
+
+/// Lê um ficheiro de tema/configuração (YAML/texto) com limite de 256 KiB.
+///
+/// Remove um BOM UTF-8 no início (`\u{feff}`) e rejeita bytes NUL ou UTF-8
+/// inválido com erro legível. Não escreve nada.
+pub fn load_theme_file(path: &Path) -> Result<String, String> {
+    use std::io::Read;
+
+    let display = path.display();
+    let file = std::fs::File::open(path)
+        .map_err(|error| format!("não foi possível abrir '{display}': {error}"))?;
+    let mut bytes = Vec::new();
+    let mut limited = file.take((MAX_THEME_FILE_BYTES + 1) as u64);
+    limited
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("não foi possível ler '{display}': {error}"))?;
+    if bytes.len() > MAX_THEME_FILE_BYTES {
+        return Err(format!(
+            "'{display}' excede o limite de {} KiB para ficheiros de tema",
+            MAX_THEME_FILE_BYTES / 1024
+        ));
+    }
+    if bytes.contains(&0) {
+        return Err(format!(
+            "'{display}' contém bytes NUL; escolhe um ficheiro de texto YAML"
+        ));
+    }
+    let text = String::from_utf8(bytes).map_err(|_| format!("'{display}' não é UTF-8 válido"))?;
+    Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned())
+}
+
+/// Devolve a chave de definição `theme` (case-insensitive), se existir.
+pub fn theme_setting_key(settings: &BTreeMap<String, WindhawkSettingValue>) -> Option<String> {
+    settings
+        .keys()
+        .find(|key| key.eq_ignore_ascii_case("theme"))
+        .cloned()
+}
+
+/// Pré-visualização de uma definição para a UI: inteiros como número; texto
+/// colapsado numa linha e truncado com `…` se exceder `max_chars`.
+pub fn setting_value_preview(value: &WindhawkSettingValue, max_chars: usize) -> String {
+    let raw = match value {
+        WindhawkSettingValue::Integer(number) => number.to_string(),
+        WindhawkSettingValue::Text(text) => text
+            .chars()
+            .map(|character| {
+                if character == '\n' || character == '\r' {
+                    ' '
+                } else {
+                    character
+                }
+            })
+            .collect(),
+    };
+    if max_chars == 0 {
+        return String::new();
+    }
+    if raw.chars().count() <= max_chars {
+        raw
+    } else {
+        let mut preview: String = raw.chars().take(max_chars - 1).collect();
+        preview.push('…');
+        preview
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum IniEncoding {
     Utf8,
@@ -1140,5 +1209,84 @@ mod tests {
     fn hklm_set_dword_missing_path_returns_error_without_creating_keys() {
         let missing = "SOFTWARE\\PaperPC-Teste-Nao-Existe-9f3c\\Engine\\Mods\\alpha";
         assert!(paperpc_platform_windows::system::hklm_set_dword(missing, "Disabled", 1).is_err());
+    }
+
+    #[test]
+    fn loads_theme_yaml_with_bom_and_rejects_invalid_files() {
+        let tmp = temp_root("theme-load");
+
+        let yaml_path = tmp.join("LayerMicaUI.yaml");
+        std::fs::write(&yaml_path, "theme: |\n  Mica: true\n  Accent: bluish\n").unwrap();
+        let loaded = load_theme_file(&yaml_path).unwrap();
+        assert_eq!(loaded, "theme: |\n  Mica: true\n  Accent: bluish\n");
+
+        let bom_path = tmp.join("bom.yaml");
+        let mut bom_bytes = vec![0xEF, 0xBB, 0xBF];
+        bom_bytes.extend_from_slice(b"theme: dark\n");
+        std::fs::write(&bom_path, &bom_bytes).unwrap();
+        assert_eq!(load_theme_file(&bom_path).unwrap(), "theme: dark\n");
+
+        assert!(load_theme_file(&tmp.join("missing.yaml")).is_err());
+
+        let big_path = tmp.join("big.yaml");
+        std::fs::write(&big_path, vec![b'a'; MAX_THEME_FILE_BYTES + 1]).unwrap();
+        assert!(load_theme_file(&big_path).is_err());
+
+        let exact_path = tmp.join("exact.yaml");
+        std::fs::write(&exact_path, vec![b'a'; MAX_THEME_FILE_BYTES]).unwrap();
+        assert_eq!(
+            load_theme_file(&exact_path).unwrap().len(),
+            MAX_THEME_FILE_BYTES
+        );
+
+        let nul_path = tmp.join("nul.yaml");
+        std::fs::write(&nul_path, b"theme: \0dark\n").unwrap();
+        assert!(load_theme_file(&nul_path).is_err());
+
+        let bin_path = tmp.join("bin.yaml");
+        std::fs::write(&bin_path, [0xFF, 0xFE, 0x41, 0x42]).unwrap();
+        assert!(load_theme_file(&bin_path).is_err());
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn finds_theme_setting_key_case_insensitively() {
+        let mut settings = BTreeMap::new();
+        assert_eq!(theme_setting_key(&settings), None);
+        settings.insert(
+            "other".to_owned(),
+            WindhawkSettingValue::Text("x".to_owned()),
+        );
+        assert_eq!(theme_setting_key(&settings), None);
+        settings.insert(
+            "ThEmE".to_owned(),
+            WindhawkSettingValue::Text("LayerMicaUI".to_owned()),
+        );
+        assert_eq!(theme_setting_key(&settings).as_deref(), Some("ThEmE"));
+    }
+
+    #[test]
+    fn previews_setting_values_single_line_truncated() {
+        assert_eq!(
+            setting_value_preview(&WindhawkSettingValue::Integer(42), 10),
+            "42"
+        );
+        assert_eq!(
+            setting_value_preview(&WindhawkSettingValue::Text("a\nb\r\nc".to_owned()), 100),
+            "a b  c"
+        );
+        assert_eq!(
+            setting_value_preview(&WindhawkSettingValue::Text("abcdefghij".to_owned()), 5),
+            "abcd…"
+        );
+        assert_eq!(
+            setting_value_preview(&WindhawkSettingValue::Text("abcde".to_owned()), 5),
+            "abcde"
+        );
+        assert_eq!(
+            setting_value_preview(&WindhawkSettingValue::Text("abc".to_owned()), 0),
+            ""
+        );
     }
 }

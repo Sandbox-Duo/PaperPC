@@ -598,6 +598,84 @@ fn shell_execute(operation: &str, target: &str, parameters: Option<&str>) -> Res
     }
 }
 
+/// Valida `mod_id` e devolve o deeplink oficial `windhawk://mods/<id>`.
+///
+/// Aceita apenas IDs não vazios, com até 128 bytes e compostos por ASCII
+/// alfanumérico, `-` ou `_`; rejeita espaços, controlos, `.`/`..` e restantes
+/// caracteres.
+pub fn windhawk_mod_link(mod_id: &str) -> Result<String, String> {
+    if mod_id.is_empty() {
+        return Err("identificador de mod inválido: está vazio".to_owned());
+    }
+    if mod_id.len() > 128 {
+        return Err("identificador de mod inválido: excede 128 bytes".to_owned());
+    }
+    if !mod_id
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    {
+        return Err(format!(
+            "identificador de mod inválido: '{mod_id}' (apenas letras, dígitos, '-' e '_')"
+        ));
+    }
+    Ok(format!("windhawk://mods/{mod_id}"))
+}
+
+/// Abre a página de um mod no Windhawk através do deeplink oficial.
+#[cfg(windows)]
+pub fn open_windhawk_mod(mod_id: &str) -> Result<(), String> {
+    let link = windhawk_mod_link(mod_id)?;
+    shell_execute("open", &link, None)
+}
+
+/// Abre a página de um mod no Windhawk; requer Windows.
+#[cfg(not(windows))]
+pub fn open_windhawk_mod(_mod_id: &str) -> Result<(), String> {
+    Err("abrir o Windhawk requer Windows".to_owned())
+}
+
+/// Diálogo nativo para escolher um ficheiro de tema/configuração YAML/tema.
+#[cfg(windows)]
+pub fn pick_theme_file_dialog(title: &str) -> Option<std::path::PathBuf> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST,
+        OPENFILENAMEW,
+    };
+    let mut buffer = vec![0u16; 32768];
+    let filter: Vec<u16> =
+        "Temas/configurações (*.yaml;*.yml;*.txt)\0*.yaml;*.yml;*.txt\0Todos os ficheiros\0*.*\0\0"
+            .encode_utf16()
+            .collect();
+    let title_wide = wide(title);
+    let mut dialog = OPENFILENAMEW::default();
+    dialog.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    dialog.lpstrFilter = filter.as_ptr();
+    dialog.nFilterIndex = 1;
+    dialog.lpstrFile = buffer.as_mut_ptr();
+    dialog.nMaxFile = buffer.len() as u32;
+    dialog.lpstrTitle = title_wide.as_ptr();
+    dialog.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    let ok = unsafe { GetOpenFileNameW(&mut dialog) };
+    if ok == 0 {
+        return None;
+    }
+    let end = buffer.iter().position(|value| *value == 0).unwrap_or(0);
+    if end == 0 {
+        return None;
+    }
+    Some(std::path::PathBuf::from(OsString::from_wide(
+        &buffer[..end],
+    )))
+}
+
+/// Diálogo de ficheiro de tema; requer Windows.
+#[cfg(not(windows))]
+pub fn pick_theme_file_dialog(_title: &str) -> Option<std::path::PathBuf> {
+    None
+}
+
 fn valid_web_url(url: &str) -> bool {
     let url = url.trim();
     (url.starts_with("https://") || url.starts_with("http://"))
@@ -651,7 +729,43 @@ pub fn attach_parent_console() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::valid_web_url;
+    use super::{valid_web_url, windhawk_mod_link};
+
+    #[test]
+    fn windhawk_mod_link_builds_official_deeplink() {
+        assert_eq!(
+            windhawk_mod_link("windows-11-taskbar-styler").unwrap(),
+            "windhawk://mods/windows-11-taskbar-styler"
+        );
+        assert_eq!(
+            windhawk_mod_link("mod_1-A").unwrap(),
+            "windhawk://mods/mod_1-A"
+        );
+    }
+
+    #[test]
+    fn windhawk_mod_link_rejects_invalid_ids() {
+        for invalid in [
+            "",
+            ".",
+            "..",
+            "../x",
+            "a/b",
+            "a\\b",
+            "a b",
+            "a?b",
+            "a\nb",
+            "a:b",
+            "café",
+            &"a".repeat(129),
+        ] {
+            assert!(
+                windhawk_mod_link(invalid).is_err(),
+                "esperava erro para '{invalid}'"
+            );
+        }
+        assert!(windhawk_mod_link(&"a".repeat(128)).is_ok());
+    }
 
     #[test]
     fn web_url_validation_rejects_unsafe_schemes() {

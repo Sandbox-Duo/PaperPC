@@ -15,7 +15,7 @@ Aplicação open source para personalizar o ambiente de trabalho no Windows, com
 - Plugin Notchtiva e widget WindowsNoBarHelper, ambos desactivados até serem activados pelo utilizador.
 - Configuração Lua declarativa e validada, com templates de personalização para extensões suportadas.
 - Perfis (Settings Profiles): aba própria na navegação para criar/activar/apagar perfis e exportar/importar `.ppc` com escolha do que incluir (widgets, personalizações, plugins, wallpapers, definições).
-- Modificações (opt-in, desligado por omissão): secção nas Definições com aviso de risco e deteção do Windhawk instalado; a integração nativa (código Windhawk adaptado ao PaperPC, agora GPL-3.0) será feita diretamente no projeto, sem CLI. O Material Lab foi removido da interface.
+- Modificações (opt-in, desligado por omissão): secção nas Definições com aviso de risco e deteção do Windhawk instalado; lista/pesquisa/filtro dos mods instalados (ativar/desativar com escrita nativa, nunca automática), seleção do mod com detalhes e definições read-only, botão **Abrir no Windhawk** (deeplink oficial `windhawk://mods/<id>`) e guia de tema/configuração YAML (ex.: LayerMicaUI para o Windows 11 Taskbar Styler) — o PaperPC carrega/copia o YAML e o Windhawk aplica-o. O Material Lab foi removido da interface.
 - Bandeja do sistema, preferências de arranque, actualização com confirmação e preservação de definições/personalizações.
 - Otimização de recursos: o vídeo e o áudio pausam automaticamente quando o wallpaper está oculto ou em fullscreen, retomando no alt-tab.
 - Discord Rich Presence opcional, desligado por predefinição e configurável nas definições; não requer servidor Discord.

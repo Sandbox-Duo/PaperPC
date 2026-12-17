@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 64
+current_turn: 65
 branch: liquid-glass-ui
 
 status:
@@ -47,6 +47,9 @@ status:
     - "Via CLI do Windhawk removida (locate_cli/cli_available). O modulo modifications.rs le nativamente o armazenamento Windhawk: list_mods e read_mod_settings para layout portatil (Engine\\Mods\\*.ini, secoes [Mod]/[Settings]) e registo (HKLM\\SOFTWARE\\Windhawk\\Engine\\Mods\\<id>[\\Settings]) via helpers read-only hklm_enum_subkeys/hklm_read_values em paperpc-platform-windows; GPL attribution nos ficheiros; sem CLI/DLL/escritas/elevacao."
     - "Gestao funcional de mods Windhawk instalados na UI (card Modificacoes): lista com pesquisa por id, filtro Todos/Ativados/Desativados, contagem, botao Atualizar e acoes Ativar/Desativar. `set_mod_enabled` faz escrita nativa: portatil (edita `Disabled` na seccao `[Mod]` do INI preservando comentarios/outras secoes/BOM, escrita atomica) ou registo (`Disabled` REG_DWORD via `hklm_set_dword`); ACCESS_DENIED explica que precisa de administrador, sem elevacao silenciosa."
     - "Warning gate: com `modifications_enabled == false`, ativar um mod nao escreve nada e mostra um warning a pedir para aceitar o aviso e ativar Modificacoes; com a opcao ligada, ativar escreve `Disabled=0` (mod ativado por omissao)."
+    - "Windhawk: selecao de um mod instalado na lista (com destaque) e painel de detalhes read-only (id, versao, estado, library_file, definicoes atuais com preview truncado e detecao da chave theme)."
+    - "Abrir no Windhawk: botao usa o deeplink oficial windhawk://mods/<id> (ID validado: ASCII alfanumerico/-/_ e <=128 bytes; via shell_execute), abrindo a pagina do mod no Windhawk; a configuracao e editada no proprio Windhawk e o PaperPC nao executa mods."
+    - "Tema/Configuracao YAML: bloco na UI que distingue mod de tema (ex.: LayerMicaUI para windows-11-taskbar-styler) e apresenta passos precisos; Carregar YAML (dialogo nativo, limite 256 KiB, BOM/NUL/UTF-8 validados), previa monospace e Copiar YAML; o PaperPC nao escreve no armazenamento interno do Windhawk."
   missing:
     - "Tradução completa pt/en de todas as páginas herdadas (catálogo/plugins/RePKG/Material Lab continuam sobretudo em português) e revisão visual manual do tema claro em todos os ecrãs."
     - "Execução de shaders `.dxs`/DXBC e runtime de cenas/partículas/animações do Wallpaper Engine; fontes SPIR-V/GLSL com licença verificada poderiam ser traduzidas offline via naga, mas não há runtime de cenas."
@@ -90,6 +93,7 @@ decisions:
   - "Integração Windhawk (GPL-3.0) sem copiar/ligar/embutir código: deteção read-only e futuro `windhawk-cli.exe --json` como processo externo; mods/themes (taskbar/Start/Explorer) mapeados para a config Lua do PaperPC; cursor não é suportado pelo Windhawk e fica capability nativa do PaperPC."
   - "PaperPC re-licenciado GPL-3.0-only para permitir adaptar/portar o codigo Windhawk (GPL-3.0) nativamente em Rust; a via CLI foi abandonada. crates/notchtiva-embedded nao e abrangido pela GPL do PaperPC (licenca propria)."
   - "Mods Windhawk: gerir apenas mods ja instalados (offline); com Modificacoes desligada, ativar um mod e bloqueado com warning; ativar mods pelo PaperPC deixa-os enabled por omissao. Escrita no registo HKLM falha com ACCESS_DENIED sem admin (sem elevacao silenciosa)."
+  - "Mods Windhawk nunca sao ativados automaticamente: ativar exige acao explicita do utilizador e modifications_enabled. A importacao de temas/configuracoes YAML e feita no Windhawk; o PaperPC so carrega/copia o YAML e abre a pagina do mod via deeplink oficial windhawk://mods/<id>, sem escrever no armazenamento interno."
 known_issues:
   - "O overlay de wallpaper pode cobrir ícones; não usa WorkerW/Progman e não altera o wallpaper persistente do Windows."
   - "A UI/bandeja controla o overlay em processo; fechar esconde na bandeja quando System Tray está ativo. Não há hot-plug de monitores adicionados depois do início nem validação física multi-monitor/1440p/4K."
@@ -117,13 +121,16 @@ known_issues:
   - "Porte nativo do Windhawk so tem leitura de mods/settings (portatil e registo); escrita/snapshot/rollback, schema Lua modifications, traducao de temas e o motor de modificacoes (hooking/injecao) ficam para fatias seguintes. A UI ainda so mostra a detecao."
   - "A leitura do registo (HKLM) foi testada apenas com chaves inexistentes; nao foi validada contra uma instalacao Windhawk real."
   - "Edicao de settings dos mods (apenas leitura/visualizacao por agora), download/instalacao de mods novos e o motor nativo de hooking continuam por fazer. A escrita no registo nao foi validada contra uma instalacao Windhawk real; so o layout portatil tem testes de escrita."
+  - "O deeplink windhawk://mods/<id> abre a pagina do mod no Windhawk, nao diretamente o separador Settings; colar o YAML e guardar sao passos manuais no Windhawk. O PaperPC nao edita settings de mods nem instala/descarrega mods."
+  - "Botao Abrir no Windhawk, dialogo YAML e pre-visualizacao/copia na UI ainda sem validacao manual com um Windhawk instalado; os testes automaticos cobrem validacao de ID/link e leitura de ficheiros YAML."
 last_change:
-  summary: "Torna funcional a gestao de mods Windhawk instalados: escrita nativa de ativar/desativar (INI portatil ou registo HKLM), UI com pesquisa/filtros/lista no card Modificacoes e warning antes de ativar mods quando Modificacoes esta desligada (mods ativados por omissao quando permitido)."
+  summary: "Completa a gestao Windhawk na UI: selecao de mod instalado com detalhes e definicoes read-only, botao Abrir no Windhawk via deeplink oficial windhawk://mods/<id>, e guia de tema/configuracao YAML (LayerMicaUI) com carregar/pre-visualizar/copiar sem escrever no armazenamento do Windhawk."
   files:
+    - "crates/paperpc-platform-windows/src/system.rs"
     - "apps/paperpc/src/modifications.rs"
     - "apps/paperpc/src/ui.rs"
-    - "crates/paperpc-platform-windows/src/system.rs"
+    - "README.md"
     - "paperpc_state.yaml"
-  tests: "cargo fmt --all -- --check, cargo test --workspace (84 paperpc, 42 paperpc-config, 35 platform-windows, 13 core, 26 renderer; 2/1 ignorados) e cargo build --release -p paperpc verdes. Novos testes: toggle portatil preserva settings, criacao de [Mod], ids invalidos/NotInstalled/inexistente, hklm_set_dword em chave inexistente sem panico."
-  limitations: "Sem edicao de settings de mods, sem download de mods novos e sem motor de hooking nativo; escrita no registo nao validada com Windhawk real. Warning de ativacao e lista de mods ainda sem validacao manual na UI."
-  next_prompt: "Validar manualmente a lista/toggle de mods e o warning contra um Windhawk instalado; adicionar edicao de settings e traducao para Lua modifications; depois temas taskbar/Start/Explorer e o motor nativo atras do opt-in."
+  tests: "cargo fmt --all -- --check, cargo test --workspace (87 paperpc, 42 paperpc-config, 37 platform-windows, 13 core, 26 renderer; 2/1 ignorados) e cargo build --release -p paperpc verdes. Novos testes: windhawk_mod_link (IDs validos/invalidos), load_theme_file (YAML/BOM/limite 256 KiB/NUL/binario/inexistente), theme_setting_key e setting_value_preview."
+  limitations: "Deeplink abre a pagina do mod (nao o separador Settings); colar o YAML no Windhawk e manual. Sem edicao de settings, sem instalacao/download de mods e sem motor de hooking. UI nao validada manualmente com Windhawk real."
+  next_prompt: "Validar manualmente selecao/detalhes/Abrir no Windhawk e o fluxo LayerMicaUI com Windhawk instalado; ponderar edicao de settings via escrita suportada e, mais tarde, o motor nativo atras do opt-in."
