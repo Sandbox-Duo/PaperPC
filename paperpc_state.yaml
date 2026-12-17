@@ -92,7 +92,7 @@ known_issues:
   - "Discord Rich Presence foi testado por compilação e testes unitários, mas a ligação IPC, a presença e os botões ainda não foram confirmados com o Discord Desktop."
   - "O workflow do Pages publica a homepage na raiz e a documentação em `/docs/`; a estrutura simulada e navegação local foram verificadas, mas a publicação real requer push para `main`."
 last_change:
-  summary: "Adiciona Discord Rich Presence opcional, homepage pública e ajusta o GitHub Pages para publicar o site e as docs."
+  summary: "Adiciona Discord Rich Presence opcional, homepage pública com o logótipo fornecido e ajusta o GitHub Pages para publicar o site e as docs."
   files:
     - ".github/workflows/pages.yml"
     - "apps/paperpc/src/app_settings.rs"
@@ -101,6 +101,7 @@ last_change:
     - "apps/paperpc/src/ui.rs"
     - "website/index.html"
     - "website/site.css"
+    - "website/assets/paperpc-logo.png"
     - "docs/index.html"
     - "docs/en/index.html"
     - "docs/pt-BR/index.html"
@@ -111,6 +112,6 @@ last_change:
     - "README.zh-CN.md"
     - "paperpc_state.yaml"
   tests: >-
-    "`cargo fmt --all -- --check`, `git diff --check` e `cargo test -p paperpc` passaram (54 testes passaram, 2 ignorados). A estrutura Pages simulada não tem links/assets em falta; homepage e documentação abriram por HTTP local."
+    "`cargo fmt --all -- --check`, `git diff --check` e `cargo test -p paperpc` passaram (54 testes passaram, 2 ignorados). A estrutura Pages simulada não tem links/assets em falta; homepage e documentação abriram por HTTP local. O novo asset foi adicionado à homepage e incluído no artefacto Pages."
   limitations: "A presença real e os botões Discord não foram verificados com o cliente Desktop; a publicação do Pages depende do push para main."
   next_prompt: "Confirmar Rich Presence com Discord Desktop e verificar o deploy do GitHub Pages após integrar em main."
