@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use crate::app_settings::AppSettings;
 use crate::customizations;
+use crate::discord_rpc::DiscordRpcController;
 use crate::extension_catalog::{CatalogEntry, PLUGINS, WIDGETS};
 use crate::plugin::{
     extension_requires_host, NotchtivaPlugin, NotchtivaRuntimeState, NOTCHTIVA_PLUGIN_ID,
@@ -350,6 +351,7 @@ struct SettingsApp {
     state: ConfigState,
     page: Page,
     brand_icon: egui::TextureHandle,
+    discord_rpc: DiscordRpcController,
     theme: ThemeMode,
     image_fit: ImageFit,
     material: LiquidMaterial,
@@ -398,6 +400,7 @@ impl SettingsApp {
         let mut wallpaper = WallpaperHost::new();
         let wallpaper_status = wallpaper.poll();
         let settings = AppSettings::load(&settings_path);
+        let discord_rpc = DiscordRpcController::new(settings.discord_rpc);
         let page = Page::from_setting(&settings.last_page);
         if settings.auto_run {
             let _ = paperpc_platform_windows::system::set_autostart(true, settings.start_minimized);
@@ -417,6 +420,7 @@ impl SettingsApp {
             state: ConfigState::Missing,
             page,
             brand_icon,
+            discord_rpc,
             theme: ThemeMode::System,
             image_fit: ImageFit::Cover,
             material: LiquidMaterial::default(),
@@ -767,6 +771,9 @@ impl SettingsApp {
         if !before.auto_update && self.settings.auto_update {
             self.start_auto_update_check();
         }
+        if before.discord_rpc != self.settings.discord_rpc {
+            self.discord_rpc.set_enabled(self.settings.discord_rpc);
+        }
     }
 
     fn start_auto_update_check(&mut self) {
@@ -859,6 +866,7 @@ impl SettingsApp {
         let _ = self.notchtiva.stop();
         let _ = paperpc_platform_windows::system::set_autostart(false, false);
         self.settings = AppSettings::default();
+        self.discord_rpc.set_enabled(false);
         let _ = self.settings.save(&self.settings_path);
         if let Err(error) = self.store.apply(&minimal_config()) {
             self.notice = Some(format!("Reset: {error}"));
@@ -1361,6 +1369,16 @@ impl SettingsApp {
                         "Checks stable GitHub releases; asks before installing and restarting."
                     } else {
                         "Verifica releases estáveis e pede confirmação antes de instalar e reiniciar."
+                    })
+                    .size(10.5)
+                    .color(Color32::from_rgb(145, 157, 175)),
+                );
+                columns[1].checkbox(&mut settings.discord_rpc, "Discord Rich Presence");
+                columns[1].label(
+                    RichText::new(if en {
+                        "Optional activity with website and GitHub buttons; no Discord server is required."
+                    } else {
+                        "Actividade opcional com botões para o site e GitHub; não requer servidor Discord."
                     })
                     .size(10.5)
                     .color(Color32::from_rgb(145, 157, 175)),
@@ -4500,6 +4518,11 @@ impl eframe::App for SettingsApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let _keep_tray_alive = &self.tray;
         self.install_tray_handler(ctx);
+        if let Some(status) = self.discord_rpc.take_status() {
+            if !status.is_empty() {
+                self.notice = Some(status);
+            }
+        }
         self.poll_update_quit_request(ctx);
         if self.hide_on_start {
             self.hide_on_start = false;

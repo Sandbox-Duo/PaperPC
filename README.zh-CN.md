@@ -2,7 +2,7 @@
 
 一款开源 Windows 桌面个性化应用，支持动态壁纸、小组件和插件。
 
-[完整文档](https://sandbox-duo.github.io/PaperPC/zh-CN/) · [发行版](https://github.com/Sandbox-Duo/PaperPC/releases) · [源代码](https://github.com/Sandbox-Duo/PaperPC)
+[官方网站](https://sandbox-duo.github.io/PaperPC/) · [完整文档](https://sandbox-duo.github.io/PaperPC/docs/zh-CN/) · [发行版](https://github.com/Sandbox-Duo/PaperPC/releases) · [源代码](https://github.com/Sandbox-Duo/PaperPC)
 
 **语言：** [Português (Portugal)](README.md) · [Português (Brasil)](README.pt-BR.md) · [English](README.en.md) · [简体中文](README.zh-CN.md)
 
@@ -13,6 +13,7 @@
 - Notchtiva 插件和 WindowsNoBarHelper 小组件，默认禁用，需用户主动启用。
 - 经过校验的声明式 Lua 配置，以及适用于现有扩展的自定义模板。
 - 系统托盘、启动选项、需确认的更新，以及对设置和自定义内容的保留。
+- 可选的 Discord Rich Presence，默认关闭，可在设置中关闭或启用；无需 Discord 服务器。
 - 可选的 Wallpaper Engine 项目本地转换，需要外部安装 RePKG。
 
 ## 系统要求
@@ -65,4 +66,4 @@ cargo test --workspace
 
 Lua 配置在受限虚拟机中校验，不提供 `io`、`os`、`package`、`debug` 和 `require` 等 API；这并不等同于进程或文件系统沙箱。应用不使用 DLL 注入、其他进程钩子或静默提权，也不会执行 Wallpaper Engine 的 DXBC 着色器和专有场景。
 
-请参阅[四种语言的完整文档](https://sandbox-duo.github.io/PaperPC/zh-CN/)，了解完整 schema、支持的选项、模板、命令行、安装、构建和故障排除。更改合并到 `main` 分支后，GitHub Pages 工作流会发布网站。
+请参阅[四种语言的完整文档](https://sandbox-duo.github.io/PaperPC/docs/zh-CN/)，了解完整 schema、支持的选项、模板、命令行、安装、构建和故障排除。更改合并到 `main` 分支后，GitHub Pages 工作流会发布产品介绍页和文档。

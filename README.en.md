@@ -2,7 +2,7 @@
 
 An open-source Windows desktop customization app for animated wallpapers, widgets and plugins.
 
-[Full documentation](https://sandbox-duo.github.io/PaperPC/en/) · [Releases](https://github.com/Sandbox-Duo/PaperPC/releases) · [Source code](https://github.com/Sandbox-Duo/PaperPC)
+[Website](https://sandbox-duo.github.io/PaperPC/) · [Full documentation](https://sandbox-duo.github.io/PaperPC/docs/en/) · [Releases](https://github.com/Sandbox-Duo/PaperPC/releases) · [Source code](https://github.com/Sandbox-Duo/PaperPC)
 
 **Languages:** [Português (Portugal)](README.md) · [Português (Brasil)](README.pt-BR.md) · [English](README.en.md) · [简体中文](README.zh-CN.md)
 
@@ -13,6 +13,7 @@ An open-source Windows desktop customization app for animated wallpapers, widget
 - Notchtiva plugin and WindowsNoBarHelper widget, both disabled until explicitly enabled.
 - Validated declarative Lua configuration and customization templates for supported extensions.
 - System tray, startup preferences, confirmation-based updates, and preservation of settings/customizations.
+- Optional Discord Rich Presence, off by default and controlled in settings; no Discord server is required.
 - Optional local conversion of Wallpaper Engine projects using an external RePKG installation.
 
 ## Requirements
@@ -65,4 +66,4 @@ cargo test --workspace
 
 Lua configuration is validated in a constrained VM without APIs such as `io`, `os`, `package`, `debug` and `require`; this is not a process or filesystem sandbox. The app does not use DLL injection, hooks into other processes or silent elevation. Wallpaper Engine DXBC shaders and proprietary scenes are not executed.
 
-See the [four-language documentation](https://sandbox-duo.github.io/PaperPC/en/) for the full schema, supported options, templates, CLI, installation, builds and troubleshooting. The GitHub Pages workflow deploys the site when changes reach the `main` branch.
+See the [four-language documentation](https://sandbox-duo.github.io/PaperPC/docs/en/) for the full schema, supported options, templates, CLI, installation, builds and troubleshooting. The website and documentation are deployed by the GitHub Pages workflow when changes reach the `main` branch.

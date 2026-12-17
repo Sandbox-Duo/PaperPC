@@ -20,6 +20,7 @@
       <span>PaperPC</span><span class="brand-divider">Documentation</span>
     </a>
     <nav class="header-links" aria-label="主导航">
+      <a href="../../">PaperPC 网站</a>
       <a href="#overview" aria-current="page">文档</a>
       <a href="https://github.com/Sandbox-Duo/PaperPC" target="_blank" rel="noreferrer">GitHub</a>
     </nav>
@@ -187,7 +188,7 @@
         <article class="doc-page" id="settings" data-doc-page hidden>
           <h1>外观与设置</h1>
           <p>应用偏好与声明式 Lua 配置分开保存在 <code>%APPDATA%\PaperPC\settings.json</code>。</p>
-          <section class="section-block"><h2 id="settings-options">可用设置</h2><div class="table-wrap"><table><thead><tr><th>设置</th><th>用途</th></tr></thead><tbody><tr><td>Auto Run</td><td>随当前 Windows 用户启动。</td></tr><tr><td>System Tray</td><td>控制关闭窗口时隐藏到托盘还是退出应用。</td></tr><tr><td>Start Minimized</td><td>应用启动时将界面最小化。</td></tr><tr><td>Hardware Acceleration</td><td>选择支持的图形加速路径和回退方式。</td></tr><tr><td>Auto Update</td><td>检查稳定版，并在关闭、更新和重启前征求同意。</td></tr><tr><td>Language &amp; Theme</td><td>设置应用界面的语言和外观。</td></tr><tr><td>Reset Settings</td><td>确认后重置偏好并停止活动组件。</td></tr></tbody></table></div></section>
+          <section class="section-block"><h2 id="settings-options">可用设置</h2><div class="table-wrap"><table><thead><tr><th>设置</th><th>用途</th></tr></thead><tbody><tr><td>Auto Run</td><td>随当前 Windows 用户启动。</td></tr><tr><td>System Tray</td><td>控制关闭窗口时隐藏到托盘还是退出应用。</td></tr><tr><td>Start Minimized</td><td>应用启动时将界面最小化。</td></tr><tr><td>Hardware Acceleration</td><td>选择支持的图形加速路径和回退方式。</td></tr><tr><td>Auto Update</td><td>检查稳定版，并在关闭、更新和重启前征求同意。</td></tr><tr><td>Discord Rich Presence</td><td>可选地向本地 Discord 客户端显示 PaperPC 活动；默认关闭，无需服务器。</td></tr><tr><td>Language &amp; Theme</td><td>设置应用界面的语言和外观。</td></tr><tr><td>Reset Settings</td><td>确认后重置偏好并停止活动组件。</td></tr></tbody></table></div></section>
           <section class="section-block"><h2 id="settings-theme">文档主题与应用主题</h2><p>本文档页眉中的主题按钮可切换浅色和深色模式，并在浏览器本地保存选择。PaperPC 应用界面主题独立设置，支持系统、浅色和深色。</p></section>
           <aside class="callout warning"><span class="callout-label">WARNING</span><p>Auto Run 只修改当前 Windows 用户的 Run 注册表项，不会请求提权。</p></aside>
         </article>
@@ -224,8 +225,8 @@
           <h1>Lua 模板</h1>
           <p>模板用于定制两种现有运行时支持的选项，不会创建新扩展或加载 React/JavaScript 代码。</p>
           <section class="section-block"><h2 id="templates-download">下载并启用</h2><div class="quick-grid">
-            <a class="quick-card" href="../examples/lua-templates/notchtiva-customization.lua" download><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3"></path></svg></span><strong>Notchtiva 模板</strong><span>位置、缩放、标签页、样式和主题。</span></a>
-            <a class="quick-card" href="../examples/lua-templates/windows-no-bar-helper-customization.lua" download><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9h8M8 13h5"></path></svg></span><strong>WindowsNoBarHelper 模板</strong><span>位置、尺寸、启动器和图标。</span></a>
+            <a class="quick-card" href="../../examples/lua-templates/notchtiva-customization.lua" download><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3"></path></svg></span><strong>Notchtiva 模板</strong><span>位置、缩放、标签页、样式和主题。</span></a>
+            <a class="quick-card" href="../../examples/lua-templates/windows-no-bar-helper-customization.lua" download><span class="quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9h8M8 13h5"></path></svg></span><strong>WindowsNoBarHelper 模板</strong><span>位置、尺寸、启动器和图标。</span></a>
           </div><ol class="steps"><li>打开扩展的 <strong>Lua</strong> 选项，选择 <strong>New Lua customization</strong> 创建自定义目录。</li><li>将模板复制到 <code>%APPDATA%\PaperPC\customizations\notchtiva\</code> 或 <code>%APPDATA%\PaperPC\customizations\windows-no-bar-helper\</code>。</li><li>在 Lua 窗口选择 <strong>Equip</strong>。PaperPC 会校验并只应用该扩展的选项，同时保持扩展启用。</li></ol><p>每个扩展可以保存多个文件，但同一时间只能启用一个。自定义文件保存在 <code>%APPDATA%\PaperPC\customizations\</code>。</p></section>
           <section class="section-block"><h2 id="templates-notchtiva">Notchtiva 选项</h2><ul><li><code>scale_percent</code>：50–200；<code>alignment</code>：left、center 或 right。</li><li><code>offset_x</code>：-2000–2000；<code>offset_y</code>：0–4000。</li><li><code>bar_style</code>：wave、pixels、comet、shape、simple 或 hearts。</li><li><code>theme</code>：obsidian、graphite、liquid-glass、rose、lavender、peach 或 sakura。</li><li><code>hidden_tabs</code> 和 <code>tab_order</code>：用逗号分隔 music、web、notifications、widgets、shelf、clipboard、controls、launcher、calls、agents、transcribe。</li></ul></section>
           <section class="section-block"><h2 id="templates-nobar">WindowsNoBarHelper 选项</h2><ul><li><code>side</code>：left/right；<code>width</code>：140–480；<code>height</code>：180–1400。</li><li><code>font_family</code>：文本；<code>font_size</code>：9–32；<code>require_fullscreen</code>：布尔值；<code>edge_trigger_px</code>：4–80。</li><li><code>apps</code>：以 <code>|</code> 分隔的 <code>id=name=target</code>；内置目标包括 <code>builtin:trash</code>、<code>builtin:last_screenshot</code>。</li><li><code>icons</code>：以 <code>|</code> 分隔的 <code>id=icon</code>。</li></ul></section>

@@ -5,6 +5,7 @@ on:
     branches: ["main"]
     paths:
       - "docs/**"
+      - "website/**"
       - "examples/lua-templates/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
@@ -31,8 +32,10 @@ jobs:
         uses: actions/configure-pages@v5
       - name: Prepare site
         run: |
-          mkdir -p site/examples/lua-templates
-          cp -R docs/. site/
+          mkdir -p site/docs site/examples/lua-templates
+          cp -R docs/. site/docs/
+          cp website/index.html website/site.css site/
+          cp docs/assets/PaperPC-32x32.ico site/
           cp examples/lua-templates/*.lua site/examples/lua-templates/
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

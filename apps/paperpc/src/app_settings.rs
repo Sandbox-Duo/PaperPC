@@ -33,6 +33,8 @@ pub struct AppSettings {
     pub hardware_acceleration: bool,
     #[serde(default)]
     pub auto_update: bool,
+    #[serde(default)]
+    pub discord_rpc: bool,
     #[serde(default = "default_language")]
     pub language: String,
     #[serde(default = "default_theme")]
@@ -49,6 +51,7 @@ impl Default for AppSettings {
             start_minimized: false,
             hardware_acceleration: true,
             auto_update: false,
+            discord_rpc: false,
             language: default_language(),
             theme: default_theme(),
             last_page: default_last_page(),
@@ -129,6 +132,7 @@ mod tests {
         assert!(!settings.start_minimized);
         assert!(settings.hardware_acceleration);
         assert!(!settings.auto_update);
+        assert!(!settings.discord_rpc);
         assert_eq!(settings.language, "pt");
         assert_eq!(settings.theme, "system");
         assert_eq!(settings.last_page, "home");
@@ -142,6 +146,7 @@ mod tests {
         settings.auto_run = true;
         settings.start_minimized = true;
         settings.hardware_acceleration = false;
+        settings.discord_rpc = true;
         settings.language = "en".to_owned();
         settings.theme = "light".to_owned();
         settings.last_page = "wallpapers".to_owned();
@@ -163,5 +168,14 @@ mod tests {
         assert_eq!(settings.language, "pt");
         assert_eq!(settings.theme, "system");
         assert_eq!(settings.last_page, "home");
+    }
+
+    #[test]
+    fn older_settings_without_discord_rpc_keep_presence_disabled() {
+        let settings: AppSettings = serde_json::from_str(
+            r#"{"auto_run":false,"system_tray":true,"start_minimized":false,"hardware_acceleration":true,"auto_update":false,"language":"pt","theme":"system","last_page":"home"}"#,
+        )
+        .expect("older settings should remain compatible");
+        assert!(!settings.discord_rpc);
     }
 }
