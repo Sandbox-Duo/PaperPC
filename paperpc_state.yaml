@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 70
+current_turn: 71
 branch: liquid-glass-ui
 
 status:
@@ -15,7 +15,7 @@ status:
     - "Widget WindowsNoBarHelper em React: painel lateral configurável (lado, tamanho, fonte), lançadores/ícones configuráveis, `ShellExecuteW`, lixeira por arrastar com `SHFileOperationW`/`FOF_ALLOWUNDO`, abrir/esvaziar lixeira (`SHEmptyRecycleBinW` com confirmação) e última captura de ecrã."
     - "Wallpaper GPU persistente por monitor com imagens BMP/PNG/JPEG e vídeo MP4/M4V/MOV (Windows Media Foundation RGB32→RGBA em loop) e áudio de vídeo opcional via `Windows.Media.Playback.MediaPlayer` com volume; overlay não altera resolução nem wallpaper persistente do Windows."
     - "Aba **Wallpapers** dedicada na navegação (ícone próprio) com todos os controlos de wallpaper, efeitos WGSL e RePKG; página Configuração focada nas definições gerais, aparência e Material Lab."
-    - "Wallpaper mantém-se visível e animado em Mostrar área de trabalho/Win+D quando localiza a taskbar do monitor correspondente: posiciona a própria janela relativamente à taskbar e repõe `HWND_BOTTOM` quando outra aplicação fica em foreground. Se não encontrar taskbar, não usa `HWND_TOPMOST`, evitando cobrir a shell. `collect_visibility` ignora desktop como fullscreen e `WM_SYSCOMMAND SC_MINIMIZE`/`WM_SIZE SIZE_MINIMIZED` são tratados."
+    - "Wallpaper GPU por monitor: janela `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED` com alpha 255, `WM_NCHITTEST` a devolver `HTTRANSPARENT` e input de rato/teclado descartado no `window_proc`; quando o shell expõe `SHELLDLL_DefView`, a janela passa a filha de `Progman`/`WorkerW` em `HWND_BOTTOM` (atrás dos ícones) e é forçada ao fundo a cada frame. Nunca sobe para a taskbar em Win+D nem recebe foco."
     - "Painel da bandeja apresenta controlos textuais em largura completa; a janela ampliada reproduz vídeo em loop num worker de Media Foundation; `settings.json` guarda e restaura a última aba selecionada."
     - "Builder `builder.bat` + `builder.py` com `.venv` Python 3.14 (via py -3.14/C:\\Python314): corre testes Python/Rust, fmt/build release e gera pacote portátil ZIP, source ZIP, PaperPC.exe, PaperPC-Setup.exe PyWebView/PyInstaller, notas de release, latest.json e SHA256SUMS em `dist/github/`; os intermediários do Setup são removidos em diretório temporário."
     - "Os ficheiros de documentação AI existentes e `PaperPC.md` são ignorados individualmente e retirados do índice, mantendo as cópias locais; `docs/.gitkeep` conserva a pasta e ficheiros futuros não são ignorados. ZIPs do builder excluem estes documentos."
@@ -84,7 +84,7 @@ decisions:
   - "Efeitos de wallpaper são shaders WGSL próprios (20 variações) validados por naga; o SPIRV-Cross local é upstream puro (SPIR-V→GLSL/HLSL/MSL/JSON) e não foi integrado; `.dxs`/DXBC continua rejeitado (ADRs 0014/0024)."
   - "Definições gerais em `settings.json`; Auto Run usa apenas chave HKCU Run do utilizador actual e nunca pede elevação; Auto Update consulta GitHub Releases estáveis, valida SHA-256 e só fecha/substitui/reinicia após confirmação, preservando `%APPDATA%\\PaperPC`."
   - "Build/execução habitual passa a ser release (`cargo build --release -p paperpc`), com `windows_subsystem=windows` para não mostrar consola; CLI tenta anexar consola pai preservando handles redirecionados."
-  - "Wallpaper em Win+D usa a taskbar do mesmo monitor como âncora de z-order e volta a HWND_BOTTOM quando outra app é ativada; sem taskbar correspondente, não usa `HWND_TOPMOST`. Não usa WorkerW/Progman nem altera o z-order de outras janelas."
+  - "Wallpaper nunca se sobrepõe a janelas/taskbar/ícones: `HWND_BOTTOM` é reaplicado no ciclo e a janela é filha do shell desktop quando disponível; sem input (rato/teclado/foco) e sem `HWND_TOPMOST`. Não altera o wallpaper persistente do Windows."
   - "Builder de release usa Python 3.14 em `.venv`, instala versões fixadas de PyWebView/PyInstaller e empacota o Setup autónomo; os intermediários PyInstaller são temporários e as caches do Cargo não são removidas."
   - "Opções Notchtiva/NoBar/outras propriedades do catálogo externo que exijam injection/hooks em processos alheios ou alteração de work area continuam rejeitadas."
 
@@ -95,7 +95,7 @@ decisions:
   - "Perfis/`.ppc` guardam e reaplicam exatamente o que está no ficheiro/perfil (listas vazias = nada ativo); o `Config` importado é validado antes de aplicar. Sem encriptação AES por omissão (password adiada)."
   - "PaperPC re-licenciado GPL-3.0-only para permitir adaptar/portar o codigo Windhawk (GPL-3.0) nativamente em Rust; a via CLI foi abandonada. crates/notchtiva-embedded nao e abrangido pela GPL do PaperPC (licenca propria)."
 known_issues:
-  - "O overlay de wallpaper pode cobrir ícones; não usa WorkerW/Progman e não altera o wallpaper persistente do Windows."
+  - "Antes o overlay podia cobrir ícones; agora fica atrás de `SHELLDLL_DefView` no `Progman`/`WorkerW` e é click-through. A validação visual final em Win+D/multi-monitor continua manual."
   - "A UI/bandeja controla o overlay em processo; fechar esconde na bandeja quando System Tray está ativo. Não há hot-plug de monitores adicionados depois do início nem validação física multi-monitor/1440p/4K."
   - "O painel e o ícone oficial foram compilados/testados, mas a interação física dos cliques esquerdo/direito, fechar/reabrir o painel pelo X e abrir interface, pause/mute/stop e sair pela bandeja ainda requer validação manual; o fecho da janela principal com System Tray on/off, --minimized, clique na borda do NoBar, drag-drop para lixeira e arranque automático de wallpaper MP4+efeito têm validação anterior."
   - "O artefacto descrito como 'tela do Windows 7' ao carregar React não foi reproduzido; foram aplicados noRedirectionBitmap, backgroundColor transparente e HTML/CSS inicial sem transparência no NoBar para eliminar flashes/artefactos — falta confirmação visual do utilizador."
@@ -119,16 +119,14 @@ known_issues:
   - "`.ppc` sem password/AES e sem diálogo de gravação nativo; gofile API e RICE/terminal continuam adiados."
   - "A PaperPC não executa C++ arbitrário de mods Windhawk; traduz apenas o subconjunto suportado para Lua/YAML (metadados, definições e guardas booleanas simples). A página Mods e o motor nativo não foram validados manualmente com processos reais do sistema (Explorer/taskbar); o smoke de injeção foi validado com um fixture próprio."
 last_change:
-  summary: "Mods: pedido de elevacao UAC para injecao (helper --elevated-inject via ShellExecuteExW runas), ativacao/desativacao assincrona na UI com animacao de carregamento, pagina Mods com os 54 temas em grelha de 2 colunas e Importar movido para o fim; desativado o log Wh_Log por chamada no Taskbar Styler para a taskbar deixar de ficar lenta."
+  summary: "Wallpaper totalmente passivo e não intrusivo: janela click-through (`WS_EX_TRANSPARENT`/`WS_EX_LAYERED` + `HTTRANSPARENT`, teclado/rato/foco descartados), atrás dos ícones do desktop via `Progman`/`WorkerW` + `HWND_BOTTOM`, sem subida para a taskbar em Win+D; z-order inferior reaplicado a cada frame."
   files:
-    - "crates/paperpc-mod-engine/src/inject.rs"
-    - "crates/paperpc-mod-engine/src/runtime.rs"
-    - "crates/paperpc-mod-engine/Cargo.toml"
-    - "crates/paperpc-hook-host/cpp/paperpc_wh_shim.cpp"
-    - "apps/paperpc/src/main.rs"
-    - "apps/paperpc/src/ui.rs"
-    - "Cargo.lock"
+    - "crates/paperpc-platform-windows/src/window.rs"
     - "paperpc_state.yaml"
-  tests: "`cargo fmt --all -- --check`; `cargo test --workspace` verde (paperpc 74, paperpc-mod-engine 9, platform-windows 35, config 42, etc.); smokes de injecao/hook e Taskbar Styler em fixture 2/2 verdes; testes Python 8 verdes."
-  limitations: "A elevacao UAC usa o helper do proprio executavel e abre um pedido por processo alvo; o prompt UAC real e a injecao elevada no explorer.exe nao foram testados automaticamente. A DLL fica carregada no explorer.exe apos Desativar; sem watcher de reinicio do Explorer; a validacao visual dos 54 temas no Explorer e a verificacao de desempenho real continuam a exigir confirmacao manual."
-  next_prompt: "Abrir a PaperPC (debug ou release), ligar Modificacoes, ativar um tema nativo na grelha (aceitar UAC), confirmar a animacao durante o carregamento, a velocidade da taskbar e a troca/desativacao de temas; verificar se faltam temas do guia face aos 54 listados."
+    - "PaperPC.md"
+    - "docs/pt-PT/index.html"
+    - "docs/pt-BR/index.html"
+    - "docs/en/index.html"
+  tests: "`cargo fmt --all -- --check`; `cargo test --workspace` verde (paperpc-platform-windows 36 com novo teste de flags/HTTRANSPARENT, paperpc 74, mod-engine 9, etc.); Python 8 verdes."
+  limitations: "A janela passa a filha de `Progman`/`WorkerW` quando o shell está presente, pelo que a configuração multi-monitor/Win+D e a ausência de artefactos visuais exigem confirmação manual; sem shell, mantém-se `HWND_BOTTOM` top-level."
+  next_prompt: "Validar visualmente que o wallpaper não cobre ícones/taskbar nem recebe cliques ou teclado (incluindo Win+D e multi-monitor) e que continua visível/animado."
