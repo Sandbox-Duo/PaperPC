@@ -36,6 +36,9 @@ const WALLPAPER_SITES: [(&str, &str); 3] = [
     ("DesktopHut", "https://www.desktophut.com/"),
 ];
 
+/// Limite acima do qual a UI recomenda o modo de descodificação "sync".
+const LARGE_WALLPAPER_BYTES: u64 = 100 * 1024 * 1024;
+
 static UI_DARK: AtomicBool = AtomicBool::new(true);
 
 #[derive(Clone, Copy)]
@@ -546,6 +549,14 @@ impl SettingsApp {
     }
 
     fn import_wallpaper_file(&mut self, path: PathBuf) {
+        if path
+            .extension()
+            .and_then(|value| value.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
+        {
+            self.import_wallpaper_zip(path);
+            return;
+        }
         match self.wallpaper_library.add_path(&path) {
             Ok(entry) => {
                 self.selected_wallpaper = Some(entry.id.clone());
@@ -601,6 +612,44 @@ impl SettingsApp {
                 self.notice = Some(message);
             }
             Err(error) => self.notice = Some(format!("Adicionar pasta: {error}")),
+        }
+    }
+
+    fn import_wallpaper_zip(&mut self, path: PathBuf) {
+        let before: BTreeSet<String> = self
+            .wallpaper_library
+            .entries
+            .iter()
+            .map(|entry| entry.id.clone())
+            .collect();
+        match self.wallpaper_library.add_zip(&path) {
+            Ok(errors) => {
+                let added: Vec<WallpaperEntry> = self
+                    .wallpaper_library
+                    .entries
+                    .iter()
+                    .filter(|entry| !before.contains(&entry.id))
+                    .cloned()
+                    .collect();
+                if let Some(entry) = added.last() {
+                    self.selected_wallpaper = Some(entry.id.clone());
+                }
+                self.wallpaper_page = 0;
+                self.wallpaper_folder_filter = None;
+                self.wallpaper_textures.clear();
+                self.wallpaper_preview_errors.clear();
+                self.save_wallpaper_library();
+                let mut message = format!("ZIP importado: {} wallpaper(s) novo(s).", added.len());
+                if !errors.is_empty() {
+                    message.push_str(&format!(
+                        " {} erro(s); primeiro: {}",
+                        errors.len(),
+                        errors[0]
+                    ));
+                }
+                self.notice = Some(message);
+            }
+            Err(error) => self.notice = Some(format!("Importar ZIP: {error}")),
         }
     }
 
@@ -2041,6 +2090,23 @@ impl SettingsApp {
                 RichText::new(&entry.details)
                     .size(10.0)
                     .color(Color32::from_rgb(150, 156, 170)),
+            );
+        }
+        if entry.file_size > LARGE_WALLPAPER_BYTES {
+            ui.label(
+                RichText::new(if en {
+                    format!(
+                        "Wallpaper grande ({:.1} MB): considera o modo de descodificação \"sync\" para poupar RAM.",
+                        entry.file_size as f64 / 1_048_576.0
+                    )
+                } else {
+                    format!(
+                        "Wallpaper grande ({:.1} MB): considera o modo de descodificação \"sync\" para poupar RAM.",
+                        entry.file_size as f64 / 1_048_576.0
+                    )
+                })
+                .size(10.0)
+                .color(Color32::from_rgb(242, 190, 110)),
             );
         }
         ui.add_space(6.0);

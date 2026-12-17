@@ -10,6 +10,8 @@ Aplicação open source para personalizar o ambiente de trabalho no Windows, com
 
 - Biblioteca de wallpapers com imagens BMP/PNG/JPEG, GIF animado e vídeo compatível com os codecs do Windows Media Foundation.
 - Controlos de monitor, posicionamento, FPS, qualidade, GPU, som, volume e efeitos WGSL próprios; preview ampliado de GIF e vídeo.
+- Otimização: modo de descodificação `decode` (`auto`/`sync`/`sync_zero`, streaming frame-a-frame), `prescale` para poupar GPU/VRAM em fontes 4K (sem mudar a resolução do Windows) e aviso quando o wallpaper passa de 100 MB.
+- Importação de `.zip` como wallpaper (extração com proteção anti zip-slip) e conversão local opcional de projectos Wallpaper Engine via RePKG.
 - Plugin Notchtiva e widget WindowsNoBarHelper, ambos desactivados até serem activados pelo utilizador.
 - Configuração Lua declarativa e validada, com templates de personalização para extensões suportadas.
 - Bandeja do sistema, preferências de arranque, actualização com confirmação e preservação de definições/personalizações.

@@ -201,6 +201,41 @@ impl WallpaperGpu {
     }
 }
 
+/// Modo de descodificação/streaming do vídeo do wallpaper.
+///
+/// O vídeo é sempre descodificado frame-a-frame (Media Foundation), nunca
+/// carregado por inteiro; a diferença é a política de preparação do próximo
+/// frame e a latência permitida.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WallpaperDecode {
+    /// Comportamento atual (descodificar a pedido, com o throttle de FPS).
+    Auto,
+    /// Stream "sync": descodificar/upload a pedido, admitindo um pequeno atraso.
+    Sync,
+    /// Stream "sync 0ms": pré-descodifica o próximo frame (cache de 1 frame)
+    /// para o upload nunca bloquear na descodificação.
+    SyncZero,
+}
+
+impl WallpaperDecode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Sync => "sync",
+            Self::SyncZero => "sync_zero",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "auto" => Some(Self::Auto),
+            "sync" => Some(Self::Sync),
+            "sync_zero" => Some(Self::SyncZero),
+            _ => None,
+        }
+    }
+}
+
 pub const WALLPAPER_EFFECTS: &[&str] = &[
     "none",
     "aurora",
@@ -238,6 +273,11 @@ pub struct WallpaperConfig {
     pub volume: u8,
     /// Efeito WGSL próprio do PaperPC (ver `WALLPAPER_EFFECTS`).
     pub effect: String,
+    /// Modo de descodificação/streaming do vídeo.
+    pub decode: WallpaperDecode,
+    /// Redimensiona frames/imagem para a resolução do monitor antes do upload
+    /// (poupa GPU/VRAM em fontes 4K), sem alterar a resolução do Windows.
+    pub prescale: bool,
 }
 
 impl Default for WallpaperConfig {
@@ -252,6 +292,8 @@ impl Default for WallpaperConfig {
             sound: false,
             volume: 70,
             effect: "none".to_owned(),
+            decode: WallpaperDecode::Auto,
+            prescale: false,
         }
     }
 }
@@ -668,6 +710,8 @@ fn parse_wallpaper_config(table: &mlua::Table) -> Result<WallpaperConfig, Config
             "sound",
             "volume",
             "effect",
+            "decode",
+            "prescale",
         ],
     )?;
 
@@ -868,6 +912,43 @@ fn parse_wallpaper_config(table: &mlua::Table) -> Result<WallpaperConfig, Config
             }
         };
         config.effect = text.as_ref().to_owned();
+    }
+
+    let decode_value = wallpaper_table
+        .get::<Value>("decode")
+        .map_err(|error| ConfigError::new(format!("wallpaper.decode: {error}")))?;
+    if !matches!(decode_value, Value::Nil) {
+        let text = match decode_value {
+            Value::String(text) => text.to_str().map_err(|error| {
+                ConfigError::new(format!("wallpaper.decode não é UTF-8 válido: {error}"))
+            })?,
+            other => {
+                return Err(ConfigError::new(format!(
+                    "wallpaper.decode deve ser texto (recebido {})",
+                    type_name(&other)
+                )))
+            }
+        };
+        config.decode = WallpaperDecode::parse(text.as_ref()).ok_or_else(|| {
+            ConfigError::new(format!(
+                "wallpaper.decode inválido: '{}' (permitidos: auto, sync, sync_zero)",
+                text.as_ref()
+            ))
+        })?;
+    }
+
+    let prescale_value = wallpaper_table
+        .get::<Value>("prescale")
+        .map_err(|error| ConfigError::new(format!("wallpaper.prescale: {error}")))?;
+    match prescale_value {
+        Value::Nil => {}
+        Value::Boolean(value) => config.prescale = value,
+        other => {
+            return Err(ConfigError::new(format!(
+                "wallpaper.prescale deve ser booleano (recebido {})",
+                type_name(&other)
+            )))
+        }
     }
 
     validate_wallpaper_config(&config)?;
@@ -1449,6 +1530,8 @@ mod tests {
                     sound = "on",
                     volume = 75,
                     effect = "aurora",
+                    decode = "sync_zero",
+                    prescale = true,
                 },
             }"#,
         )
@@ -1465,6 +1548,8 @@ mod tests {
         assert!(config.wallpaper.sound);
         assert_eq!(config.wallpaper.volume, 75);
         assert_eq!(config.wallpaper.effect, "aurora");
+        assert_eq!(config.wallpaper.decode, WallpaperDecode::SyncZero);
+        assert!(config.wallpaper.prescale);
 
         let defaults =
             validate_lua(r#"return { schema_version = 1, theme = { mode = "dark" } }"#).unwrap();
@@ -1476,6 +1561,8 @@ mod tests {
             r#"return { schema_version = 1, theme = { mode = "dark" }, wallpaper = { placement = "diagonal" } }"#,
             r#"return { schema_version = 1, theme = { mode = "dark" }, wallpaper = { effect = "unknown" } }"#,
             r#"return { schema_version = 1, theme = { mode = "dark" }, wallpaper = { volume = 150 } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, wallpaper = { decode = "instant" } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, wallpaper = { prescale = "yes" } }"#,
             r#"return { schema_version = 1, theme = { mode = "dark" }, wallpaper = { unsafe = true } }"#,
             r#"return { schema_version = 1, theme = { mode = "dark" }, wallpaper = { path = "bad\npath" } }"#,
         ] {

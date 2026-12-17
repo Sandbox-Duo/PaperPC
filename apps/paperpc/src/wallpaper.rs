@@ -10,7 +10,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use paperpc_config::{
-    WallpaperConfig, WallpaperGpu, WallpaperPlacement, WallpaperQuality, WALLPAPER_EFFECTS,
+    WallpaperConfig, WallpaperDecode, WallpaperGpu, WallpaperPlacement, WallpaperQuality,
+    WALLPAPER_EFFECTS,
 };
 use paperpc_platform_windows::audio::{AudioControl, VideoAudio};
 use paperpc_platform_windows::video::Mp4Decoder;
@@ -18,7 +19,7 @@ use paperpc_platform_windows::window::{
     collect_visibility_with_pause, monitor_rect_from_handle, monitors, rect_dimensions,
     request_close_window_handle, set_per_monitor_dpi_awareness, FrameStats, Monitor, Rect, Window,
 };
-use paperpc_renderer::image::RgbaImage;
+use paperpc_renderer::image::{ImageFit, RgbaImage};
 use paperpc_renderer::{decode_bmp, decode_jpeg, decode_png, uv, UvTransform};
 use paperpc_renderer_gpu::{effect_index, GpuRenderer, RendererPreferences};
 
@@ -81,6 +82,8 @@ pub struct WallpaperOptions {
     pub sound: bool,
     pub volume: u8,
     pub effect: String,
+    pub decode: WallpaperDecode,
+    pub prescale: bool,
     pub hardware_acceleration: bool,
 }
 
@@ -103,6 +106,8 @@ impl WallpaperOptions {
             sound: config.sound,
             volume: config.volume,
             effect: config.effect.clone(),
+            decode: config.decode,
+            prescale: config.prescale,
             hardware_acceleration,
         }
     }
@@ -399,6 +404,7 @@ enum MediaSource {
     Video {
         decoder: Mp4Decoder,
         dimensions: (u32, u32),
+        next: Option<RgbaImage>,
     },
     Gif {
         gif: GifImage,
@@ -415,6 +421,25 @@ impl MediaSource {
             Self::Gif { gif, .. } => (gif.width, gif.height),
         }
     }
+}
+
+/// Devolve a resolução-alvo para pré-redimensionamento quando o prescale está
+/// ativo, o placement é Fill e a fonte é maior do que o monitor. Noutros casos
+/// devolve `None` (mantém a resolução nativa e o mapeamento UV existente).
+fn prescale_target(
+    options: &WallpaperOptions,
+    source: (u32, u32),
+    target: (u32, u32),
+) -> Option<(u32, u32)> {
+    if !options.prescale || options.placement != WallpaperPlacement::Fill {
+        return None;
+    }
+    let (source_w, source_h) = source;
+    let (target_w, target_h) = target;
+    if target_w == 0 || target_h == 0 || (source_w <= target_w && source_h <= target_h) {
+        return None;
+    }
+    Some((target_w, target_h))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -548,12 +573,24 @@ fn run_wallpaper_monitor(
         renderer.set_effect(effect);
         let source = if is_video_path(&options.path) {
             let mut decoder = Mp4Decoder::open(&options.path)?;
-            let frame = decoder.next_frame()?;
+            let mut frame = decoder.next_frame()?;
+            let next = if options.decode == WallpaperDecode::SyncZero {
+                decoder.next_frame().ok()
+            } else {
+                None
+            };
+            if let Some((target_w, target_h)) =
+                prescale_target(&options, (frame.width, frame.height), (width, height))
+            {
+                frame =
+                    frame.fit_to_resolution(target_w, target_h, ImageFit::Cover, [0, 0, 0, 255])?;
+            }
             let dimensions = (frame.width, frame.height);
             renderer.upload(&frame)?;
             MediaSource::Video {
                 decoder,
                 dimensions,
+                next,
             }
         } else if is_gif_path(&options.path) {
             let gif = decode_gif_file(&options.path)?;
@@ -645,8 +682,27 @@ fn run_wallpaper_monitor(
             MediaSource::Video {
                 decoder,
                 dimensions,
+                next,
             } => {
-                let frame = decoder.next_frame()?;
+                let mut frame = match next.take() {
+                    Some(frame) => frame,
+                    None => decoder.next_frame()?,
+                };
+                if options.decode == WallpaperDecode::SyncZero {
+                    *next = decoder.next_frame().ok();
+                }
+                if let Some((target_w, target_h)) = prescale_target(
+                    &options,
+                    (frame.width, frame.height),
+                    (current_width, current_height),
+                ) {
+                    frame = frame.fit_to_resolution(
+                        target_w,
+                        target_h,
+                        ImageFit::Cover,
+                        [0, 0, 0, 255],
+                    )?;
+                }
                 *dimensions = (frame.width, frame.height);
                 renderer.upload(&frame)?;
             }
@@ -1065,6 +1121,29 @@ impl Drop for WallpaperHost {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prescale_only_when_fill_and_source_is_larger() {
+        let mut options = WallpaperOptions::default();
+        options.prescale = true;
+        options.placement = WallpaperPlacement::Fill;
+        // 4K -> 1080p deve redimensionar.
+        assert_eq!(
+            prescale_target(&options, (3840, 2160), (1920, 1080)),
+            Some((1920, 1080))
+        );
+        // Fonte mais pequena que o alvo: não faz upscale.
+        assert_eq!(prescale_target(&options, (1280, 720), (1920, 1080)), None);
+        // Placement diferente de Fill: desligado.
+        options.placement = WallpaperPlacement::Fit;
+        assert_eq!(prescale_target(&options, (3840, 2160), (1920, 1080)), None);
+        options.placement = WallpaperPlacement::Stretch;
+        assert_eq!(prescale_target(&options, (3840, 2160), (1920, 1080)), None);
+        // Prescale desligado.
+        options.placement = WallpaperPlacement::Fill;
+        options.prescale = false;
+        assert_eq!(prescale_target(&options, (3840, 2160), (1920, 1080)), None);
+    }
 
     fn rect(left: i32, top: i32, width: i32, height: i32) -> Rect {
         Rect {

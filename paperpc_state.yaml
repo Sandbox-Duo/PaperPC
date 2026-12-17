@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 58
+current_turn: 59
 branch: liquid-glass-ui
 
 status:
@@ -34,6 +34,8 @@ status:
     - "Workflow GitHub Pages publica o conteúdo de `docs/` na raiz do site e inclui os templates Lua; homepage em `docs/index.html`, documentação PT-PT em `docs/pt-PT/` e restantes idiomas em `docs/{en,pt-BR,zh-CN}/`."
     - "Redesign do site de documentação estático em quatro idiomas: navegação por categorias/artigos, tema claro/escuro persistido, pesquisa local Ctrl+K, TOC com secção activa, navegação anterior/seguinte, componentes responsivos e páginas limitadas a funcionalidades verificadas."
     - "Creator Docs em quatro idiomas: lista as opções Lua reais de Notchtiva e WindowsNoBarHelper, oferece exemplos e templates para download, descreve o processo de contribuição de um runtime e esclarece que importar extensões arbitrárias e personalizar a taskbar/menus do Windows ainda não é suportado."
+    - "Otimização de wallpapers: `wallpaper.decode` (auto/sync/sync_zero; o vídeo é sempre descodificado frame-a-frame, `sync_zero` pré-desCodifica o próximo frame como cache de 1 frame) e `wallpaper.prescale` (redimensiona frames/imagem à resolução do monitor antes do upload, poupando GPU/VRAM em fontes 4K, sem alterar a resolução do Windows; só em placement Fill e quando a fonte é maior que o monitor). A UI avisa quando um wallpaper passa de 100 MB e recomenda o modo sync."
+    - "Importação de `.zip` como wallpaper: `WallpaperLibrary::add_zip` + `extract_zip_into` com proteção anti zip-slip (`enclosed_name`) e limites de tamanho/entradas (1 GiB / 20 000), filtro `*.zip` no diálogo nativo e ramo dedicado em `import_wallpaper_file` (reutiliza `add_folder` para importar media/projetos contidos)."
   missing:
     - "Tradução completa pt/en de todas as páginas herdadas (catálogo/plugins/RePKG/Material Lab continuam sobretudo em português) e revisão visual manual do tema claro em todos os ecrãs."
     - "Execução de shaders `.dxs`/DXBC e runtime de cenas/partículas/animações do Wallpaper Engine; fontes SPIR-V/GLSL com licença verificada poderiam ser traduzidas offline via naga, mas não há runtime de cenas."
@@ -72,6 +74,7 @@ decisions:
   - "Biblioteca local fora do estado ativo (`wallpapers-library.json`), com RePKG externo local só para `.pkg`/`.tex`; cada projeto é traduzido para um único meio renderizável e os candidatos são validados antes de escolhidos (ADR 0026)."
   - "O formato de imagem/GIF/vídeo é detetado pela assinatura antes da extensão; GIF animado é descodificado em processo sem dependências externas e não se executam `.dxs`/cenas proprietárias."
   - "A UI carrega fontes de sistema como fallback para nomes Unicode (CJK/símbolos), sem embutir fontes de terceiros no repositório."
+  - "Streaming/prescale/importação ZIP ficam in-process e opcionais (os defaults preservam o comportamento atual), sem DLL injection/hooks. A regra Windhawk mantém-se; a futura aba Modificações terá toggle opt-in + aviso de responsabilidade própria (ADR 0028)."
 known_issues:
   - "O overlay de wallpaper pode cobrir ícones; não usa WorkerW/Progman e não altera o wallpaper persistente do Windows."
   - "A UI/bandeja controla o overlay em processo; fechar esconde na bandeja quando System Tray está ativo. Não há hot-plug de monitores adicionados depois do início nem validação física multi-monitor/1440p/4K."
@@ -91,25 +94,24 @@ known_issues:
   - "O estado de mudo do áudio é por sessão (não persistido); ao reiniciar o wallpaper, o som volta ao valor de `wallpaper.sound`/volume. A janela ampliada descodifica o meio principal e pode demorar brevemente em ficheiros grandes."
   - "Discord Rich Presence foi testado por compilação e testes unitários, mas a ligação IPC, a presença e os botões ainda não foram confirmados com o Discord Desktop."
   - "O workflow do Pages publica a árvore `docs/` na raiz e só corre automaticamente em `main`; a configuração remota actual ainda usa a origem de branch `liquid-glass-ui/docs`."
+  - "O `prescale` e o prefetch `sync_zero` estão testados por unidade, mas a validação visual com um vídeo 4K real (qualidade/VRAM) e a pausa de áudio em fullscreen continuam por confirmar manualmente."
+  - "A deteção de totalmente coberto por uma app não-fullscreen exigiria enumeração de z-order (cara); a cobertura fullscreen borderless >=95% no mesmo monitor já pára a descodificação/upload via `Paused`."
 last_change:
-  summary: "Mantém a homepage e os seus assets dentro de `docs/`, conserva a documentação PT-PT numa rota própria e corrige as rotas do Pages."
+  summary: "Adiciona otimização de wallpapers (modo de descodificação decode auto/sync/sync_zero, prescale para a resolução do monitor, aviso >100 MB) e importação de ZIP com anti zip-slip; documentação e ADR 0028."
   files:
-    - ".github/workflows/pages.yml"
-    - "docs/index.html"
-    - "docs/site.css"
-    - "docs/assets/paperpc-logo.png"
-    - "docs/pt-PT/index.html"
-    - "docs/en/index.html"
-    - "docs/pt-BR/index.html"
-    - "docs/zh-CN/index.html"
-    - "docs/examples/lua-templates/"
-    - "website/ (removida; conteúdo movido para docs/)"
+    - "apps/paperpc/Cargo.toml"
+    - "crates/paperpc-config/src/lib.rs"
+    - "crates/paperpc-config/src/store.rs"
+    - "apps/paperpc/src/wallpaper.rs"
+    - "apps/paperpc/src/wallpaper_library.rs"
+    - "apps/paperpc/src/ui.rs"
+    - "crates/paperpc-platform-windows/src/system.rs"
+    - "examples/wallpaper-mp4.lua"
+    - "docs/commands.md"
     - "README.md"
-    - "README.en.md"
-    - "README.pt-BR.md"
-    - "README.zh-CN.md"
+    - "PaperPC.md"
+    - "docs/decisions/0028-wallpaper-optimization-and-modifications.md"
     - "paperpc_state.yaml"
-  tests: >-
-    "`git diff --check` e `cargo fmt --all -- --check` passaram. O verificador validou links, assets e âncoras nas cinco páginas HTML; as cópias dos templates Lua correspondem às originais. No preview HTTP, `/`, `/pt-PT/`, `/en/`, `/pt-BR/`, `/zh-CN/`, os templates, a logo e o CSS devolveram HTTP 200; homepage, PT-PT e EN abriram no browser."
-  limitations: "O Pages está configurado como origem legacy `liquid-glass-ui/docs`; o workflow Actions permanece configurado para `main`. A presença real do Discord continua por validar no cliente Desktop."
-  next_prompt: "Confirmar as rotas do site publicadas no GitHub Pages; validar Discord Rich Presence no Discord Desktop."
+  tests: "cargo fmt --all -- --check e cargo test --workspace verdes (56 paperpc, 42 paperpc-config, 35 platform-windows, restantes crates; ignorados previstos). Novos testes: prescale_target (Fill e fonte maior apenas), extract_zip_into (extrai GIF e rejeita zip-slip), round-trip de wallpaper.decode/prescale no estado ativo e validação das chaves decode/prescale no schema Lua."
+  limitations: "prescale e sync_zero ainda sem validação visual com vídeo 4K real; pausa de áudio em fullscreen continua a usar apenas o pause manual; deteção de oclusão total não-fullscreen adiada. Windhawk/gofile/RICE adiados para fases próprias."
+  next_prompt: "Validar prescale/sync_zero com um MP4 4K real; propagar o estado Fullscreen/Hidden ao áudio; implementar a aba Modificações opt-in (Windhawk) com aviso de responsabilidade, e depois Settings Profiles (.ppc) e a união de texturas/sons de .pkg."

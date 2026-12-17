@@ -19,6 +19,10 @@ use crate::wallpaper::{
 
 pub const LIBRARY_SCHEMA: u32 = 1;
 
+/// Limite de descompressão para evitar zip-bombs na importação de `.zip`.
+const MAX_ZIP_EXTRACT_BYTES: u64 = 1024 * 1024 * 1024;
+const MAX_ZIP_ENTRIES: usize = 20_000;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct WallpaperEntry {
     pub id: String,
@@ -667,6 +671,50 @@ fn import_media_file(path: &Path) -> Result<WallpaperEntry, String> {
     )
 }
 
+/// Extrai um `.zip` para `dest` com proteção anti zip-slip e limite de tamanho.
+/// Só usa `std::fs` + a crate `zip`; não executa nenhum conteúdo extraído.
+fn extract_zip_into(zip_path: &Path, dest: &Path) -> Result<(), String> {
+    let file = std::fs::File::open(zip_path)
+        .map_err(|error| format!("não foi possível abrir '{}': {error}", zip_path.display()))?;
+    let mut archive = zip::ZipArchive::new(file)
+        .map_err(|error| format!("não foi possível ler '{}': {error}", zip_path.display()))?;
+    if archive.len() > MAX_ZIP_ENTRIES {
+        return Err(format!(
+            "ZIP com demasiadas entradas (máximo {MAX_ZIP_ENTRIES})"
+        ));
+    }
+    let mut total = 0u64;
+    for index in 0..archive.len() {
+        let mut entry = archive
+            .by_index(index)
+            .map_err(|error| format!("entrada {index} do ZIP inválida: {error}"))?;
+        let Some(relative) = entry.enclosed_name() else {
+            return Err(format!(
+                "entrada '{}' do ZIP tem um caminho inseguro (rejeitada)",
+                entry.name()
+            ));
+        };
+        if entry.is_dir() {
+            continue;
+        }
+        total = total.saturating_add(entry.size());
+        if total > MAX_ZIP_EXTRACT_BYTES {
+            return Err("ZIP demasiado grande (limite de 1 GiB)".to_owned());
+        }
+        let target = dest.join(&relative);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| {
+                format!("não foi possível criar '{}': {error}", parent.display())
+            })?;
+        }
+        let mut out = std::fs::File::create(&target)
+            .map_err(|error| format!("não foi possível criar '{}': {error}", target.display()))?;
+        std::io::copy(&mut entry, &mut out)
+            .map_err(|error| format!("não foi possível extrair '{}': {error}", target.display()))?;
+    }
+    Ok(())
+}
+
 impl WallpaperLibrary {
     pub fn load(path: &Path) -> Self {
         let mut library: Self = std::fs::read_to_string(path)
@@ -755,6 +803,18 @@ impl WallpaperLibrary {
         };
         self.upsert(entry.clone());
         Ok(entry)
+    }
+
+    /// Extrai e importa o conteúdo de um ficheiro `.zip` como wallpapers.
+    pub fn add_zip(&mut self, path: &Path) -> Result<Vec<String>, String> {
+        if !path.is_file() {
+            return Err(format!("'{}' não é um ficheiro", path.display()));
+        }
+        let path = canonical_or_original(path);
+        let output_dir = imports_dir(&path)?;
+        extract_zip_into(&path, &output_dir)?;
+        let mut progress = |_directory: &Path| {};
+        self.add_folder(&output_dir, &mut progress)
     }
 
     /// Adiciona todos os projetos/ficheiros suportados abaixo de `folder`.
@@ -964,6 +1024,45 @@ mod tests {
         assert_eq!((entry.width, entry.height), (1, 1));
         assert!(preview_image(&entry, 64, 64).is_ok());
         let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn extracts_zip_and_rejects_zip_slip() {
+        use std::io::Write as _;
+        let dir = std::env::temp_dir().join(format!("paperpc-zip-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let gif: [u8; 43] = [
+            0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0xFF, 0xFF, 0xFF, 0x21, 0xF9, 0x04, 0x01, 0x00, 0x00, 0x00, 0x00, 0x2C,
+            0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x44, 0x01, 0x00,
+            0x3B,
+        ];
+        let good = dir.join("good.zip");
+        {
+            let file = std::fs::File::create(&good).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            zip.start_file("frame.gif", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(&gif).unwrap();
+            zip.finish().unwrap();
+        }
+        let out = dir.join("out");
+        extract_zip_into(&good, &out).unwrap();
+        assert!(out.join("frame.gif").is_file());
+
+        let bad = dir.join("bad.zip");
+        let slip_written = (|| -> std::io::Result<()> {
+            let file = std::fs::File::create(&bad)?;
+            let mut zip = zip::ZipWriter::new(file);
+            zip.start_file("../evil.txt", zip::write::SimpleFileOptions::default())?;
+            zip.write_all(b"x")?;
+            zip.finish()?;
+            Ok(())
+        })();
+        if slip_written.is_ok() {
+            assert!(extract_zip_into(&bad, &dir.join("out2")).is_err());
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

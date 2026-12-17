@@ -186,7 +186,7 @@ pub fn pick_file_dialog(title: &str) -> Option<std::path::PathBuf> {
         OPENFILENAMEW,
     };
     let mut buffer = vec![0u16; 32768];
-    let filter: Vec<u16> = "Wallpapers (*.mp4;*.webm;*.mov;*.mkv;*.gif;*.png;*.jpg;*.bmp;*.pkg;*.tex)\0*.mp4;*.m4v;*.mov;*.wmv;*.avi;*.mkv;*.webm;*.bmp;*.png;*.jpg;*.jpeg;*.gif;*.pkg;*.tex\0Todos os ficheiros\0*.*\0\0"
+    let filter: Vec<u16> = "Wallpapers (*.mp4;*.webm;*.mov;*.mkv;*.gif;*.png;*.jpg;*.bmp;*.pkg;*.tex;*.zip)\0*.mp4;*.m4v;*.mov;*.wmv;*.avi;*.mkv;*.webm;*.bmp;*.png;*.jpg;*.jpeg;*.gif;*.pkg;*.tex;*.zip\0Todos os ficheiros\0*.*\0\0"
         .encode_utf16()
         .collect();
     let title_wide = wide(title);

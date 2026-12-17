@@ -10,8 +10,8 @@ use paperpc_platform_windows::file_lock::{lock_file, lock_path_for, replace_file
 
 use super::{
     parse_widget_option_text, validate_file, validate_wallpaper_config, validate_widget_options,
-    ActiveList, Config, ImageConfig, ImageFit, Theme, ThemeMode, WallpaperConfig, WallpaperGpu,
-    WallpaperPlacement, WallpaperQuality, WidgetOptions, SUPPORTED_SCHEMA_VERSION,
+    ActiveList, Config, ImageConfig, ImageFit, Theme, ThemeMode, WallpaperConfig, WallpaperDecode,
+    WallpaperGpu, WallpaperPlacement, WallpaperQuality, WidgetOptions, SUPPORTED_SCHEMA_VERSION,
 };
 
 /// Tempo máximo de espera por outra aplicação em curso.
@@ -154,7 +154,7 @@ impl ConfigStore {
             .map_err(|error| StoreError::new(format!("opções de wallpaper inválidas: {error}")))?;
 
         let mut text = format!(
-            "schema_version={}\ntheme.mode={}\nimage.fit={}\nwallpaper.display={}\nwallpaper.placement={}\nwallpaper.fps={}\nwallpaper.quality={}\nwallpaper.gpu={}\nwallpaper.sound={}\nwallpaper.volume={}\nwallpaper.effect={}\n",
+            "schema_version={}\ntheme.mode={}\nimage.fit={}\nwallpaper.display={}\nwallpaper.placement={}\nwallpaper.fps={}\nwallpaper.quality={}\nwallpaper.gpu={}\nwallpaper.sound={}\nwallpaper.volume={}\nwallpaper.effect={}\nwallpaper.decode={}\nwallpaper.prescale={}\n",
             config.schema_version,
             config.theme.mode.as_str(),
             config.image.fit.as_str(),
@@ -165,7 +165,9 @@ impl ConfigStore {
             config.wallpaper.gpu.as_str(),
             config.wallpaper.sound,
             config.wallpaper.volume,
-            config.wallpaper.effect
+            config.wallpaper.effect,
+            config.wallpaper.decode.as_str(),
+            config.wallpaper.prescale
         );
         if let Some(path) = &config.wallpaper.path {
             text.push_str("wallpaper.path=");
@@ -265,6 +267,8 @@ fn parse_snapshot(text: &str) -> Result<Config, StoreError> {
     let mut wallpaper_sound_seen = false;
     let mut wallpaper_volume_seen = false;
     let mut wallpaper_effect_seen = false;
+    let mut wallpaper_decode_seen = false;
+    let mut wallpaper_prescale_seen = false;
     let mut widgets: Vec<String> = Vec::new();
     let mut widget_options = WidgetOptions::new();
     let mut plugins: Vec<String> = Vec::new();
@@ -405,6 +409,32 @@ fn parse_snapshot(text: &str) -> Result<Config, StoreError> {
                 }
                 wallpaper_effect_seen = true;
                 wallpaper.effect = value.to_owned();
+            }
+            "wallpaper.decode" => {
+                if wallpaper_decode_seen {
+                    return Err(StoreError::new(
+                        "wallpaper.decode duplicado no estado ativo",
+                    ));
+                }
+                wallpaper_decode_seen = true;
+                wallpaper.decode = WallpaperDecode::parse(value).ok_or_else(|| {
+                    StoreError::new(format!(
+                        "wallpaper.decode inválido no estado ativo: '{value}'"
+                    ))
+                })?;
+            }
+            "wallpaper.prescale" => {
+                if wallpaper_prescale_seen {
+                    return Err(StoreError::new(
+                        "wallpaper.prescale duplicado no estado ativo",
+                    ));
+                }
+                wallpaper_prescale_seen = true;
+                wallpaper.prescale = value.parse::<bool>().map_err(|_| {
+                    StoreError::new(format!(
+                        "wallpaper.prescale inválido no estado ativo: '{value}'"
+                    ))
+                })?;
             }
             "widget" | "plugin" => {
                 if !super::is_extension_id(value) {
@@ -594,6 +624,8 @@ mod tests {
                 sound: true,
                 volume: 42,
                 effect: "vhs".to_owned(),
+                decode: WallpaperDecode::SyncZero,
+                prescale: true,
             },
             ..config(ThemeMode::Dark)
         };

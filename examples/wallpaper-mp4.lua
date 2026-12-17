@@ -14,6 +14,8 @@ return {
         sound = false,
         volume = 70,
         effect = "aurora",
+        decode = "auto",
+        prescale = false,
     },
     widgets = {},
     plugins = {},
