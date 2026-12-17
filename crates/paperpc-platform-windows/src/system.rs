@@ -3,16 +3,17 @@
 //! Só toca em `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run` e nunca
 //! pede elevação nem altera políticas de máquina.
 //!
-//! Os helpers `hklm_*` de leitura read-only adaptam a lógica de acesso ao
-//! registo do Windhawk (https://github.com/ramensoftware/windhawk), GPL-3.0;
-//! ver NOTICE. Apenas abrem chaves com permissões de leitura.
+//! Os helpers `hklm_*` adaptam a lógica de acesso ao registo do Windhawk
+//! (https://github.com/ramensoftware/windhawk), GPL-3.0; ver NOTICE.
+//! A leitura usa apenas permissões de leitura; `hklm_set_dword` escreve um
+//! valor `REG_DWORD` numa chave existente, sem criar chaves nem elevar.
 
 use std::io;
 use std::ptr;
 
 use windows_sys::Win32::Foundation::{
-    ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_PATH_NOT_FOUND,
-    ERROR_SUCCESS, GENERIC_READ, GENERIC_WRITE,
+    ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS,
+    ERROR_PATH_NOT_FOUND, ERROR_SUCCESS, GENERIC_READ, GENERIC_WRITE,
 };
 use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegDeleteValueW, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, RegQueryValueExW,
@@ -284,6 +285,64 @@ pub fn hklm_enum_subkeys(_subkey: &str) -> Result<Vec<String>, String> {
 #[cfg(not(windows))]
 pub fn hklm_read_values(_subkey: &str) -> Result<Vec<(String, RegistryValue)>, String> {
     Err("leitura do registo requer Windows".to_owned())
+}
+
+#[cfg(windows)]
+fn registry_write_error(operation: &str, status: u32) -> String {
+    if status == ERROR_ACCESS_DENIED {
+        format!(
+            "{operation} falhou: acesso negado ao registo (HKLM exige permissões de administrador; executa o PaperPC como administrador ou usa a aplicação Windhawk)"
+        )
+    } else {
+        registry_error(operation, status)
+    }
+}
+
+/// Escreve um valor `REG_DWORD` em `HKLM\<subkey>` (chave existente).
+///
+/// Abre a chave com `KEY_SET_VALUE | KEY_WOW64_64KEY`, define o valor e fecha
+/// a chave. Não cria chaves nem pede elevação; acesso negado devolve um erro
+/// legível a mencionar permissões/administrador.
+#[cfg(windows)]
+pub fn hklm_set_dword(subkey: &str, name: &str, value: u32) -> Result<(), String> {
+    let wide_subkey = wide(subkey);
+    let mut key: HKEY = ptr::null_mut();
+    let status = unsafe {
+        RegOpenKeyExW(
+            HKEY_LOCAL_MACHINE,
+            wide_subkey.as_ptr(),
+            0,
+            KEY_SET_VALUE | KEY_WOW64_64KEY,
+            &mut key,
+        )
+    };
+    if status != ERROR_SUCCESS {
+        return Err(registry_write_error("RegOpenKeyExW", status));
+    }
+
+    let wide_name = wide(name);
+    let bytes = value.to_le_bytes();
+    let status = unsafe {
+        RegSetValueExW(
+            key,
+            wide_name.as_ptr(),
+            0,
+            REG_DWORD,
+            bytes.as_ptr(),
+            bytes.len() as u32,
+        )
+    };
+    close_key(key);
+    if status != ERROR_SUCCESS {
+        return Err(registry_write_error("RegSetValueExW", status));
+    }
+    Ok(())
+}
+
+/// Escreve um valor `REG_DWORD` em `HKLM\<subkey>`; requer Windows.
+#[cfg(not(windows))]
+pub fn hklm_set_dword(_subkey: &str, _name: &str, _value: u32) -> Result<(), String> {
+    Err("escrita no registo requer Windows".to_owned())
 }
 
 /// Devolve o comando actualmente registado para o auto-arranque, se existir.

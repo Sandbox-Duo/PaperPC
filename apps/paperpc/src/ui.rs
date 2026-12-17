@@ -307,6 +307,11 @@ struct SettingsApp {
     profile_export_settings: bool,
     profile_delete_confirm: Option<String>,
     profile_import: Option<profiles::PpcArchive>,
+    windhawk_status: Option<crate::modifications::WindhawkStatus>,
+    windhawk_mods: Vec<crate::modifications::WindhawkMod>,
+    windhawk_search: String,
+    windhawk_filter: u8,
+    windhawk_warning: Option<String>,
     notice: Option<String>,
     tray: TrayIcon,
     tray_command: Arc<Mutex<Option<TrayCommand>>>,
@@ -388,6 +393,11 @@ impl SettingsApp {
             profile_export_settings: true,
             profile_delete_confirm: None,
             profile_import: None,
+            windhawk_status: None,
+            windhawk_mods: Vec::new(),
+            windhawk_search: String::new(),
+            windhawk_filter: 0,
+            windhawk_warning: None,
             notice: None,
             tray,
             tray_command: Arc::new(Mutex::new(None)),
@@ -1452,19 +1462,33 @@ impl SettingsApp {
             }
         });
         ui.add_space(12.0);
-        let windhawk_line = match crate::modifications::detect_installation() {
+        if self.windhawk_status.is_none() {
+            let status = crate::modifications::detect_installation();
+            if matches!(
+                &status,
+                crate::modifications::WindhawkStatus::Installed { .. }
+            ) {
+                self.windhawk_mods = crate::modifications::list_mods(&status);
+            }
+            self.windhawk_status = Some(status);
+        }
+        let windhawk_status = self
+            .windhawk_status
+            .clone()
+            .unwrap_or(crate::modifications::WindhawkStatus::NotInstalled);
+        let windhawk_line = match &windhawk_status {
             crate::modifications::WindhawkStatus::Installed { root, portable, .. } => {
                 if en {
                     format!(
                         "Windhawk detected: {} ({})",
                         root.display(),
-                        if portable { "portable" } else { "registry" }
+                        if *portable { "portable" } else { "registry" }
                     )
                 } else {
                     format!(
                         "Windhawk detetado: {} ({})",
                         root.display(),
-                        if portable { "portátil" } else { "registo" }
+                        if *portable { "portátil" } else { "registo" }
                     )
                 }
             }
@@ -1476,6 +1500,7 @@ impl SettingsApp {
                 }
             }
         };
+        let mut refresh_windhawk = false;
         card_frame(tint).show(ui, |ui| {
             ui.label(
                 RichText::new(if en {
@@ -1541,7 +1566,200 @@ impl SettingsApp {
                     .size(11.0)
                     .color(Color32::from_rgb(151, 172, 197)),
             );
+            if matches!(
+                &windhawk_status,
+                crate::modifications::WindhawkStatus::Installed { .. }
+            ) {
+                ui.add_space(10.0);
+                ui.separator();
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(if en {
+                        "Hooking mods (Windhawk)"
+                    } else {
+                        "Mods de hooking (Windhawk)"
+                    })
+                    .size(13.0)
+                    .strong(),
+                );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.label(if en { "Search" } else { "Pesquisar" });
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.windhawk_search)
+                            .desired_width(150.0)
+                            .hint_text("ID"),
+                    );
+                    ui.add_space(8.0);
+                    let filter_label = match (self.windhawk_filter, en) {
+                        (1, false) => "Ativados",
+                        (1, true) => "Enabled",
+                        (2, false) => "Desativados",
+                        (2, true) => "Disabled",
+                        (_, false) => "Todos",
+                        (_, true) => "All",
+                    };
+                    egui::ComboBox::from_id_salt("windhawk-mod-filter")
+                        .selected_text(filter_label)
+                        .width(120.0)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(
+                                &mut self.windhawk_filter,
+                                0,
+                                if en { "All" } else { "Todos" },
+                            );
+                            ui.selectable_value(
+                                &mut self.windhawk_filter,
+                                1,
+                                if en { "Enabled" } else { "Ativados" },
+                            );
+                            ui.selectable_value(
+                                &mut self.windhawk_filter,
+                                2,
+                                if en { "Disabled" } else { "Desativados" },
+                            );
+                        });
+                    if action_button(ui, UiIcon::Mods, if en { "Refresh" } else { "Atualizar" })
+                        .clicked()
+                    {
+                        refresh_windhawk = true;
+                    }
+                });
+                let query = self.windhawk_search.trim().to_lowercase();
+                let filter = self.windhawk_filter;
+                let mods: Vec<crate::modifications::WindhawkMod> = self
+                    .windhawk_mods
+                    .iter()
+                    .filter(|entry| {
+                        (query.is_empty() || entry.id.to_lowercase().contains(&query))
+                            && match filter {
+                                1 => !entry.disabled,
+                                2 => entry.disabled,
+                                _ => true,
+                            }
+                    })
+                    .cloned()
+                    .collect();
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(if en {
+                        format!(
+                            "{} mod(s) shown of {} installed",
+                            mods.len(),
+                            self.windhawk_mods.len()
+                        )
+                    } else {
+                        format!(
+                            "{} mod(s) de {} instalados",
+                            mods.len(),
+                            self.windhawk_mods.len()
+                        )
+                    })
+                    .size(10.5)
+                    .color(Color32::from_rgb(145, 157, 175)),
+                );
+                if let Some(warning) = self.windhawk_warning.clone() {
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(warning)
+                            .size(11.0)
+                            .color(Color32::from_rgb(255, 150, 130)),
+                    );
+                    ui.add_space(2.0);
+                }
+                if mods.is_empty() {
+                    ui.label(
+                        RichText::new(if en {
+                            "No hooking mods match the current filter."
+                        } else {
+                            "Nenhum mod de hooking corresponde ao filtro."
+                        })
+                        .size(11.0)
+                        .color(Color32::from_rgb(151, 172, 197)),
+                    );
+                }
+                for mod_entry in mods {
+                    egui::Frame::default()
+                        .fill(Color32::from_rgb(255, 255, 255).gamma_multiply(0.03))
+                        .corner_radius(CornerRadius::same(6))
+                        .inner_margin(egui::Margin::symmetric(8, 5))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(&mod_entry.id).strong());
+                                if let Some(version) = &mod_entry.version {
+                                    ui.label(
+                                        RichText::new(format!("v{version}"))
+                                            .size(10.5)
+                                            .color(Color32::from_rgb(145, 149, 158)),
+                                    );
+                                }
+                                if mod_entry.disabled {
+                                    ui.label(
+                                        RichText::new(if en { "Disabled" } else { "Desativado" })
+                                            .size(10.5)
+                                            .color(Color32::from_rgb(240, 180, 120)),
+                                    );
+                                } else {
+                                    ui.label(
+                                        RichText::new(if en { "Enabled" } else { "Ativado" })
+                                            .size(10.5)
+                                            .color(Color32::from_rgb(140, 210, 150)),
+                                    );
+                                }
+                                let label = if mod_entry.disabled {
+                                    if en { "Enable" } else { "Ativar" }
+                                } else if en {
+                                    "Disable"
+                                } else {
+                                    "Desativar"
+                                };
+                                if action_button(ui, UiIcon::Mods, label).clicked() {
+                                    let target_enabled = mod_entry.disabled;
+                                    if target_enabled && !settings.modifications_enabled {
+                                        self.windhawk_warning = Some(if en {
+                                            "Enable modifications first: accept the risk warning and turn on Modifications before enabling a mod."
+                                                .to_owned()
+                                        } else {
+                                            "Tem de aceitar o aviso de risco e ativar Modificações primeiro antes de ativar um mod."
+                                                .to_owned()
+                                        });
+                                    } else {
+                                        match crate::modifications::set_mod_enabled(
+                                            &windhawk_status,
+                                            &mod_entry.id,
+                                            target_enabled,
+                                        ) {
+                                            Ok(()) => {
+                                                self.windhawk_warning = None;
+                                                self.windhawk_mods =
+                                                    crate::modifications::list_mods(
+                                                        &windhawk_status,
+                                                    );
+                                            }
+                                            Err(error) => {
+                                                self.windhawk_warning = Some(error);
+                                            }
+                                        }
+                                    }
+                                }
+                            });
+                        });
+                }
+            }
         });
+        if refresh_windhawk {
+            let status = crate::modifications::detect_installation();
+            if matches!(
+                &status,
+                crate::modifications::WindhawkStatus::Installed { .. }
+            ) {
+                self.windhawk_mods = crate::modifications::list_mods(&status);
+            } else {
+                self.windhawk_mods.clear();
+            }
+            self.windhawk_status = Some(status);
+            self.windhawk_warning = None;
+        }
         if settings != self.settings {
             let before = self.settings.clone();
             if settings.theme != self.settings.theme {
