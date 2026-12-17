@@ -9,7 +9,8 @@ pub enum Presence {
     Visible,
     /// Minimizada, ocultada ou ecrã desligado.
     Hidden,
-    /// Aplicação em fullscreen/jogo detectada pela plataforma.
+    /// Aplicação em fullscreen/jogo, ou uma janela a cobrir todo o monitor,
+    /// detectada pela plataforma.
     Fullscreen,
 }
 

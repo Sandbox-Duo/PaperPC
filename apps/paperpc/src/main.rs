@@ -27,6 +27,7 @@ mod extension_catalog;
 mod gif;
 mod library;
 mod plugin;
+mod profiles;
 mod repkg;
 mod ui;
 mod wallpaper;

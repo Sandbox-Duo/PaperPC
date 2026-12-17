@@ -14,7 +14,9 @@ Aplicação open source para personalizar o ambiente de trabalho no Windows, com
 - Importação de `.zip` como wallpaper (extração com proteção anti zip-slip) e conversão local opcional de projectos Wallpaper Engine via RePKG.
 - Plugin Notchtiva e widget WindowsNoBarHelper, ambos desactivados até serem activados pelo utilizador.
 - Configuração Lua declarativa e validada, com templates de personalização para extensões suportadas.
+- Perfis (Settings Profiles): criar/activar/apagar perfis e exportar/importar `.ppc` com escolha do que incluir (widgets, personalizações, plugins, wallpapers, definições).
 - Bandeja do sistema, preferências de arranque, actualização com confirmação e preservação de definições/personalizações.
+- Otimização de recursos: o vídeo e o áudio pausam automaticamente quando o wallpaper está oculto ou em fullscreen, retomando no alt-tab.
 - Discord Rich Presence opcional, desligado por predefinição e configurável nas definições; não requer servidor Discord.
 - Conversão local opcional de projectos Wallpaper Engine através de uma instalação externa de RePKG.
 

@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 60
+current_turn: 61
 branch: liquid-glass-ui
 
 status:
@@ -36,6 +36,9 @@ status:
     - "Creator Docs em quatro idiomas: lista as opções Lua reais de Notchtiva e WindowsNoBarHelper, oferece exemplos e templates para download, descreve o processo de contribuição de um runtime e esclarece que importar extensões arbitrárias e personalizar a taskbar/menus do Windows ainda não é suportado."
     - "Otimização de wallpapers: `wallpaper.decode` (auto/sync/sync_zero; o vídeo é sempre descodificado frame-a-frame, `sync_zero` pré-desCodifica o próximo frame como cache de 1 frame) e `wallpaper.prescale` (redimensiona frames/imagem à resolução do monitor antes do upload, poupando GPU/VRAM em fontes 4K, sem alterar a resolução do Windows; só em placement Fill e quando a fonte é maior que o monitor). A UI avisa quando um wallpaper passa de 100 MB e recomenda o modo sync."
     - "Importação de `.zip` como wallpaper: `WallpaperLibrary::add_zip` + `extract_zip_into` com proteção anti zip-slip (`enclosed_name`) e limites de tamanho/entradas (1 GiB / 20 000), filtro `*.zip` no diálogo nativo e ramo dedicado em `import_wallpaper_file` (reutiliza `add_folder` para importar media/projetos contidos)."
+    - "Settings Profiles: módulo `profiles.rs` com perfis em `%APPDATA%\\PaperPC\\profiles\\<nome>\\profile.json` (índice `index.json`), cada um a guardar `Config` + `AppSettings` + `WallpaperLibrary`; criar/ativar/apagar, sem ativar extensões por omissão. Export/import `.ppc` (ZIP com `manifest.json`) com seleção do que incluir (widgets, personalizações, plugins, wallpapers, definições) e validação do `Config` importado via `paperpc_config::validate_config`."
+    - "Pausa de áudio em fullscreen/oculto: o closure `prepare` do worker de wallpaper passa a usar `collect_visibility_with_pause` e pausa o `VideoAudio` também quando a presença é `Hidden`/`Fullscreen` (retoma no alt-tab), coerente com a pausa de vídeo já existente."
+    - "Oclusão/cobertura: a deteção de presença passa a contar também uma janela de primeiro plano que cobre >=95% do monitor com moldura (não só fullscreen borderless), pausando a descodificação/upload/prefetch e o áudio para poupar GPU/CPU/RAM; o loop continua a sondar e retoma no alt-tab quando o desktop volta à frente."
   missing:
     - "Tradução completa pt/en de todas as páginas herdadas (catálogo/plugins/RePKG/Material Lab continuam sobretudo em português) e revisão visual manual do tema claro em todos os ecrãs."
     - "Execução de shaders `.dxs`/DXBC e runtime de cenas/partículas/animações do Wallpaper Engine; fontes SPIR-V/GLSL com licença verificada poderiam ser traduzidas offline via naga, mas não há runtime de cenas."
@@ -75,6 +78,7 @@ decisions:
   - "O formato de imagem/GIF/vídeo é detetado pela assinatura antes da extensão; GIF animado é descodificado em processo sem dependências externas e não se executam `.dxs`/cenas proprietárias."
   - "A UI carrega fontes de sistema como fallback para nomes Unicode (CJK/símbolos), sem embutir fontes de terceiros no repositório."
   - "Streaming/prescale/importação ZIP ficam in-process e opcionais (os defaults preservam o comportamento atual), sem DLL injection/hooks. A regra Windhawk mantém-se; a futura aba Modificações terá toggle opt-in + aviso de responsabilidade própria (ADR 0028)."
+  - "Perfis/`.ppc` guardam e reaplicam exatamente o que está no ficheiro/perfil (listas vazias = nada ativo); o `Config` importado é validado antes de aplicar. Sem encriptação AES por omissão (password adiada)."
 known_issues:
   - "O overlay de wallpaper pode cobrir ícones; não usa WorkerW/Progman e não altera o wallpaper persistente do Windows."
   - "A UI/bandeja controla o overlay em processo; fechar esconde na bandeja quando System Tray está ativo. Não há hot-plug de monitores adicionados depois do início nem validação física multi-monitor/1440p/4K."
@@ -95,12 +99,22 @@ known_issues:
   - "Discord Rich Presence compila e valida o ACK/erro de SET_ACTIVITY; a presença e os botões ainda precisam de confirmação visual no Discord Desktop, que não estava em execução durante esta validação."
   - "O workflow do Pages publica a árvore `docs/` na raiz e só corre automaticamente em `main`; a configuração remota actual ainda usa a origem de branch `liquid-glass-ui/docs`."
   - "O `prescale` e o prefetch `sync_zero` estão testados por unidade, mas a validação visual com um vídeo 4K real (qualidade/VRAM) e a pausa de áudio em fullscreen continuam por confirmar manualmente."
-  - "A deteção de totalmente coberto por uma app não-fullscreen exigiria enumeração de z-order (cara); a cobertura fullscreen borderless >=95% no mesmo monitor já pára a descodificação/upload via `Paused`."
+  - "A oclusão por janela com moldura a cobrir o monitor está implementada e testada por unidade, mas a validação manual com uma janela maximizada real e a medição de GPU/RAM continuam por confirmar."
+  - "Export/import `.ppc` ainda sem password/encriptação AES e sem diálogo de gravação nativo (usa caminho por omissão em Downloads); a importação substitui a biblioteca de wallpapers (não faz merge)."
 last_change:
-  summary: "Corrige a confirmação do Discord Rich Presence e valida o payload de botões Website/GitHub."
+  summary: "Delegado a agentes e integrado: Settings Profiles (perfis + export/import .ppc com seleção), pausa de áudio em fullscreen/oculto, e alargamento da oclusão a janelas com moldura que cobrem o monitor."
   files:
-    - "apps/paperpc/src/discord_rpc.rs"
+    - "apps/paperpc/src/profiles.rs"
+    - "apps/paperpc/src/main.rs"
+    - "apps/paperpc/src/ui.rs"
+    - "apps/paperpc/src/wallpaper.rs"
+    - "crates/paperpc-config/Cargo.toml"
+    - "crates/paperpc-config/src/lib.rs"
+    - "crates/paperpc-platform-windows/src/window.rs"
+    - "crates/paperpc-core/src/visibility.rs"
+    - "Cargo.lock"
+    - "README.md"
     - "paperpc_state.yaml"
-  tests: "`cargo fmt --all -- --check` e `cargo test -p paperpc` passaram (58 testes passaram, 2 ignorados). Testes focados confirmam os dois botões e a limpeza da actividade. Discord Desktop não estava em execução para validação visual."
-  limitations: "A apresentação visual dos botões continua por confirmar no Discord Desktop. SET_ACTIVITY agora só é marcado como bem-sucedido após ACK compatível e erros Discord são apresentados."
-  next_prompt: "Activar Rich Presence com o Discord Desktop aberto e confirmar os botões Website/GitHub no cartão de actividade."
+  tests: "cargo fmt --all -- --check, cargo check -p paperpc e cargo test --workspace verdes (67 paperpc, 42 paperpc-config, 35 platform-windows, 13 core, restantes crates). profiles.rs acrescenta 8 testes; window.rs atualiza os testes de fullscreen para a nova deteção de janela com moldura."
+  limitations: ".ppc sem password/AES e sem diálogo de gravação nativo; importação substitui a biblioteca. Oclusão com moldura e prescale/sync_zero ainda sem validação manual com janelas/vídeos reais. Windhawk/gofile/RICE adiados."
+  next_prompt: "Validar manualmente oclusão/prescale com janelas e vídeo 4K reais; adicionar password/AES ao .ppc e diálogo de gravação nativo; seguir com a aba Modificações opt-in e a união de texturas/sons de .pkg."

@@ -16,6 +16,7 @@ use crate::plugin::{
     extension_requires_host, NotchtivaPlugin, NotchtivaRuntimeState, NOTCHTIVA_PLUGIN_ID,
     WINDOWS_NO_BAR_HELPER_ID,
 };
+use crate::profiles;
 use crate::wallpaper::{is_video_path, WallpaperHost, WallpaperOptions, WallpaperStatus};
 use crate::wallpaper_library::{
     large_preview_image, preview_image, WallpaperEntry, WallpaperLibrary,
@@ -384,6 +385,16 @@ struct SettingsApp {
     customizations_for: Option<(ExtensionKind, &'static str)>,
     customization_delete_confirm: Option<String>,
     customization_notice: Option<String>,
+    profile_name_input: String,
+    profile_export_path: String,
+    profile_import_path: String,
+    profile_export_widgets: bool,
+    profile_export_widget_options: bool,
+    profile_export_plugins: bool,
+    profile_export_wallpapers: bool,
+    profile_export_settings: bool,
+    profile_delete_confirm: Option<String>,
+    profile_import: Option<profiles::PpcArchive>,
     notice: Option<String>,
     tray: TrayIcon,
     tray_command: Arc<Mutex<Option<TrayCommand>>>,
@@ -453,6 +464,18 @@ impl SettingsApp {
             customizations_for: None,
             customization_delete_confirm: None,
             customization_notice: None,
+            profile_name_input: String::new(),
+            profile_export_path: profiles::default_export_path("paperpc-profile")
+                .to_string_lossy()
+                .into_owned(),
+            profile_import_path: String::new(),
+            profile_export_widgets: true,
+            profile_export_widget_options: true,
+            profile_export_plugins: true,
+            profile_export_wallpapers: true,
+            profile_export_settings: true,
+            profile_delete_confirm: None,
+            profile_import: None,
             notice: None,
             tray,
             tray_command: Arc::new(Mutex::new(None)),
@@ -2567,6 +2590,321 @@ impl SettingsApp {
         ui.separator();
         ui.add_space(12.0);
         self.show_material_lab(ui);
+        self.show_profiles_section(ui);
+    }
+
+    fn show_profiles_section(&mut self, ui: &mut egui::Ui) {
+        let english = self.settings.is_english();
+        let tr = |pt: &'static str, en: &'static str| if english { en } else { pt };
+        ui.add_space(22.0);
+        ui.separator();
+        ui.add_space(12.0);
+        ui.label(
+            RichText::new(tr("PERFIS", "PROFILES"))
+                .size(10.0)
+                .strong()
+                .color(Color32::from_rgb(139, 165, 195)),
+        );
+        ui.add_space(8.0);
+        card_frame(self.material.tint).show(ui, |ui| {
+            section_title(
+                ui,
+                UiIcon::Users,
+                tr("Perfis de personalização", "Personalization profiles"),
+            );
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(tr(
+                    "Guarda e alterna entre conjuntos completos de configuração, ou exporta/importa um ficheiro .ppc.",
+                    "Save and switch between full configuration sets, or export/import a .ppc file.",
+                ))
+                .color(Color32::from_rgb(163, 181, 203)),
+            );
+            ui.add_space(12.0);
+
+            // Criar perfil.
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.profile_name_input)
+                        .desired_width(210.0)
+                        .hint_text(tr("Nome do perfil…", "Profile name…")),
+                );
+                if ui
+                    .add(
+                        egui::Button::new(
+                            RichText::new(tr("Criar perfil", "Create profile")).strong(),
+                        )
+                        .fill(Color32::from_rgb(54, 117, 201)),
+                    )
+                    .clicked()
+                {
+                    self.create_profile();
+                }
+            });
+
+            // Lista de perfis.
+            let summaries = profiles::list(&self.settings_path);
+            ui.add_space(10.0);
+            if summaries.is_empty() {
+                ui.label(
+                    RichText::new(tr(
+                        "Ainda não há perfis guardados.",
+                        "No profiles saved yet.",
+                    ))
+                    .color(Color32::from_rgb(151, 172, 197)),
+                );
+            } else {
+                for summary in summaries {
+                    ui.horizontal(|ui| {
+                        if summary.active {
+                            ui.label(
+                                RichText::new(format!("● {}", summary.name))
+                                    .strong()
+                                    .color(Color32::from_rgb(126, 178, 255)),
+                            );
+                        } else {
+                            ui.label(RichText::new(&summary.name).strong());
+                        }
+                        ui.add_space(8.0);
+                        if !summary.active {
+                            if action_button(ui, UiIcon::Star, tr("Ativar", "Activate")).clicked() {
+                                self.activate_profile(&summary.name);
+                            }
+                        } else {
+                            ui.label(
+                                RichText::new(tr("ativo", "active"))
+                                    .size(11.0)
+                                    .color(Color32::from_rgb(79, 143, 247)),
+                            );
+                        }
+                        let deleting =
+                            self.profile_delete_confirm.as_deref() == Some(summary.name.as_str());
+                        if action_button(ui, UiIcon::Trash, tr("Apagar", "Delete")).clicked() {
+                            self.profile_delete_confirm = Some(summary.name.clone());
+                        }
+                        if deleting {
+                            ui.label(tr("Confirmar?", "Confirm?"));
+                            if ui.button(tr("Sim", "Yes")).clicked() {
+                                self.delete_profile(&summary.name);
+                            }
+                            if ui.button(tr("Não", "No")).clicked() {
+                                self.profile_delete_confirm = None;
+                            }
+                        }
+                    });
+                }
+            }
+
+            ui.add_space(14.0);
+            ui.separator();
+            ui.add_space(10.0);
+
+            // Exportar .ppc.
+            ui.label(RichText::new(tr("Exportar .ppc", "Export .ppc")).strong());
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(&mut self.profile_export_widgets, tr("Widgets", "Widgets"));
+                ui.checkbox(
+                    &mut self.profile_export_widget_options,
+                    tr("Personalizações", "Customizations"),
+                );
+                ui.checkbox(&mut self.profile_export_plugins, tr("Plugins", "Plugins"));
+                ui.checkbox(
+                    &mut self.profile_export_wallpapers,
+                    tr("Wallpapers", "Wallpapers"),
+                );
+                ui.checkbox(
+                    &mut self.profile_export_settings,
+                    tr("Definições", "Settings"),
+                );
+            });
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.profile_export_path)
+                        .desired_width(f32::INFINITY),
+                );
+                if ui
+                    .add(
+                        egui::Button::new(RichText::new(tr("Exportar", "Export")).strong())
+                            .fill(Color32::from_rgb(54, 117, 201)),
+                    )
+                    .clicked()
+                {
+                    self.export_profile_ppc();
+                }
+            });
+
+            ui.add_space(12.0);
+            ui.separator();
+            ui.add_space(10.0);
+
+            // Importar .ppc.
+            ui.label(RichText::new(tr("Importar .ppc", "Import .ppc")).strong());
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.profile_import_path)
+                        .desired_width(f32::INFINITY)
+                        .hint_text(tr("Caminho para .ppc…", "Path to .ppc…")),
+                );
+                if ui.button(tr("Procurar", "Browse")).clicked() {
+                    if let Some(path) = paperpc_platform_windows::system::pick_file_dialog(
+                        tr("Escolher ficheiro .ppc", "Choose a .ppc file"),
+                    ) {
+                        self.profile_import_path = path.to_string_lossy().into_owned();
+                    }
+                }
+            });
+            if let Some(archive) = &self.profile_import {
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(tr("A importar:", "Will import:"))
+                        .color(Color32::from_rgb(190, 218, 255)),
+                );
+                ui.label(archive.summary());
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                RichText::new(tr("Aplicar importação", "Apply import")).strong(),
+                            )
+                            .fill(Color32::from_rgb(54, 117, 201)),
+                        )
+                        .clicked()
+                    {
+                        self.apply_profile_import();
+                    }
+                    if ui.button(tr("Cancelar", "Cancel")).clicked() {
+                        self.profile_import = None;
+                    }
+                });
+            } else if ui.button(tr("Importar", "Import")).clicked() {
+                self.import_profile_ppc();
+            }
+        });
+    }
+
+    fn create_profile(&mut self) {
+        let name = match profiles::sanitize_profile_name(&self.profile_name_input) {
+            Ok(name) => name,
+            Err(error) => {
+                self.notice = Some(format!("Perfil: {error}"));
+                return;
+            }
+        };
+        let data = profiles::ProfileData {
+            config: self.current_config(),
+            settings: self.settings.clone(),
+            wallpaper_library: Some(self.wallpaper_library.clone()),
+        };
+        match profiles::create(&self.settings_path, &name, &data) {
+            Ok(()) => {
+                self.profile_name_input.clear();
+                self.notice = Some(self.tr("Perfil criado.", "Profile created.").to_owned());
+            }
+            Err(error) => self.notice = Some(error),
+        }
+    }
+
+    fn activate_profile(&mut self, name: &str) {
+        let data = match profiles::load(&self.settings_path, name) {
+            Ok(data) => data,
+            Err(error) => {
+                self.notice = Some(error);
+                return;
+            }
+        };
+        if let Some(config) = data.config {
+            self.apply_config(config, "");
+        }
+        if let Some(library) = data.wallpaper_library {
+            self.wallpaper_library = library;
+            self.save_wallpaper_library();
+        }
+        let before = self.settings.clone();
+        self.settings = data.settings.clone();
+        self.persist_settings(&before);
+        if let Err(error) = profiles::set_active(&self.settings_path, name) {
+            self.notice = Some(error);
+            return;
+        }
+        self.notice = Some(format!(
+            "{} '{name}'.",
+            self.tr("Perfil ativado", "Profile activated")
+        ));
+    }
+
+    fn delete_profile(&mut self, name: &str) {
+        match profiles::remove(&self.settings_path, name) {
+            Ok(_) => {
+                self.profile_delete_confirm = None;
+                self.notice = Some(self.tr("Perfil apagado.", "Profile deleted.").to_owned());
+            }
+            Err(error) => self.notice = Some(error),
+        }
+    }
+
+    fn export_profile_ppc(&mut self) {
+        let path = PathBuf::from(self.profile_export_path.trim());
+        let selection = profiles::ExportSelection {
+            widgets: self.profile_export_widgets,
+            widget_options: self.profile_export_widget_options,
+            plugins: self.profile_export_plugins,
+            wallpapers: self.profile_export_wallpapers,
+            settings: self.profile_export_settings,
+        };
+        let config = self.current_config();
+        match profiles::export_ppc(
+            &path,
+            &selection,
+            config.as_ref(),
+            &self.settings,
+            Some(&self.wallpaper_library),
+        ) {
+            Ok(includes) => {
+                let text = if includes.is_empty() {
+                    self.tr("nada", "nothing").to_owned()
+                } else {
+                    includes.join(", ")
+                };
+                self.notice = Some(format!(
+                    "{} ({text})",
+                    self.tr("Exportação concluída", "Export complete")
+                ));
+            }
+            Err(error) => self.notice = Some(error),
+        }
+    }
+
+    fn import_profile_ppc(&mut self) {
+        let path = PathBuf::from(self.profile_import_path.trim());
+        match profiles::read_ppc(&path) {
+            Ok(archive) => self.profile_import = Some(archive),
+            Err(error) => self.notice = Some(error),
+        }
+    }
+
+    fn apply_profile_import(&mut self) {
+        let Some(archive) = self.profile_import.take() else {
+            return;
+        };
+        let summary = archive.summary();
+        if let Some(config) = archive.config {
+            self.apply_config(config, "");
+        }
+        if let Some(library) = archive.wallpaper_library {
+            self.wallpaper_library = library;
+            self.save_wallpaper_library();
+        }
+        if let Some(settings) = archive.settings {
+            let before = self.settings.clone();
+            self.settings = settings;
+            self.persist_settings(&before);
+        }
+        self.notice = Some(format!(
+            "{} ({summary})",
+            self.tr("Importação aplicada", "Import applied")
+        ));
     }
 
     fn catalog_items(&self, scope: CatalogScope) -> Vec<(ExtensionKind, CatalogEntry)> {

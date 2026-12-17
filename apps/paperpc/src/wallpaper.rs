@@ -13,6 +13,7 @@ use paperpc_config::{
     WallpaperConfig, WallpaperDecode, WallpaperGpu, WallpaperPlacement, WallpaperQuality,
     WALLPAPER_EFFECTS,
 };
+use paperpc_core::visibility::Presence;
 use paperpc_platform_windows::audio::{AudioControl, VideoAudio};
 use paperpc_platform_windows::video::Mp4Decoder;
 use paperpc_platform_windows::window::{
@@ -640,8 +641,12 @@ fn run_wallpaper_monitor(
     let state = std::cell::RefCell::new((renderer, source));
     let current_rect = std::cell::Cell::new(rect);
     let mut prepare = || -> Result<bool, String> {
+        let user_paused = paused.load(Ordering::Acquire);
+        let input = collect_visibility_with_pause(window.handle(), user_paused);
+        let effective_paused =
+            user_paused || matches!(input.presence, Presence::Hidden | Presence::Fullscreen);
         if let Some(audio) = &mut audio {
-            audio.apply_state(paused.load(Ordering::Acquire));
+            audio.apply_state(effective_paused);
         }
         if !window.take_geometry_change() {
             return Ok(true);

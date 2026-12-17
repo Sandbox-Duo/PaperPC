@@ -3700,6 +3700,7 @@ version = "0.1.0"
 dependencies = [
  "mlua",
  "paperpc-platform-windows",
+ "serde",
 ]
 
 [[package]]

@@ -15,6 +15,7 @@ use std::fs;
 use std::path::Path;
 
 use mlua::{Error as LuaError, HookTriggers, Lua, LuaOptions, StdLib, Value, VmState};
+use serde::{Deserialize, Serialize};
 
 /// Versão do schema aceite por esta fatia.
 pub const SUPPORTED_SCHEMA_VERSION: u32 = 1;
@@ -48,7 +49,7 @@ const DISABLED_GLOBALS: &[&str] = &[
     "coroutine",
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ThemeMode {
     System,
     Light,
@@ -74,13 +75,13 @@ impl ThemeMode {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Theme {
     pub mode: ThemeMode,
 }
 
 /// Como a imagem se ajusta à superfície.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ImageFit {
     Cover,
     Contain,
@@ -103,7 +104,7 @@ impl ImageFit {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImageConfig {
     pub fit: ImageFit,
 }
@@ -117,7 +118,7 @@ impl Default for ImageConfig {
 }
 
 /// Como o wallpaper se ajusta ao ecrã (ou ao conjunto de ecrãs em `Span`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WallpaperPlacement {
     Fill,
     Fit,
@@ -149,7 +150,7 @@ impl WallpaperPlacement {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WallpaperQuality {
     Optimized,
     High,
@@ -175,7 +176,7 @@ impl WallpaperQuality {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WallpaperGpu {
     Auto,
     Integrated,
@@ -206,7 +207,7 @@ impl WallpaperGpu {
 /// O vídeo é sempre descodificado frame-a-frame (Media Foundation), nunca
 /// carregado por inteiro; a diferença é a política de preparação do próximo
 /// frame e a latência permitida.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WallpaperDecode {
     /// Comportamento atual (descodificar a pedido, com o throttle de FPS).
     Auto,
@@ -259,7 +260,7 @@ pub const WALLPAPER_EFFECTS: &[&str] = &[
     "frost",
 ];
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WallpaperConfig {
     pub path: Option<String>,
     /// `all` ou índice positivo de ecrã (`1`, `2`, ...).
@@ -299,7 +300,7 @@ impl Default for WallpaperConfig {
 }
 
 /// Lista ordenada de identificadores de extensões ativas (widgets/plugins).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActiveList {
     pub enabled: Vec<String>,
 }
@@ -310,7 +311,7 @@ impl ActiveList {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WidgetOptionValue {
     Text(String),
     Boolean(bool),
@@ -335,7 +336,7 @@ impl fmt::Display for WidgetOptionValue {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
     pub schema_version: u32,
     pub theme: Theme,
@@ -678,6 +679,48 @@ pub fn validate_wallpaper_config(config: &WallpaperConfig) -> Result<(), ConfigE
             config.effect,
             WALLPAPER_EFFECTS.join(", ")
         )));
+    }
+    Ok(())
+}
+
+/// Valida uma `Config` já construída (não a aplica). Usada por perfis/importação
+/// `.ppc` para confirmar a configuração antes de a devolver à UI; `ConfigStore::apply`
+/// usa as mesmas regras ao guardar.
+pub fn validate_config(config: &Config) -> Result<(), ConfigError> {
+    if config.schema_version != SUPPORTED_SCHEMA_VERSION {
+        return Err(ConfigError::new(format!(
+            "schema_version {} não é suportado",
+            config.schema_version
+        )));
+    }
+    validate_extension_list("widget", &config.widgets.enabled)?;
+    validate_extension_list("plugin", &config.plugins.enabled)?;
+    validate_widget_options(&config.widget_options)
+        .map_err(|error| ConfigError::new(format!("opções de widget inválidas: {error}")))?;
+    validate_wallpaper_config(&config.wallpaper)
+        .map_err(|error| ConfigError::new(format!("opções de wallpaper inválidas: {error}")))?;
+    Ok(())
+}
+
+fn validate_extension_list(kind: &str, list: &[String]) -> Result<(), ConfigError> {
+    if list.len() > 256 {
+        return Err(ConfigError::new(format!(
+            "demasiados {kind}s no estado ativo (máximo 256)"
+        )));
+    }
+    let mut unique = Vec::with_capacity(list.len());
+    for id in list {
+        if !is_extension_id(id) {
+            return Err(ConfigError::new(format!(
+                "identificador inválido para {kind}: '{id}'"
+            )));
+        }
+        if unique.iter().any(|item: &String| item == id) {
+            return Err(ConfigError::new(format!(
+                "identificador duplicado para {kind}: '{id}'"
+            )));
+        }
+        unique.push(id.clone());
     }
     Ok(())
 }
