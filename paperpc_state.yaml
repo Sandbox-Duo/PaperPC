@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 59
+current_turn: 60
 branch: liquid-glass-ui
 
 status:
@@ -44,7 +44,7 @@ status:
     - "Hot-plug de adição de monitores durante execução e validação física multi-monitor/2K/4K com áudio/vídeo/efeitos; sincronização fina entre áudio MediaPlayer e frames do vídeo; cache/descodificação por hardware garantida."
     - "Editor Lua, efeitos do sistema e personalização de taskbar por APIs suportadas."
     - "O GitHub Pages está actualmente configurado como origem de branch `liquid-glass-ui/docs`; o workflow Actions publica a partir da branch `main`. Confirmar a publicação final após a integração."
-    - "Discord Rich Presence e botões não foram verificados com o Discord Desktop real; o funcionamento depende de o cliente estar instalado e em execução."
+    - "A visibilidade visual dos botões Discord ainda precisa de confirmação com o Discord Desktop; agora a app valida a resposta RPC e apresenta erros do servidor."
 
 branches:
   main: "settings-ui, wallpapers-gpu-system, liquid-glass-ui e Notchtiva gerido integrados, validados e publicados em main."
@@ -92,26 +92,15 @@ known_issues:
   - "Os diálogos nativos de ficheiro/pasta e os botões Add wallpaper/Add folder/Set wallpaper foram validados por compilação e pelo smoke de importação; a interação física completa com os diálogos e a validação multi-monitor/tema claro continuam a exigir confirmação manual do utilizador."
   - "As personalizações Lua abrem o template no editor associado a `.lua` (fallback Notepad); não há editor integrado. Equipar aplica apenas `widget_options['<id>']`, pelo que o resto do ficheiro é ignorado."
   - "O estado de mudo do áudio é por sessão (não persistido); ao reiniciar o wallpaper, o som volta ao valor de `wallpaper.sound`/volume. A janela ampliada descodifica o meio principal e pode demorar brevemente em ficheiros grandes."
-  - "Discord Rich Presence foi testado por compilação e testes unitários, mas a ligação IPC, a presença e os botões ainda não foram confirmados com o Discord Desktop."
+  - "Discord Rich Presence compila e valida o ACK/erro de SET_ACTIVITY; a presença e os botões ainda precisam de confirmação visual no Discord Desktop, que não estava em execução durante esta validação."
   - "O workflow do Pages publica a árvore `docs/` na raiz e só corre automaticamente em `main`; a configuração remota actual ainda usa a origem de branch `liquid-glass-ui/docs`."
   - "O `prescale` e o prefetch `sync_zero` estão testados por unidade, mas a validação visual com um vídeo 4K real (qualidade/VRAM) e a pausa de áudio em fullscreen continuam por confirmar manualmente."
   - "A deteção de totalmente coberto por uma app não-fullscreen exigiria enumeração de z-order (cara); a cobertura fullscreen borderless >=95% no mesmo monitor já pára a descodificação/upload via `Paused`."
 last_change:
-  summary: "Adiciona otimização de wallpapers (modo de descodificação decode auto/sync/sync_zero, prescale para a resolução do monitor, aviso >100 MB) e importação de ZIP com anti zip-slip; documentação e ADR 0028."
+  summary: "Corrige a confirmação do Discord Rich Presence e valida o payload de botões Website/GitHub."
   files:
-    - "apps/paperpc/Cargo.toml"
-    - "crates/paperpc-config/src/lib.rs"
-    - "crates/paperpc-config/src/store.rs"
-    - "apps/paperpc/src/wallpaper.rs"
-    - "apps/paperpc/src/wallpaper_library.rs"
-    - "apps/paperpc/src/ui.rs"
-    - "crates/paperpc-platform-windows/src/system.rs"
-    - "examples/wallpaper-mp4.lua"
-    - "docs/commands.md"
-    - "README.md"
-    - "PaperPC.md"
-    - "docs/decisions/0028-wallpaper-optimization-and-modifications.md"
+    - "apps/paperpc/src/discord_rpc.rs"
     - "paperpc_state.yaml"
-  tests: "cargo fmt --all -- --check e cargo test --workspace verdes (56 paperpc, 42 paperpc-config, 35 platform-windows, restantes crates; ignorados previstos). Novos testes: prescale_target (Fill e fonte maior apenas), extract_zip_into (extrai GIF e rejeita zip-slip), round-trip de wallpaper.decode/prescale no estado ativo e validação das chaves decode/prescale no schema Lua."
-  limitations: "prescale e sync_zero ainda sem validação visual com vídeo 4K real; pausa de áudio em fullscreen continua a usar apenas o pause manual; deteção de oclusão total não-fullscreen adiada. Windhawk/gofile/RICE adiados para fases próprias."
-  next_prompt: "Validar prescale/sync_zero com um MP4 4K real; propagar o estado Fullscreen/Hidden ao áudio; implementar a aba Modificações opt-in (Windhawk) com aviso de responsabilidade, e depois Settings Profiles (.ppc) e a união de texturas/sons de .pkg."
+  tests: "`cargo fmt --all -- --check` e `cargo test -p paperpc` passaram (58 testes passaram, 2 ignorados). Testes focados confirmam os dois botões e a limpeza da actividade. Discord Desktop não estava em execução para validação visual."
+  limitations: "A apresentação visual dos botões continua por confirmar no Discord Desktop. SET_ACTIVITY agora só é marcado como bem-sucedido após ACK compatível e erros Discord são apresentados."
+  next_prompt: "Activar Rich Presence com o Discord Desktop aberto e confirmar os botões Website/GitHub no cartão de actividade."

@@ -169,6 +169,28 @@ fn unix_timestamp() -> u64 {
         .as_secs()
 }
 
+fn build_activity(start_timestamp: Option<u64>) -> Option<serde_json::Value> {
+    start_timestamp.map(|start| {
+        serde_json::json!({
+            "type": 3,
+            "details": "Beautiful WINDOWS",
+            "state": "Style + Performance + Open Source",
+            "timestamps": { "start": start },
+            "buttons": [
+                {
+                    "label": "Visit website",
+                    "url": "https://sandbox-duo.github.io/PaperPC/"
+                },
+                {
+                    "label": "GitHub Project",
+                    "url": "https://github.com/Sandbox-Duo/PaperPC"
+                }
+            ],
+            "instance": true
+        })
+    })
+}
+
 #[cfg(windows)]
 fn connect_discord() -> Result<std::fs::File, String> {
     let mut last_error = None;
@@ -223,34 +245,34 @@ fn publish(
     process_id: u32,
     start_timestamp: Option<u64>,
 ) -> Result<(), String> {
-    let activity = start_timestamp.map(|start| {
-        serde_json::json!({
-            "type": 3,
-            "details": "Beautiful WINDOWS",
-            "state": "Style + Performance + Open Source",
-            "timestamps": { "start": start },
-            "buttons": [
-                {
-                    "label": "Visit website",
-                    "url": "https://sandbox-duo.github.io/PaperPC/"
-                },
-                {
-                    "label": "GitHub Project",
-                    "url": "https://github.com/Sandbox-Duo/PaperPC"
-                }
-            ]
-        })
-    });
+    let nonce = format!("paperpc-{process_id}-{}", unix_timestamp());
     let payload = serde_json::json!({
         "cmd": "SET_ACTIVITY",
         "args": {
             "pid": process_id,
-            "activity": activity,
+            "activity": build_activity(start_timestamp),
         },
-        "nonce": format!("paperpc-{}", unix_timestamp()),
+        "nonce": nonce,
     });
     write_packet(pipe, 1, &payload)
-        .map_err(|error| format!("Falha ao actualizar Discord Rich Presence: {error}"))
+        .map_err(|error| format!("Falha ao enviar Discord Rich Presence: {error}"))?;
+
+    let (opcode, response) = read_packet(pipe)?;
+    if opcode != 1 {
+        return Err(format!(
+            "Resposta inesperada do Discord RPC ao actualizar presença: opcode {opcode}."
+        ));
+    }
+    if response.get("evt").and_then(serde_json::Value::as_str) == Some("ERROR") {
+        return Err(format!(
+            "Discord rejeitou a presença Rich Presence: {}",
+            response.get("data").unwrap_or(&response)
+        ));
+    }
+    if response.get("nonce").and_then(serde_json::Value::as_str) != Some(nonce.as_str()) {
+        return Err("Resposta do Discord RPC não corresponde à actualização enviada.".to_owned());
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -277,7 +299,7 @@ fn read_packet(pipe: &mut std::fs::File) -> Result<(u32, serde_json::Value), Str
 
     let mut header = [0; 8];
     pipe.read_exact(&mut header)
-        .map_err(|error| format!("Falha no handshake do Discord RPC: {error}"))?;
+        .map_err(|error| format!("Falha ao ler resposta do Discord RPC: {error}"))?;
     let opcode = u32::from_le_bytes(header[..4].try_into().expect("four-byte opcode"));
     let length = u32::from_le_bytes(header[4..].try_into().expect("four-byte payload length"));
     if length > 1024 * 1024 {
@@ -299,5 +321,30 @@ mod tests {
     fn discord_application_id_is_numeric_and_timestamp_is_current_epoch() {
         assert!(DISCORD_CLIENT_ID.parse::<u64>().is_ok());
         assert!(unix_timestamp() > 1_700_000_000);
+    }
+
+    #[test]
+    fn activity_contains_both_profile_buttons_and_is_an_instance() {
+        let activity = super::build_activity(Some(1)).expect("enabled activity");
+
+        assert_eq!(activity["instance"], true);
+        assert_eq!(
+            activity["buttons"],
+            serde_json::json!([
+                {
+                    "label": "Visit website",
+                    "url": "https://sandbox-duo.github.io/PaperPC/"
+                },
+                {
+                    "label": "GitHub Project",
+                    "url": "https://github.com/Sandbox-Duo/PaperPC"
+                }
+            ])
+        );
+    }
+
+    #[test]
+    fn clearing_activity_does_not_send_profile_buttons() {
+        assert!(super::build_activity(None).is_none());
     }
 }
