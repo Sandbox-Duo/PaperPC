@@ -152,6 +152,8 @@ pub struct PaperpcModEntry {
     #[serde(default)]
     pub manifest_path: Option<PathBuf>,
     #[serde(default)]
+    pub config_lua_path: Option<PathBuf>,
+    #[serde(default)]
     pub targets: Vec<String>,
     #[serde(default)]
     pub excluded: Vec<String>,
@@ -636,6 +638,7 @@ pub fn import_file(settings_path: &Path, source: &Path) -> Result<PaperpcModEntr
             capabilities: None,
             lua_path: Some(lua_path),
             manifest_path: Some(manifest_path),
+            config_lua_path: None,
             targets: translated.targets.clone(),
             excluded: translated.excluded.clone(),
             settings: paperpc_mod_engine::translated_settings_json(&translated),
@@ -691,6 +694,7 @@ pub fn import_file(settings_path: &Path, source: &Path) -> Result<PaperpcModEntr
         capabilities: Some(manifest.capabilities),
         lua_path: None,
         manifest_path: None,
+        config_lua_path: None,
         targets: Vec::new(),
         excluded: Vec::new(),
         settings: serde_json::Value::Null,
@@ -883,6 +887,39 @@ pub fn deactivate_builtin_theme(settings_path: &Path) -> Result<String, String> 
     state.active_builtin_theme = None;
     save(settings_path, &state)?;
     Ok(format!("tema nativo desativado. {}", report.summary()))
+}
+
+/// Guarda o `config.lua` de um mod depois de validar a sintaxe Lua. O script é
+/// carregado pelo motor no processo alvo aquando da ativação.
+pub fn save_config_lua(settings_path: &Path, id: &str, source: &str) -> Result<PathBuf, String> {
+    paperpc_mod_engine::check_lua_syntax(source)?;
+    let mut state = load(settings_path);
+    let position = state
+        .entries
+        .iter()
+        .position(|entry| entry.id == id)
+        .ok_or_else(|| format!("mod não encontrado: '{id}'"))?;
+    let directory = state.entries[position]
+        .lua_path
+        .as_ref()
+        .and_then(|path| path.parent())
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| mods_root(settings_path).join(id));
+    let path = directory.join("config.lua");
+    fs::write(&path, source)
+        .map_err(|error| format!("não foi possível guardar '{}': {error}", path.display()))?;
+    state.entries[position].config_lua_path = Some(path.clone());
+    save(settings_path, &state)?;
+    Ok(path)
+}
+
+/// Lê o `config.lua` de um mod, ou devolve um template para começar a editar.
+pub fn read_or_template_config_lua(entry: &PaperpcModEntry) -> String {
+    entry
+        .config_lua_path
+        .as_ref()
+        .and_then(|path| fs::read_to_string(path).ok())
+        .unwrap_or_else(|| paperpc_mod_engine::config_template(&entry.id))
 }
 
 /// Lê o script Lua de um mod de hooks (para pré-visualização/inspeção).
@@ -1111,6 +1148,27 @@ BOOL Wh_ModInit() {
             store.current().unwrap().unwrap().theme.mode,
             ThemeMode::Light
         );
+    }
+
+    #[test]
+    fn saves_valid_config_lua_and_rejects_invalid_syntax() {
+        let temp = TempDir::new("config-lua");
+        let path = temp.write("block-open.wh.cpp", WH_CPP.as_bytes());
+        import_file(&temp.settings(), &path).unwrap();
+        let saved = save_config_lua(&temp.settings(), "wh-block-open", "settings.x = 42\n")
+            .expect("config Lua válido");
+        assert_eq!(
+            saved.file_name().and_then(|n| n.to_str()),
+            Some("config.lua")
+        );
+        assert!(saved.is_file());
+        assert!(save_config_lua(&temp.settings(), "wh-block-open", "if settings.x then").is_err());
+        let entry = load(&temp.settings())
+            .entries
+            .into_iter()
+            .find(|entry| entry.id == "wh-block-open")
+            .unwrap();
+        assert!(read_or_template_config_lua(&entry).contains("settings.x = 42"));
     }
 
     #[test]

@@ -21,6 +21,7 @@ use paperpc_renderer::uv;
 use paperpc_renderer_gpu::GpuRenderer;
 
 mod app_settings;
+mod control_request;
 mod customizations;
 mod discord_rpc;
 mod extension_catalog;
@@ -96,7 +97,26 @@ fn main() -> ExitCode {
         Ok(Command::Ui { minimized }) => {
             let _instance = match paperpc_platform_windows::single_instance::acquire_ui_instance() {
                 Ok(Some(instance)) => instance,
-                Ok(None) => return ExitCode::SUCCESS,
+                Ok(None) => {
+                    // Já existe uma instância em segundo plano. Pedimos-lhe que
+                    // mostre a interface; se nem a janela nem o pedido
+                    // funcionarem, abrimos o painel Win32 de emergência.
+                    let settings = app_settings::default_settings_path();
+                    let activated =
+                        paperpc_platform_windows::single_instance::activate_existing_ui();
+                    let requested = control_request::write_show(&settings);
+                    if activated || requested.is_ok() {
+                        return ExitCode::SUCCESS;
+                    }
+                    let error = requested.unwrap_err();
+                    eprintln!(
+                        "Não foi possível pedir a interface à instância em segundo plano: {error}"
+                    );
+                    return match background_fallback(&error, &settings) {
+                        FallbackChoice::Retry | FallbackChoice::Quit => ExitCode::SUCCESS,
+                        FallbackChoice::Cancel => ExitCode::FAILURE,
+                    };
+                }
                 Err(error) => {
                     eprintln!("Não foi possível garantir uma única interface: {error}");
                     return ExitCode::FAILURE;
@@ -271,6 +291,83 @@ fn fallback_control(error: &str, store_path: &Path, settings_path: &Path) -> Fal
                     eprintln!("Não foi possível terminar os mods no fallback: {error}");
                 }
             }
+            FallbackChoice::Quit
+        }
+        _ => FallbackChoice::Cancel,
+    }
+}
+
+/// Fallback para o caso em que já existe uma instância em segundo plano mas
+/// não responde ao pedido de mostrar a interface.
+fn background_fallback(error: &str, settings_path: &Path) -> FallbackChoice {
+    use paperpc_platform_windows::native_ui::{DialogButton, DialogItem};
+
+    let english = app_settings::AppSettings::load(settings_path).is_english();
+    let title = if english {
+        "PaperPC - running in the background"
+    } else {
+        "PaperPC - em segundo plano"
+    };
+    let message = if english {
+        format!("PaperPC is already running in the background, but the control interface could not be opened.\n\n{error}\n\nChoose an action below.")
+    } else {
+        format!("A PaperPC já está em segundo plano, mas não foi possível abrir a interface de controlo.\n\n{error}\n\nEscolhe uma ação abaixo.")
+    };
+    let items = [
+        DialogItem {
+            label: if english { "Widgets" } else { "Widgets" }.to_owned(),
+            checked: true,
+        },
+        DialogItem {
+            label: if english { "Plugins" } else { "Plugins" }.to_owned(),
+            checked: true,
+        },
+        DialogItem {
+            label: if english { "Wallpaper" } else { "Wallpaper" }.to_owned(),
+            checked: true,
+        },
+        DialogItem {
+            label: if english { "Mods" } else { "Mods" }.to_owned(),
+            checked: true,
+        },
+    ];
+    let buttons = [
+        DialogButton {
+            label: if english { "Cancel" } else { "Cancelar" }.to_owned(),
+            id: 2,
+        },
+        DialogButton {
+            label: if english {
+                "Show interface"
+            } else {
+                "Abrir interface"
+            }
+            .to_owned(),
+            id: 1,
+        },
+        DialogButton {
+            label: if english {
+                "Quit PaperPC"
+            } else {
+                "Terminar PaperPC"
+            }
+            .to_owned(),
+            id: 3,
+        },
+    ];
+    let result =
+        paperpc_platform_windows::native_ui::show_dialog(title, &message, &items, &buttons);
+    match result.button {
+        1 => {
+            let _ = control_request::write_show(settings_path);
+            FallbackChoice::Retry
+        }
+        3 => {
+            let mut selection = [true; 4];
+            for (index, checked) in result.checked.iter().take(4).enumerate() {
+                selection[index] = *checked;
+            }
+            let _ = control_request::write_quit(settings_path, selection);
             FallbackChoice::Quit
         }
         _ => FallbackChoice::Cancel,

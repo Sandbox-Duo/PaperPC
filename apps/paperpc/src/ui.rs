@@ -343,6 +343,8 @@ struct SettingsApp {
     mods_notice: Option<String>,
     mods_preview: Option<String>,
     mods_theme_search: String,
+    mods_lua_edit: Option<String>,
+    mods_lua_edit_id: Option<String>,
     mods_job: Option<mpsc::Receiver<Result<String, String>>>,
     mods_job_label: Option<String>,
     notice: Option<String>,
@@ -433,6 +435,8 @@ impl SettingsApp {
             mods_notice: None,
             mods_preview: None,
             mods_theme_search: String::new(),
+            mods_lua_edit: None,
+            mods_lua_edit_id: None,
             mods_job: None,
             mods_job_label: None,
             notice: None,
@@ -967,6 +971,23 @@ impl SettingsApp {
         }
         self.shutdown_selection = Some(ShutdownSelection::from_checked(&result.checked));
         true
+    }
+
+    /// Consome pedidos de uma segunda instância que não conseguiu abrir a UI.
+    fn poll_control_requests(&mut self, ctx: &egui::Context) {
+        for request in crate::control_request::take_all(&self.settings_path) {
+            match request.action.as_str() {
+                "show" => self.set_tray_panel(ctx, false),
+                "quit" => {
+                    self.shutdown_selection =
+                        Some(ShutdownSelection::from_checked(&request.selection));
+                    self.shutdown_prompt_done = true;
+                    self.quit_requested.store(true, Ordering::Release);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                _ => {}
+            }
+        }
     }
 
     fn reset_all_settings(&mut self) {
@@ -3004,9 +3025,11 @@ impl SettingsApp {
         }
 
         let mut mod_action: Option<(u8, String, String)> = None;
+        let mut lua_action: Option<(u8, String)> = None;
         for entry in &entries {
             let active = active_mod.as_deref() == Some(entry.id.as_str());
             let previewing = self.mods_preview.as_deref() == Some(entry.id.as_str());
+            let editing_lua = self.mods_lua_edit_id.as_deref() == Some(entry.id.as_str());
             card_frame(tint).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(entry.name.as_str()).size(15.0).strong());
@@ -3096,26 +3119,73 @@ impl SettingsApp {
                             mod_action = Some((2, entry.id.clone(), entry.name.clone()));
                         }
                     }
-                    if entry.kind == paperpc_mods::ModKind::Hook
-                        && action_button(
-                            ui,
-                            UiIcon::Code,
-                            if previewing {
-                                self.tr("Ocultar Lua/YAML", "Hide Lua/YAML")
-                            } else {
-                                self.tr("Ver Lua/YAML", "View Lua/YAML")
-                            },
-                        )
-                        .clicked()
-                    {
-                        self.mods_preview = if previewing {
-                            None
+                    if entry.kind == paperpc_mods::ModKind::Hook {
+                        let edit_label = if editing_lua {
+                            self.tr("Fechar editor Lua", "Close Lua editor")
                         } else {
-                            Some(entry.id.clone())
+                            self.tr("Editar Lua", "Edit Lua")
                         };
+                        if action_button(ui, UiIcon::Code, edit_label).clicked() {
+                            lua_action = Some((0, entry.id.clone()));
+                        }
+                        let view_label = if previewing {
+                            self.tr("Ocultar Lua/YAML", "Hide Lua/YAML")
+                        } else {
+                            self.tr("Ver Lua/YAML", "View Lua/YAML")
+                        };
+                        if action_button(ui, UiIcon::Search, view_label).clicked() {
+                            self.mods_preview = if previewing {
+                                None
+                            } else {
+                                Some(entry.id.clone())
+                            };
+                        }
                     }
                 });
-                if previewing && entry.kind == paperpc_mods::ModKind::Hook {
+                if editing_lua && entry.kind == paperpc_mods::ModKind::Hook {
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(self.tr(
+                            "config.lua: altera definições e regista hooks adicionais; é carregado pelo motor ao ativar o mod.",
+                            "config.lua: change settings and register extra hooks; loaded by the engine when the mod is activated.",
+                        ))
+                        .size(10.5)
+                        .color(Color32::from_rgb(151, 172, 197)),
+                    );
+                    if let Some(source) = self.mods_lua_edit.as_mut() {
+                        egui::ScrollArea::vertical()
+                            .id_salt(format!("mod-config-lua-{}", entry.id))
+                            .max_height(220.0)
+                            .show(ui, |ui| {
+                                ui.add(
+                                    egui::TextEdit::multiline(source)
+                                        .font(egui::TextStyle::Monospace)
+                                        .desired_width(f32::INFINITY)
+                                        .desired_rows(10),
+                                );
+                            });
+                    }
+                    ui.horizontal(|ui| {
+                        if action_button(
+                            ui,
+                            UiIcon::Star,
+                            self.tr("Guardar config.lua", "Save config.lua"),
+                        )
+                        .clicked()
+                        {
+                            lua_action = Some((1, entry.id.clone()));
+                        }
+                        if action_button(
+                            ui,
+                            UiIcon::Trash,
+                            self.tr("Cancelar edição", "Cancel edit"),
+                        )
+                        .clicked()
+                        {
+                            lua_action = Some((2, entry.id.clone()));
+                        }
+                    });
+                } else if previewing && entry.kind == paperpc_mods::ModKind::Hook {
                     match paperpc_mods::read_script(entry) {
                         Ok(script) => {
                             let mut preview = script;
@@ -3144,6 +3214,43 @@ impl SettingsApp {
                 }
             });
             ui.add_space(8.0);
+        }
+
+        if let Some((action, id)) = lua_action {
+            match action {
+                0 => {
+                    if let Some(entry) = self.mods_state.entries.iter().find(|e| e.id == id) {
+                        self.mods_lua_edit = Some(paperpc_mods::read_or_template_config_lua(entry));
+                        self.mods_lua_edit_id = Some(id);
+                        self.mods_preview = None;
+                    }
+                }
+                1 => {
+                    let source = self.mods_lua_edit.clone().unwrap_or_default();
+                    match paperpc_mods::save_config_lua(&self.settings_path, &id, &source) {
+                        Ok(path) => {
+                            self.mods_state = paperpc_mods::load(&self.settings_path);
+                            self.mods_lua_edit_id = None;
+                            self.mods_lua_edit = None;
+                            self.mods_notice = Some(format!(
+                                "{}: {}",
+                                self.tr("config.lua guardado", "config.lua saved"),
+                                path.display()
+                            ));
+                        }
+                        Err(error) => {
+                            self.mods_notice = Some(format!(
+                                "{}: {error}",
+                                self.tr("config.lua inválido", "invalid config.lua")
+                            ));
+                        }
+                    }
+                }
+                _ => {
+                    self.mods_lua_edit_id = None;
+                    self.mods_lua_edit = None;
+                }
+            }
         }
 
         if let Some((action, id, name)) = mod_action {
@@ -5211,6 +5318,7 @@ impl eframe::App for SettingsApp {
             }
         }
         self.poll_update_quit_request(ctx);
+        self.poll_control_requests(ctx);
         if self.hide_on_start {
             self.hide_on_start = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));

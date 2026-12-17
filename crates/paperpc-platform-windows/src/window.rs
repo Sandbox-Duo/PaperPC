@@ -25,14 +25,14 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, FindWindowExW,
     FindWindowW, GetAncestor, GetClassNameW, GetClientRect, GetForegroundWindow, GetWindowLongPtrW,
     GetWindowLongW, GetWindowRect, IsIconic, PeekMessageW, PostMessageW, PostQuitMessage,
-    RegisterClassExW, SetLayeredWindowAttributes, SetParent, SetWindowLongPtrW, SetWindowPos,
-    ShowWindow, TranslateMessage, CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, GA_ROOT,
-    GWLP_USERDATA, GWL_EXSTYLE, HTTRANSPARENT, HWND_BOTTOM, LWA_ALPHA, PM_REMOVE, SC_MINIMIZE,
-    SIZE_MINIMIZED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
-    SW_SHOWNOACTIVATE, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_KEYFIRST, WM_KEYLAST,
-    WM_MOUSEFIRST, WM_MOUSELAST, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_QUIT, WM_SETFOCUS,
-    WM_SIZE, WM_SYSCOMMAND, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
+    RegisterClassExW, SetParent, SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage,
+    CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, GA_ROOT, GWLP_USERDATA, GWL_EXSTYLE,
+    HTTRANSPARENT, HWND_BOTTOM, PM_REMOVE, SC_MINIMIZE, SIZE_MINIMIZED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_SHOWNOACTIVATE, WM_CLOSE, WM_DESTROY,
+    WM_DISPLAYCHANGE, WM_KEYFIRST, WM_KEYLAST, WM_MOUSEFIRST, WM_MOUSELAST, WM_NCCREATE,
+    WM_NCDESTROY, WM_NCHITTEST, WM_QUIT, WM_SETFOCUS, WM_SIZE, WM_SYSCOMMAND, WNDCLASSEXW,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW, WS_POPUP,
+    WS_VISIBLE,
 };
 
 use crate::image::{Fit, StaticImage};
@@ -633,7 +633,7 @@ impl Window {
         let geometry_flag = alloc_geometry_flag();
         let hwnd = unsafe {
             CreateWindowExW(
-                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED,
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
                 class_name,
                 title.as_ptr() as PCWSTR,
                 WS_POPUP,
@@ -653,26 +653,20 @@ impl Window {
                 io::Error::last_os_error()
             ));
         }
-        // WS_EX_LAYERED sem alpha ficaria invisível; 255 mantém a imagem
-        // opaca enquanto WS_EX_TRANSPARENT/WM_NCHITTEST deixam o rato passar.
-        if unsafe { SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA) } == 0 {
-            let error = io::Error::last_os_error();
-            unsafe {
-                DestroyWindow(hwnd);
-            }
-            return Err(format!(
-                "SetLayeredWindowAttributes falhou no wallpaper: {error}"
-            ));
-        }
         // Atrás dos ícones do desktop quando o shell está presente. O
         // SetParent entre processos pode repor GWLP_USERDATA, por isso o
         // sinal de geometria é restaurado/recriado logo a seguir.
-        if let Some(parent) = desktop_icons_parent() {
-            unsafe {
-                SetParent(hwnd, parent);
-                if GetWindowLongPtrW(hwnd, GWLP_USERDATA) == 0 {
-                    let fresh = alloc_geometry_flag();
-                    SetWindowLongPtrW(hwnd, GWLP_USERDATA, fresh as isize);
+        // Por omissão mantém-se top-level em HWND_BOTTOM: o modo anterior
+        // (filho de Progman/WorkerW) escondia o wallpaper em alguns sistemas.
+        // Quem quiser tentar ficar atrás dos ícones pode ativar esta opção.
+        if std::env::var_os("PAPERPC_WALLPAPER_BEHIND_ICONS").is_some() {
+            if let Some(parent) = desktop_icons_parent() {
+                unsafe {
+                    SetParent(hwnd, parent);
+                    if GetWindowLongPtrW(hwnd, GWLP_USERDATA) == 0 {
+                        let fresh = alloc_geometry_flag();
+                        SetWindowLongPtrW(hwnd, GWLP_USERDATA, fresh as isize);
+                    }
                 }
             }
         }
@@ -1085,12 +1079,7 @@ mod tests {
         })
         .expect("janela de wallpaper deve existir");
         let ex = unsafe { GetWindowLongW(window.handle(), GWL_EXSTYLE) } as u32;
-        for flag in [
-            WS_EX_TRANSPARENT,
-            WS_EX_LAYERED,
-            WS_EX_NOACTIVATE,
-            WS_EX_TOOLWINDOW,
-        ] {
+        for flag in [WS_EX_TRANSPARENT, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW] {
             assert_ne!(
                 ex & flag,
                 0,

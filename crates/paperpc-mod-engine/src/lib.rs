@@ -7,11 +7,13 @@
 //! - `runtime`: orquestracao de arranque/paragem dos mods.
 
 pub mod inject;
+pub mod lua_config;
 pub mod runtime;
 pub mod taskbar_themes;
 pub mod windhawk;
 pub mod yaml;
 
+pub use lua_config::{check_lua_syntax, config_template};
 pub use runtime::{
     builtin_taskbar_data_dir, find_host_dll, launch_hook_mod, launch_taskbar_theme,
     settings_to_json, stop_hook_mod, stop_taskbar_theme, translated_settings_json, LaunchReport,

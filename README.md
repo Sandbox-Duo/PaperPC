@@ -80,3 +80,5 @@ A configuração Lua é validada numa VM limitada e sem APIs como `io`, `os`, `p
 Consulte a [documentação em quatro idiomas](https://sandbox-duo.github.io/PaperPC/pt-PT/) para o schema completo, opções permitidas, instruções de templates, CLI, instalação, compilação e resolução de problemas. O site de apresentação e a documentação são publicados pelo workflow do GitHub Pages quando as alterações chegam à branch `main`.
 
 - Ao fechar, a PaperPC apresenta um diálogo Windows nativo com checkboxes já ativas (widgets, plugins, wallpaper, mods) para escolher o que terminar; se a interface egui não abrir, o mesmo painel nativo Serve de fallback com Tentar novamente / Terminar / Cancelar.
+
+- Cada mod de hooks pode ter um `config.lua` editado dentro da própria PaperPC (botão Editar Lua na página Mods), com validação de sintaxe; o motor carrega-o ao ativar o mod. Se a aplicação estiver em segundo plano e não abrir a interface, uma segunda instância usa um painel Win32 nativo com Abrir interface / Terminar / Cancelar.

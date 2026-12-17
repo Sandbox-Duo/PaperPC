@@ -54,6 +54,9 @@ struct EngineConfig {
     /// Quando presente, carrega o tema nativo Taskbar Styler (em vez de Lua).
     #[serde(default)]
     taskbar_theme: Option<String>,
+    /// Script Lua opcional de configuração do mod, editado na própria PaperPC.
+    #[serde(default)]
+    config_script: Option<String>,
 }
 
 extern "C" {
@@ -469,7 +472,7 @@ fn run_engine(config_path: &str) -> Result<(), String> {
     let script_path = PathBuf::from(&config.script);
     let source = std::fs::read_to_string(&script_path)
         .map_err(|error| format!("nao foi possivel ler '{}': {error}", script_path.display()))?;
-    let result = {
+    let result: Result<(), String> = {
         let guard = LUA
             .get()
             .and_then(|slot| slot.lock().ok())
@@ -478,7 +481,17 @@ fn run_engine(config_path: &str) -> Result<(), String> {
             .load(&source)
             .set_name(config.script.as_str())
             .exec()
-            .map_err(|error| format!("erro no script Lua: {error}"))
+            .map_err(|error| format!("erro no script Lua: {error}"))?;
+        if let Some(config_script) = config.config_script.as_deref() {
+            let extra_source = std::fs::read_to_string(config_script)
+                .map_err(|error| format!("não foi possível ler '{config_script}': {error}"))?;
+            guard
+                .load(&extra_source)
+                .set_name(config_script)
+                .exec()
+                .map_err(|error| format!("erro no config.lua: {error}"))?;
+        }
+        Ok(())
     };
     result?;
     engine_log("motor pronto");

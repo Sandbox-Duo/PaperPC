@@ -64,8 +64,10 @@ fn write_engine_config(
         .map_err(|error| format!("nao foi possivel criar '{}': {error}", mod_dir.display()))?;
     let config_path = mod_dir.join("engine-config.json");
     let log_path = mod_dir.join("engine.log");
+    let config_lua = mod_dir.join("config.lua");
     let config = json!({
         "script": script.to_string_lossy(),
+        "config_script": config_lua.to_string_lossy(),
         "settings": settings,
         "log_file": log_path.to_string_lossy(),
     });

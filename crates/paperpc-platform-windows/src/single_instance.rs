@@ -48,7 +48,7 @@ fn acquire_named_ui_instance(name: &str) -> Result<Option<UiInstanceGuard>, Stri
     Ok(Some(UiInstanceGuard(handle)))
 }
 
-fn activate_existing_ui() {
+pub fn activate_existing_ui() -> bool {
     let title: Vec<u16> = UI_WINDOW_TITLE
         .encode_utf16()
         .chain(std::iter::once(0))
@@ -60,10 +60,11 @@ fn activate_existing_ui() {
                 ShowWindow(window, SW_RESTORE);
                 SetForegroundWindow(window);
             }
-            return;
+            return true;
         }
         thread::sleep(Duration::from_millis(50));
     }
+    false
 }
 
 #[cfg(test)]
