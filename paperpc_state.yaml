@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 71
+current_turn: 72
 branch: liquid-glass-ui
 
 status:
@@ -42,6 +42,7 @@ status:
     - "Aba **Perfis** de topo na navegação (`Page::Profiles`) com a gestão de perfis/`.ppc` que estava escondida em Configuração; `last_page` aceita `profiles`."
     - "**Material Lab** removido da interface (show_material_lab, helpers, MaterialPreset e controlos óticos), mantendo `LiquidMaterial { tint }` usado pelos cards."
     - "Secção **Modificações** nas Definições com opt-in explícito: `modifications_acknowledged` + `modifications_enabled` (ambos false por omissão; ativar exige aceitar o aviso de risco; retirar o acknowledgement desliga a opção); desbloqueia o motor nativo de hooking/DLL injection da PaperPC."
+    - "**Fecho controlado**: antes de terminar aparece um diálogo Win32 nativo (`paperpc-platform-windows::native_ui`) com checkboxes já ativas para Widgets, Plugins, Wallpaper e Mods (com estado ativo/parado) e botões Terminar/Cancelar; `Drop` termina só os assinalados (widgets/plugins partilham o host Notchtiva), para o wallpaper e chama `paperpc_mods::stop_all` para hooks/tema da taskbar. Se a UI egui não consegue abrir, o mesmo diálogo nativo serve de fallback com Tentar novamente / Terminar / Cancelar, em PT ou EN conforme as definições."
     - "**Mods: elevação UAC, animação e desempenho**: ativar/desativar mods e temas nativos corre em thread em segundo plano com indicador animado (spinner + reticências, repaint ~30 fps) e pede elevação de privilégios via ShellExecuteExW `runas` (helper interno `--elevated-inject` do próprio paperpc.exe); a página Mods mostra os 54 temas numa grelha de 2 colunas (sem scroll aninhado), com a secção Importar movida para o fim da página; o Taskbar Styler deixou de escrever `Wh_Log` em disco por chamada (log detalhado só com `PAPERPC_TASKBAR_DEBUG_LOG=1`), reduzindo o slowdown da taskbar."
     - "**Temas nativos da barra de tarefas (Windows 11)**: source GPL-3.0 do Windows 11 Taskbar Styler v1.11.2 (com os 54 temas/variantes do guia, incluindo SimplyTransparent, DockLike, FluentGlass, LayerMicaUI, LiquidGlass, OS26, One UI 8.5, Minecraft Hotbar) adaptado para MSVC em `crates/paperpc-hook-host/cpp/paperpc_taskbar_styler.cpp`, com shim `Wh_*` (`paperpc_wh_shim.cpp`) sobre MinHook e subclassing proprio sem comctl32; a pagina Mods lista/pesquisa os 54 temas e ativa/desativa injetando em explorer.exe com `taskbar_theme=<id>` (troca via `Wh_ModSettingsChanged`)."
     - "**Motor nativo de mods**: crate `paperpc-mod-engine` (injeção x64 OpenProcess/VirtualAllocEx/CreateRemoteThread(LoadLibraryW) + chamada remota de exportações, tradutor `.wh.cpp` -> `mod.yaml` + `mod.lua`, YAML mínimo) e crate `paperpc-hook-host` (DLL `paperpc_hook_host.dll` com MinHook + Lua/mlua; `PaperPcEngineInit`/`PaperPcEngineShutdown`). Smoke test real injeta num fixture, instala hook em `Sleep` e confirma o callback Lua."
@@ -119,14 +120,15 @@ known_issues:
   - "`.ppc` sem password/AES e sem diálogo de gravação nativo; gofile API e RICE/terminal continuam adiados."
   - "A PaperPC não executa C++ arbitrário de mods Windhawk; traduz apenas o subconjunto suportado para Lua/YAML (metadados, definições e guardas booleanas simples). A página Mods e o motor nativo não foram validados manualmente com processos reais do sistema (Explorer/taskbar); o smoke de injeção foi validado com um fixture próprio."
 last_change:
-  summary: "Wallpaper totalmente passivo e não intrusivo: janela click-through (`WS_EX_TRANSPARENT`/`WS_EX_LAYERED` + `HTTRANSPARENT`, teclado/rato/foco descartados), atrás dos ícones do desktop via `Progman`/`WorkerW` + `HWND_BOTTOM`, sem subida para a taskbar em Win+D; z-order inferior reaplicado a cada frame."
+  summary: "Adicionado diálogo de fecho Win32 nativo com checkboxes pré-ativadas (widgets/plugins/wallpaper/mods) e fallback nativo quando a interface egui falha a abrir; terminação centralizada dos componentes no Drop e em `paperpc_mods::stop_all`."
   files:
-    - "crates/paperpc-platform-windows/src/window.rs"
+    - "crates/paperpc-platform-windows/src/native_ui.rs"
+    - "crates/paperpc-platform-windows/src/lib.rs"
+    - "apps/paperpc/src/ui.rs"
+    - "apps/paperpc/src/main.rs"
+    - "apps/paperpc/src/paperpc_mods.rs"
+    - "docs/decisions/0034-native-shutdown-dialog.md"
     - "paperpc_state.yaml"
-    - "PaperPC.md"
-    - "docs/pt-PT/index.html"
-    - "docs/pt-BR/index.html"
-    - "docs/en/index.html"
-  tests: "`cargo fmt --all -- --check`; `cargo test --workspace` verde (paperpc-platform-windows 36 com novo teste de flags/HTTRANSPARENT, paperpc 74, mod-engine 9, etc.); Python 8 verdes."
-  limitations: "A janela passa a filha de `Progman`/`WorkerW` quando o shell está presente, pelo que a configuração multi-monitor/Win+D e a ausência de artefactos visuais exigem confirmação manual; sem shell, mantém-se `HWND_BOTTOM` top-level."
-  next_prompt: "Validar visualmente que o wallpaper não cobre ícones/taskbar nem recebe cliques ou teclado (incluindo Win+D e multi-monitor) e que continua visível/animado."
+  tests: "`cargo fmt --all -- --check`; `cargo test --workspace` verde (paperpc 76, platform-windows 38 com testes do diálogo, mod-engine 9, etc.); testes Python 8 verdes."
+  limitations: "O diálogo nativo modal bloqueia a thread da UI egui enquanto aberto (a janela Win32 é responsiva); o fallback não consegue parar instâncias de wallpaper/host que nunca chegaram a arrancar. Interação física com os botões/checkboxes e o cancelamento do fecho exigem validação manual."
+  next_prompt: "Validar manualmente o diálogo ao fechar (terminar/cancelar, desmarcar componentes) e o fallback ao forçar falha de abertura da UI egui; confirmar que não ficam processos WebView2/wallpaper/hooks após Terminar."

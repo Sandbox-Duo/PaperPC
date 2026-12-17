@@ -102,15 +102,19 @@ fn main() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             };
-            match ui::run(
-                store_path(),
-                minimized,
-                app_settings::default_settings_path(),
-            ) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(error) => {
-                    eprintln!("Não foi possível iniciar a interface: {error}");
-                    ExitCode::FAILURE
+            let store = store_path();
+            let settings = app_settings::default_settings_path();
+            loop {
+                match ui::run(store.clone(), minimized, settings.clone()) {
+                    Ok(()) => return ExitCode::SUCCESS,
+                    Err(error) => {
+                        eprintln!("Não foi possível iniciar a interface: {error}");
+                        match fallback_control(&error, &store, &settings) {
+                            FallbackChoice::Retry => continue,
+                            FallbackChoice::Quit => return ExitCode::SUCCESS,
+                            FallbackChoice::Cancel => return ExitCode::FAILURE,
+                        }
+                    }
                 }
             }
         }
@@ -169,6 +173,107 @@ fn main() -> ExitCode {
             eprintln!("Usa 'paperpc --help' para ver as opções.");
             ExitCode::from(2)
         }
+    }
+}
+
+enum FallbackChoice {
+    Retry,
+    Quit,
+    Cancel,
+}
+
+/// Interface Win32 nativa de emergência: quando a UI egui não consegue abrir,
+/// mostra texto e botões reais do Windows com as mesmas checkboxes de
+/// terminação (widgets, plugins, wallpaper, mods).
+fn fallback_control(error: &str, store_path: &Path, settings_path: &Path) -> FallbackChoice {
+    use paperpc_platform_windows::native_ui::{DialogButton, DialogItem};
+
+    let english = app_settings::AppSettings::load(settings_path).is_english();
+    let title = if english {
+        "PaperPC - control interface unavailable"
+    } else {
+        "PaperPC - interface de controlo indisponível"
+    };
+    let message = if english {
+        format!(
+            "The PaperPC control interface could not be opened.\n\n{error}\n\nChoose what to stop, then quit or try again."
+        )
+    } else {
+        format!(
+            "Não foi possível abrir a interface de controlo da PaperPC.\n\n{error}\n\nEscolhe o que terminar e depois fecha ou tenta novamente."
+        )
+    };
+    let items = [
+        DialogItem {
+            label: if english {
+                "Widgets (Notchtiva / WindowsNoBarHelper)"
+            } else {
+                "Widgets (Notchtiva / WindowsNoBarHelper)"
+            }
+            .to_owned(),
+            checked: true,
+        },
+        DialogItem {
+            label: if english {
+                "Plugins (embedded host)"
+            } else {
+                "Plugins (host incorporado)"
+            }
+            .to_owned(),
+            checked: true,
+        },
+        DialogItem {
+            label: if english {
+                "Wallpaper (video/image/effects)"
+            } else {
+                "Wallpaper (vídeo/imagem/efeitos)"
+            }
+            .to_owned(),
+            checked: true,
+        },
+        DialogItem {
+            label: if english {
+                "Mods (hooks/DLL injection)"
+            } else {
+                "Mods (hooks/DLL injection)"
+            }
+            .to_owned(),
+            checked: true,
+        },
+    ];
+    let buttons = [
+        DialogButton {
+            label: if english { "Cancel" } else { "Cancelar" }.to_owned(),
+            id: 2,
+        },
+        DialogButton {
+            label: if english {
+                "Try again"
+            } else {
+                "Tentar novamente"
+            }
+            .to_owned(),
+            id: 1,
+        },
+        DialogButton {
+            label: if english { "Quit" } else { "Terminar" }.to_owned(),
+            id: 3,
+        },
+    ];
+    let result =
+        paperpc_platform_windows::native_ui::show_dialog(title, &message, &items, &buttons);
+    match result.button {
+        1 => FallbackChoice::Retry,
+        3 => {
+            if *result.checked.get(3).unwrap_or(&true) {
+                let store = ConfigStore::new(store_path.to_path_buf());
+                if let Err(error) = paperpc_mods::stop_all(&store, settings_path) {
+                    eprintln!("Não foi possível terminar os mods no fallback: {error}");
+                }
+            }
+            FallbackChoice::Quit
+        }
+        _ => FallbackChoice::Cancel,
     }
 }
 

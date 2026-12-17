@@ -28,6 +28,38 @@ use serde::{Deserialize, Serialize};
 
 pub const MODS_SCHEMA: u32 = 2;
 pub const MANIFEST_SCHEMA: u32 = 1;
+
+/// Termina todos os mods ativos (tema nativo da taskbar e mods importados com
+/// hooks) e restaura a configuração anterior quando o mod ativo é declarativo.
+pub fn stop_all(store: &ConfigStore, settings_path: &Path) -> Result<String, String> {
+    let mut state = load(settings_path);
+    let mut lines = Vec::new();
+
+    if state.active_builtin_theme.take().is_some() {
+        let report = stop_taskbar_theme();
+        lines.push(format!("taskbar tema: {}", report.summary()));
+    }
+
+    if let Some(active_id) = state.active_mod.take() {
+        if let Some(entry) = state.entries.iter().find(|entry| entry.id == active_id) {
+            if entry.kind == ModKind::Hook {
+                let report = stop_hook_mod(&entry.targets, &entry.excluded);
+                lines.push(format!("{active_id}: {}", report.summary()));
+            } else if let Some(rollback) = state.rollback_config.clone() {
+                store.apply(&rollback).map_err(|error| {
+                    format!("não foi possível restaurar a configuração anterior: {error}")
+                })?;
+                lines.push(format!("{active_id}: configuração anterior restaurada"));
+            }
+        }
+    }
+    state.rollback_config = None;
+    save(settings_path, &state)?;
+    if lines.is_empty() {
+        lines.push("nenhum mod ativo".to_owned());
+    }
+    Ok(lines.join("\n"))
+}
 pub const MAX_MOD_FILE_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1052,6 +1084,33 @@ BOOL Wh_ModInit() {
         let error = activate_builtin_theme(&temp.settings(), "nao-existe", true).unwrap_err();
         assert!(error.contains("desconhecido"));
         assert!(paperpc_mod_engine::TASKBAR_THEMES.len() >= 40);
+    }
+
+    #[test]
+    fn stop_all_clears_active_mod_and_restores_baseline() {
+        let temp = TempDir::new("stop-all");
+        let store = ConfigStore::new(temp.path.join("active.lua"));
+        let mut initial = base_config();
+        initial.theme.mode = ThemeMode::Light;
+        store.apply(&initial).unwrap();
+
+        let path = temp.write("aurora.json", AURORA.as_bytes());
+        import_file(&temp.settings(), &path).unwrap();
+        activate(&store, &temp.settings(), "aurora-soft", false).unwrap();
+        assert_eq!(
+            store.current().unwrap().unwrap().theme.mode,
+            ThemeMode::Dark
+        );
+
+        stop_all(&store, &temp.settings()).unwrap();
+        let state = load(&temp.settings());
+        assert_eq!(state.active_mod, None);
+        assert_eq!(state.active_builtin_theme, None);
+        assert_eq!(state.rollback_config, None);
+        assert_eq!(
+            store.current().unwrap().unwrap().theme.mode,
+            ThemeMode::Light
+        );
     }
 
     #[test]

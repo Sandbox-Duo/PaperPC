@@ -43,6 +43,34 @@ const LARGE_WALLPAPER_BYTES: u64 = 100 * 1024 * 1024;
 
 static UI_DARK: AtomicBool = AtomicBool::new(true);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ShutdownSelection {
+    widgets: bool,
+    plugins: bool,
+    wallpaper: bool,
+    mods: bool,
+}
+
+impl ShutdownSelection {
+    fn all() -> Self {
+        Self {
+            widgets: true,
+            plugins: true,
+            wallpaper: true,
+            mods: true,
+        }
+    }
+
+    fn from_checked(values: &[bool]) -> Self {
+        Self {
+            widgets: values.first().copied().unwrap_or(true),
+            plugins: values.get(1).copied().unwrap_or(true),
+            wallpaper: values.get(2).copied().unwrap_or(true),
+            mods: values.get(3).copied().unwrap_or(true),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum TrayCommand {
     ShowPanel,
@@ -321,6 +349,8 @@ struct SettingsApp {
     tray: TrayIcon,
     tray_command: Arc<Mutex<Option<TrayCommand>>>,
     quit_requested: Arc<AtomicBool>,
+    shutdown_selection: Option<ShutdownSelection>,
+    shutdown_prompt_done: bool,
     tray_handler_installed: bool,
     tray_panel: bool,
 }
@@ -409,6 +439,8 @@ impl SettingsApp {
             tray,
             tray_command: Arc::new(Mutex::new(None)),
             quit_requested: Arc::new(AtomicBool::new(false)),
+            shutdown_selection: None,
+            shutdown_prompt_done: false,
             tray_handler_installed: false,
             tray_panel: false,
         };
@@ -859,6 +891,82 @@ impl SettingsApp {
                 self.notice = Some(format!("Auto Update: falha ao consultar o estado: {error}"));
             }
         }
+    }
+
+    /// Diálogo Win32 nativo mostrado antes de terminar: checkboxes já ativas
+    /// para widgets, plugins, wallpaper e mods. Devolve `true` se o utilizador
+    /// confirmou a terminação com os componentes assinalados.
+    fn confirm_shutdown(&mut self) -> bool {
+        use paperpc_platform_windows::native_ui::{DialogButton, DialogItem};
+
+        let title = self.tr("PaperPC — terminar", "PaperPC — Quit").to_owned();
+        let message = self
+            .tr(
+                "Ao fechar a PaperPC, quais os componentes que devem terminar?",
+                "When closing PaperPC, which components should be stopped?",
+            )
+            .to_owned();
+        let suffix = |active: bool| {
+            if active {
+                self.tr(" (ativo)", " (active)").to_owned()
+            } else {
+                self.tr(" (parado)", " (stopped)").to_owned()
+            }
+        };
+        let host_running = self.notchtiva.is_running();
+        let wallpaper_active = self.wallpaper_status.active();
+        let mods_active =
+            self.mods_state.active_mod.is_some() || self.mods_state.active_builtin_theme.is_some();
+        let items = [
+            DialogItem {
+                label: format!(
+                    "Widgets (Notchtiva / WindowsNoBarHelper){}",
+                    suffix(host_running)
+                ),
+                checked: true,
+            },
+            DialogItem {
+                label: format!(
+                    "{}{}",
+                    self.tr("Plugins (host incorporado)", "Plugins (embedded host)"),
+                    suffix(host_running)
+                ),
+                checked: true,
+            },
+            DialogItem {
+                label: format!(
+                    "{}{}",
+                    self.tr(
+                        "Wallpaper (vídeo/imagem/efeitos)",
+                        "Wallpaper (video/image/effects)"
+                    ),
+                    suffix(wallpaper_active)
+                ),
+                checked: true,
+            },
+            DialogItem {
+                label: format!("Mods (hooks/DLL injection){}", suffix(mods_active)),
+                checked: true,
+            },
+        ];
+        let buttons = [
+            DialogButton {
+                label: self.tr("Cancelar", "Cancel").to_owned(),
+                id: 2,
+            },
+            DialogButton {
+                label: self.tr("Terminar", "Quit").to_owned(),
+                id: 1,
+            },
+        ];
+        let result =
+            paperpc_platform_windows::native_ui::show_dialog(&title, &message, &items, &buttons);
+        if result.button != 1 {
+            self.shutdown_selection = None;
+            return false;
+        }
+        self.shutdown_selection = Some(ShutdownSelection::from_checked(&result.checked));
+        true
     }
 
     fn reset_all_settings(&mut self) {
@@ -5117,6 +5225,9 @@ impl eframe::App for SettingsApp {
             ctx.request_repaint_after(Duration::from_millis(500));
         }
         let close_requested = ctx.input(|input| input.viewport().close_requested());
+        if !close_requested {
+            self.shutdown_prompt_done = false;
+        }
         if should_hide_to_tray(
             close_requested,
             self.quit_requested.load(Ordering::Acquire),
@@ -5126,8 +5237,14 @@ impl eframe::App for SettingsApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
             self.tray_panel = false;
-        } else if close_requested {
-            self.quit_requested.store(true, Ordering::Release);
+        } else if close_requested && !self.shutdown_prompt_done {
+            self.shutdown_prompt_done = true;
+            if self.confirm_shutdown() {
+                self.quit_requested.store(true, Ordering::Release);
+            } else {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.quit_requested.store(false, Ordering::Release);
+            }
         }
 
         if self.tray_panel {
@@ -5290,11 +5407,23 @@ pub fn run(store_path: PathBuf, minimized: bool, settings_path: PathBuf) -> Resu
 
 impl Drop for SettingsApp {
     fn drop(&mut self) {
-        if let Err(error) = self.notchtiva.stop() {
-            eprintln!("Não foi possível terminar o Notchtiva ao sair: {error}");
+        let selection = self
+            .shutdown_selection
+            .unwrap_or_else(ShutdownSelection::all);
+        if selection.widgets || selection.plugins {
+            if let Err(error) = self.notchtiva.stop() {
+                eprintln!("Não foi possível terminar widgets/plugins ao sair: {error}");
+            }
         }
-        if let Err(error) = self.wallpaper.stop() {
-            eprintln!("Não foi possível terminar o wallpaper ao sair: {error}");
+        if selection.wallpaper {
+            if let Err(error) = self.wallpaper.stop() {
+                eprintln!("Não foi possível terminar o wallpaper ao sair: {error}");
+            }
+        }
+        if selection.mods {
+            if let Err(error) = paperpc_mods::stop_all(&self.store, &self.settings_path) {
+                eprintln!("Não foi possível terminar os mods ao sair: {error}");
+            }
         }
     }
 }
@@ -5653,6 +5782,19 @@ mod tests {
         let (rgba, width, height) = official_icon_rgba().expect("official icon should decode");
         assert_eq!((width, height), (32, 32));
         assert_eq!(rgba.len(), width as usize * height as usize * 4);
+    }
+
+    #[test]
+    fn shutdown_selection_maps_checked_boxes_by_order() {
+        let selection = ShutdownSelection::from_checked(&[true, false, true, false]);
+        assert!(selection.widgets);
+        assert!(!selection.plugins);
+        assert!(selection.wallpaper);
+        assert!(!selection.mods);
+        assert_eq!(
+            ShutdownSelection::all(),
+            ShutdownSelection::from_checked(&[true; 4])
+        );
     }
 
     #[test]

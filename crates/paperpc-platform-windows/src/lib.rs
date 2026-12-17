@@ -7,6 +7,7 @@ pub mod audio;
 pub mod file_lock;
 pub mod image;
 pub mod managed_process;
+pub mod native_ui;
 pub mod single_instance;
 pub mod system;
 pub mod video;
