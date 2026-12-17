@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 62
+current_turn: 63
 branch: liquid-glass-ui
 
 status:
@@ -43,6 +43,8 @@ status:
     - "**Material Lab** removido da interface (show_material_lab, helpers, MaterialPreset e controlos óticos), mantendo `LiquidMaterial { tint }` usado pelos cards."
     - "Secção **Modificações** nas Definições com opt-in explícito: `modifications_acknowledged` + `modifications_enabled` (ambos false por omissão; ativar exige aceitar o aviso de risco; retirar o acknowledgement desliga a opção)."
     - "Módulo `modifications.rs` de deteção read-only do Windhawk: parse de `windhawk.ini` (UTF-8/UTF-16LE, `[Storage]`, `Portable`, `AppDataPath`, `EnginePath`, `RegistryKey`), `is_windhawk_root`, `locate_cli` (`windhawk-cli.exe`), `detect_installation` (WINDHAWK_APP_ROOT/ProgramFiles) e estado mostrado na UI; sem copiar/ligar código GPL."
+    - "PaperPC re-licenciado como GPL-3.0-only (decisão do dono): LICENSE GPL-3.0, NOTICE com atribuição ao Windhawk (GPL-3.0) e nota de que crates/notchtiva-embedded mantém a licença Source-Available própria, license.workspace nos crates próprios, LICENSE no README; ADR 0030."
+    - "Via CLI do Windhawk removida (locate_cli/cli_available). O modulo modifications.rs le nativamente o armazenamento Windhawk: list_mods e read_mod_settings para layout portatil (Engine\\Mods\\*.ini, secoes [Mod]/[Settings]) e registo (HKLM\\SOFTWARE\\Windhawk\\Engine\\Mods\\<id>[\\Settings]) via helpers read-only hklm_enum_subkeys/hklm_read_values em paperpc-platform-windows; GPL attribution nos ficheiros; sem CLI/DLL/escritas/elevacao."
   missing:
     - "Tradução completa pt/en de todas as páginas herdadas (catálogo/plugins/RePKG/Material Lab continuam sobretudo em português) e revisão visual manual do tema claro em todos os ecrãs."
     - "Execução de shaders `.dxs`/DXBC e runtime de cenas/partículas/animações do Wallpaper Engine; fontes SPIR-V/GLSL com licença verificada poderiam ser traduzidas offline via naga, mas não há runtime de cenas."
@@ -84,6 +86,7 @@ decisions:
   - "Streaming/prescale/importação ZIP ficam in-process e opcionais (os defaults preservam o comportamento atual), sem DLL injection/hooks. A regra Windhawk mantém-se; a futura aba Modificações terá toggle opt-in + aviso de responsabilidade própria (ADR 0028)."
   - "Perfis/`.ppc` guardam e reaplicam exatamente o que está no ficheiro/perfil (listas vazias = nada ativo); o `Config` importado é validado antes de aplicar. Sem encriptação AES por omissão (password adiada)."
   - "Integração Windhawk (GPL-3.0) sem copiar/ligar/embutir código: deteção read-only e futuro `windhawk-cli.exe --json` como processo externo; mods/themes (taskbar/Start/Explorer) mapeados para a config Lua do PaperPC; cursor não é suportado pelo Windhawk e fica capability nativa do PaperPC."
+  - "PaperPC re-licenciado GPL-3.0-only para permitir adaptar/portar o codigo Windhawk (GPL-3.0) nativamente em Rust; a via CLI foi abandonada. crates/notchtiva-embedded nao e abrangido pela GPL do PaperPC (licenca propria)."
 known_issues:
   - "O overlay de wallpaper pode cobrir ícones; não usa WorkerW/Progman e não altera o wallpaper persistente do Windows."
   - "A UI/bandeja controla o overlay em processo; fechar esconde na bandeja quando System Tray está ativo. Não há hot-plug de monitores adicionados depois do início nem validação física multi-monitor/1440p/4K."
@@ -108,15 +111,25 @@ known_issues:
   - "Export/import `.ppc` ainda sem password/encriptação AES e sem diálogo de gravação nativo (usa caminho por omissão em Downloads); a importação substitui a biblioteca de wallpapers (não faz merge)."
   - "Integração Windhawk apenas com deteção read-only nesta fatia; inventário/edição de mods via windhawk-cli, schema Lua modifications.windhawk, snapshot/rollback e mapeamento de temas ficam para as próximas fatias. Cursor não suportado via Windhawk."
   - "`.ppc` sem password/AES e sem diálogo de gravação nativo; gofile API e RICE/terminal continuam adiados."
+  - "Porte nativo do Windhawk so tem leitura de mods/settings (portatil e registo); escrita/snapshot/rollback, schema Lua modifications, traducao de temas e o motor de modificacoes (hooking/injecao) ficam para fatias seguintes. A UI ainda so mostra a detecao."
+  - "A leitura do registo (HKLM) foi testada apenas com chaves inexistentes; nao foi validada contra uma instalacao Windhawk real."
 last_change:
-  summary: "Delegado a agentes e integrado: aba Perfis de topo, remoção do Material Lab, secção Modificações opt-in com aviso, e deteção read-only do Windhawk ligada à UI; investigação ao Windhawk documentada (ADR 0029)."
+  summary: "Relicencia o PaperPC como GPL-3.0-only (LICENSE/NOTICE/Cargo/README), remove a via CLI do Windhawk e porta nativamente a leitura do armazenamento Windhawk (list_mods/read_mod_settings em INI portatil ou registo, com helpers read-only HKLM); ADR 0030."
   files:
-    - "apps/paperpc/src/ui.rs"
-    - "apps/paperpc/src/app_settings.rs"
-    - "apps/paperpc/src/main.rs"
-    - "apps/paperpc/src/modifications.rs"
+    - "LICENSE"
+    - "NOTICE"
+    - "Cargo.toml"
     - "README.md"
+    - "apps/paperpc/Cargo.toml"
+    - "crates/paperpc-config/Cargo.toml"
+    - "crates/paperpc-core/Cargo.toml"
+    - "crates/paperpc-platform-windows/Cargo.toml"
+    - "crates/paperpc-renderer/Cargo.toml"
+    - "crates/paperpc-renderer-gpu/Cargo.toml"
+    - "apps/paperpc/src/modifications.rs"
+    - "apps/paperpc/src/ui.rs"
+    - "crates/paperpc-platform-windows/src/system.rs"
     - "paperpc_state.yaml"
-  tests: "cargo fmt --all -- --check, cargo check -p paperpc, cargo test --workspace (76 paperpc, 42 paperpc-config, 35 platform-windows, 13 core, restantes crates; 2/1 ignorados) e cargo build --release -p paperpc verdes. app_settings: 5 testes (defaults, roundtrip com last_page profiles e modificações, compatibilidade, acknowledgement). modifications.rs: 8 testes (INI UTF-8/UTF-16LE, root/CLI, env, deteção)."
-  limitations: "Só deteção read-only do Windhawk; sem escrita em mods/registo nem aplicação de temas. Modificações continua desligado por omissão e não executa hooking próprio. Validação manual da UI (aba Perfis, Material Lab removido, secção Modificações) por confirmar."
-  next_prompt: "Implementar inventário read-only de mods via windhawk-cli --json e o schema Lua modifications.windhawk com preview/diff; depois snapshot/rollback e mapeamento de temas taskbar/Start/Explorer. Tratar cursor como capability nativa."
+  tests: "cargo fmt --all -- --check, cargo test --workspace (80 paperpc, 42 paperpc-config, 35 platform-windows, 13 core, 26 renderer; 2/1 ignorados) e cargo build --release -p paperpc verdes. modifications.rs: testes de list_mods/read_mod_settings com layout portatil falso, NotInstalled, mod_id invalidos, parser INI e registo inexistente."
+  limitations: "Porte nativo apenas read-only da camada de armazenamento; sem escrita/rollback, sem schema Lua modifications, sem temas e sem motor de hooking/injecao. Leitura de registo real nao validada contra Windhawk instalado."
+  next_prompt: "Adicionar escrita controlada/snapshot e o schema Lua modifications com traducao de settings Windhawk; mapear temas taskbar/Start/Explorer; depois portar o motor de modificacoes atras do opt-in. Cursor como capability nativa."

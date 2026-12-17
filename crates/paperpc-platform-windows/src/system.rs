@@ -2,16 +2,22 @@
 //!
 //! Só toca em `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run` e nunca
 //! pede elevação nem altera políticas de máquina.
+//!
+//! Os helpers `hklm_*` de leitura read-only adaptam a lógica de acesso ao
+//! registo do Windhawk (https://github.com/ramensoftware/windhawk), GPL-3.0;
+//! ver NOTICE. Apenas abrem chaves com permissões de leitura.
 
 use std::io;
 use std::ptr;
 
 use windows_sys::Win32::Foundation::{
-    ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, GENERIC_READ, GENERIC_WRITE,
+    ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_PATH_NOT_FOUND,
+    ERROR_SUCCESS, GENERIC_READ, GENERIC_WRITE,
 };
 use windows_sys::Win32::System::Registry::{
-    RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
-    HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_SZ,
+    RegCloseKey, RegDeleteValueW, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, RegQueryValueExW,
+    RegSetValueExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_ENUMERATE_SUB_KEYS,
+    KEY_QUERY_VALUE, KEY_SET_VALUE, KEY_WOW64_64KEY, REG_DWORD, REG_EXPAND_SZ, REG_SZ,
 };
 
 const RUN_SUBKEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -38,6 +44,246 @@ fn close_key(key: HKEY) {
     unsafe {
         let _ = RegCloseKey(key);
     }
+}
+
+/// Valor de registo suportado pela leitura read-only do Windhawk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RegistryValue {
+    Text(String),
+    Dword(u32),
+}
+
+fn registry_error(operation: &str, status: u32) -> String {
+    format!(
+        "{operation} falhou: {}",
+        io::Error::from_raw_os_error(status as i32)
+    )
+}
+
+/// Abre `HKLM\<subkey>` em leitura; uma chave inexistente devolve `Ok(None)`.
+#[cfg(windows)]
+fn open_hklm_read(subkey: &str, access: u32) -> Result<Option<HKEY>, String> {
+    let wide_subkey = wide(subkey);
+    let mut key: HKEY = ptr::null_mut();
+    let status = unsafe {
+        RegOpenKeyExW(
+            HKEY_LOCAL_MACHINE,
+            wide_subkey.as_ptr(),
+            0,
+            access,
+            &mut key,
+        )
+    };
+    match status {
+        ERROR_SUCCESS => Ok(Some(key)),
+        ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => Ok(None),
+        other => Err(registry_error("RegOpenKeyExW", other)),
+    }
+}
+
+/// Enumera subchaves de `HKLM\<subkey>`; chave inexistente -> `Ok(Vec::new())`.
+#[cfg(windows)]
+pub fn hklm_enum_subkeys(subkey: &str) -> Result<Vec<String>, String> {
+    let access = KEY_ENUMERATE_SUB_KEYS | KEY_QUERY_VALUE | KEY_WOW64_64KEY;
+    let Some(key) = open_hklm_read(subkey, access)? else {
+        return Ok(Vec::new());
+    };
+
+    let mut names = Vec::new();
+    let mut index: u32 = 0;
+    let mut name_buf = vec![0u16; 256];
+    loop {
+        let mut name_len = name_buf.len() as u32;
+        let status = unsafe {
+            RegEnumKeyExW(
+                key,
+                index,
+                name_buf.as_mut_ptr(),
+                &mut name_len,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )
+        };
+        match status {
+            ERROR_SUCCESS => {
+                names.push(String::from_utf16_lossy(&name_buf[..name_len as usize]));
+                index += 1;
+            }
+            ERROR_NO_MORE_ITEMS => break,
+            ERROR_MORE_DATA => {
+                name_buf.resize(name_buf.len() * 2, 0);
+            }
+            other => {
+                close_key(key);
+                return Err(registry_error("RegEnumKeyExW", other));
+            }
+        }
+    }
+    close_key(key);
+    Ok(names)
+}
+
+#[cfg(windows)]
+fn query_hklm_value(key: HKEY, name: &str) -> Result<Option<RegistryValue>, String> {
+    let wide_name = wide(name);
+    let mut value_type: u32 = 0;
+    let mut size: u32 = 0;
+    let status = unsafe {
+        RegQueryValueExW(
+            key,
+            wide_name.as_ptr(),
+            ptr::null(),
+            &mut value_type,
+            ptr::null_mut(),
+            &mut size,
+        )
+    };
+    if status == ERROR_FILE_NOT_FOUND {
+        return Ok(None);
+    }
+    if status != ERROR_SUCCESS {
+        return Err(registry_error("RegQueryValueExW", status));
+    }
+
+    match value_type {
+        REG_SZ | REG_EXPAND_SZ => {
+            if size == 0 {
+                return Ok(Some(RegistryValue::Text(String::new())));
+            }
+            let mut bytes = vec![0u8; size as usize];
+            let mut data_size = size;
+            let status = unsafe {
+                RegQueryValueExW(
+                    key,
+                    wide_name.as_ptr(),
+                    ptr::null(),
+                    &mut value_type,
+                    bytes.as_mut_ptr(),
+                    &mut data_size,
+                )
+            };
+            if status == ERROR_FILE_NOT_FOUND {
+                return Ok(None);
+            }
+            if status != ERROR_SUCCESS {
+                return Err(registry_error("RegQueryValueExW", status));
+            }
+            if value_type != REG_SZ && value_type != REG_EXPAND_SZ {
+                return Ok(None);
+            }
+            bytes.truncate(data_size as usize);
+            let units: Vec<u16> = bytes
+                .chunks_exact(2)
+                .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+                .collect();
+            let end = units
+                .iter()
+                .position(|unit| *unit == 0)
+                .unwrap_or(units.len());
+            Ok(Some(RegistryValue::Text(String::from_utf16_lossy(
+                &units[..end],
+            ))))
+        }
+        REG_DWORD => {
+            if size != 4 {
+                return Ok(None);
+            }
+            let mut value: u32 = 0;
+            let mut data_size = 4u32;
+            let status = unsafe {
+                RegQueryValueExW(
+                    key,
+                    wide_name.as_ptr(),
+                    ptr::null(),
+                    &mut value_type,
+                    (&mut value as *mut u32).cast::<u8>(),
+                    &mut data_size,
+                )
+            };
+            if status == ERROR_FILE_NOT_FOUND {
+                return Ok(None);
+            }
+            if status != ERROR_SUCCESS {
+                return Err(registry_error("RegQueryValueExW", status));
+            }
+            if value_type != REG_DWORD || data_size != 4 {
+                return Ok(None);
+            }
+            Ok(Some(RegistryValue::Dword(value)))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// Lê valores de `HKLM\<subkey>` (`REG_SZ`/`REG_EXPAND_SZ` -> `Text`,
+/// `REG_DWORD` -> `Dword`); chave inexistente -> `Ok(Vec::new())`.
+///
+/// Tipos não suportados são ignorados.
+#[cfg(windows)]
+pub fn hklm_read_values(subkey: &str) -> Result<Vec<(String, RegistryValue)>, String> {
+    let access = KEY_QUERY_VALUE | KEY_WOW64_64KEY;
+    let Some(key) = open_hklm_read(subkey, access)? else {
+        return Ok(Vec::new());
+    };
+
+    let mut names = Vec::new();
+    let mut index: u32 = 0;
+    let mut name_buf = vec![0u16; 256];
+    loop {
+        let mut name_len = name_buf.len() as u32;
+        let status = unsafe {
+            RegEnumValueW(
+                key,
+                index,
+                name_buf.as_mut_ptr(),
+                &mut name_len,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )
+        };
+        match status {
+            ERROR_SUCCESS => {
+                names.push(String::from_utf16_lossy(&name_buf[..name_len as usize]));
+                index += 1;
+            }
+            ERROR_NO_MORE_ITEMS => break,
+            ERROR_MORE_DATA => {
+                name_buf.resize(name_buf.len() * 2, 0);
+            }
+            other => {
+                close_key(key);
+                return Err(registry_error("RegEnumValueW", other));
+            }
+        }
+    }
+
+    let mut values = Vec::new();
+    for name in names {
+        match query_hklm_value(key, &name) {
+            Ok(Some(value)) => values.push((name, value)),
+            Ok(None) => {}
+            Err(error) => {
+                close_key(key);
+                return Err(error);
+            }
+        }
+    }
+    close_key(key);
+    Ok(values)
+}
+
+#[cfg(not(windows))]
+pub fn hklm_enum_subkeys(_subkey: &str) -> Result<Vec<String>, String> {
+    Err("leitura do registo requer Windows".to_owned())
+}
+
+#[cfg(not(windows))]
+pub fn hklm_read_values(_subkey: &str) -> Result<Vec<(String, RegistryValue)>, String> {
+    Err("leitura do registo requer Windows".to_owned())
 }
 
 /// Devolve o comando actualmente registado para o auto-arranque, se existir.

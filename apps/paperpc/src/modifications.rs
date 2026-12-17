@@ -1,11 +1,106 @@
-//! Deteção read-only de uma instalação Windhawk.
+//! Deteção e leitura read-only de uma instalação Windhawk.
 //!
-//! Este módulo apenas lê ficheiros (`windhawk.ini`) e localiza caminhos;
-//! não executa processos, não escreve no registo e não eleva privilégios.
+//! Adapted from Windhawk (https://github.com/ramensoftware/windhawk), GPL-3.0;
+//! see NOTICE.
+//!
+//! Este módulo apenas lê ficheiros (`windhawk.ini` e `<appData>\Engine\Mods`)
+//! e chaves de registo em leitura; não executa processos, não escreve no
+//! registo e não eleva privilégios.
 
 #![allow(dead_code)]
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+
+use paperpc_platform_windows::system::{hklm_enum_subkeys, hklm_read_values, RegistryValue};
+
+/// Secção de um documento INI com as entradas pela ordem do ficheiro.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct IniSection {
+    pub name: String,
+    pub entries: Vec<(String, String)>,
+}
+
+impl IniSection {
+    /// Devolve o valor da primeira entrada com o nome dado (sem distinguir
+    /// maiúsculas/minúsculas).
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.entries
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(key))
+            .map(|(_, value)| value.as_str())
+    }
+}
+
+/// Documento INI genérico: secções e entradas com nomes case-insensitive.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct IniDocument {
+    sections: Vec<IniSection>,
+}
+
+impl IniDocument {
+    /// Interpreta texto INI.
+    ///
+    /// Ignora linhas vazias e comentários iniciados por `;` ou `#`, aceita
+    /// nomes de secção/chave sem distinguir maiúsculas/minúsculas, remove aspas
+    /// envolventes dos valores e junta secções repetidas.
+    pub fn parse(text: &str) -> Self {
+        let mut document = Self::default();
+        let mut current: Option<usize> = None;
+
+        for raw_line in text.lines() {
+            let line = raw_line.trim().trim_start_matches('\u{feff}').trim();
+            if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
+                continue;
+            }
+
+            if line.starts_with('[') && line.ends_with(']') {
+                let name = line[1..line.len() - 1].trim().to_owned();
+                current = Some(
+                    match document
+                        .sections
+                        .iter()
+                        .position(|section| section.name.eq_ignore_ascii_case(&name))
+                    {
+                        Some(index) => index,
+                        None => {
+                            document.sections.push(IniSection {
+                                name,
+                                entries: Vec::new(),
+                            });
+                            document.sections.len() - 1
+                        }
+                    },
+                );
+                continue;
+            }
+
+            let Some(index) = current else {
+                continue;
+            };
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let key = key.trim();
+            if key.is_empty() {
+                continue;
+            }
+            let value = unquote(value.trim()).to_owned();
+            document.sections[index]
+                .entries
+                .push((key.to_owned(), value));
+        }
+
+        document
+    }
+
+    /// Devolve a secção com o nome dado (sem distinguir maiúsculas/minúsculas).
+    pub fn section(&self, name: &str) -> Option<&IniSection> {
+        self.sections
+            .iter()
+            .find(|section| section.name.eq_ignore_ascii_case(name))
+    }
+}
 
 /// Valores relevantes da secção `[Storage]` de `windhawk.ini`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -20,35 +115,16 @@ pub struct WindhawkIni {
 
 /// Interpreta o texto de `windhawk.ini`.
 ///
-/// O parser é minimalista: só considera a secção `[Storage]`, aceita nomes de
-/// secção/chave sem distinguir maiúsculas/minúsculas, ignora linhas vazias e
-/// comentários iniciados por `;` ou `#`, e remove aspas envolventes dos valores.
+/// Usa o parser INI genérico e só considera a secção `[Storage]`.
 pub fn parse_windhawk_ini(text: &str) -> WindhawkIni {
+    let document = IniDocument::parse(text);
     let mut ini = WindhawkIni::default();
-    let mut in_storage = false;
+    let Some(storage) = document.section("Storage") else {
+        return ini;
+    };
 
-    for raw_line in text.lines() {
-        let line = raw_line.trim().trim_start_matches('\u{feff}').trim();
-        if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
-            continue;
-        }
-
-        if line.starts_with('[') && line.ends_with(']') {
-            let name = line[1..line.len() - 1].trim();
-            in_storage = name.eq_ignore_ascii_case("Storage");
-            continue;
-        }
-
-        if !in_storage {
-            continue;
-        }
-
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
-        let key = key.trim();
-        let value = unquote(value.trim());
-
+    for (key, value) in &storage.entries {
+        let value = value.as_str();
         match key.to_ascii_lowercase().as_str() {
             "portable" => {
                 ini.portable = match value.to_ascii_lowercase().as_str() {
@@ -243,6 +319,237 @@ pub fn detect_installation() -> WindhawkStatus {
     detect_installation_in(&candidates)
 }
 
+/// Mod Windhawk lido read-only do armazenamento (INI portátil ou registo).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindhawkMod {
+    pub id: String,
+    pub disabled: bool,
+    pub version: Option<String>,
+    pub library_file: Option<String>,
+}
+
+/// Valor de uma definição de mod Windhawk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WindhawkSettingValue {
+    Text(String),
+    Integer(i64),
+}
+
+fn parse_ini_bool(value: &str) -> bool {
+    matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true")
+}
+
+fn mod_from_document(id: &str, document: &IniDocument) -> WindhawkMod {
+    let section = document.section("Mod");
+    let disabled = section
+        .and_then(|section| section.get("Disabled"))
+        .map(parse_ini_bool)
+        .unwrap_or(false);
+    let version = section
+        .and_then(|section| section.get("Version"))
+        .and_then(non_empty);
+    let library_file = section
+        .and_then(|section| section.get("LibraryFileName"))
+        .and_then(non_empty);
+    WindhawkMod {
+        id: id.to_owned(),
+        disabled,
+        version,
+        library_file,
+    }
+}
+
+fn registry_base(registry_key: Option<&str>) -> String {
+    registry_key
+        .map(|key| key.trim().trim_matches('\\'))
+        .filter(|key| !key.is_empty())
+        .unwrap_or("SOFTWARE\\Windhawk")
+        .to_owned()
+}
+
+fn registry_text_value(value: &RegistryValue) -> Option<String> {
+    match value {
+        RegistryValue::Text(text) => non_empty(text),
+        RegistryValue::Dword(number) => Some(number.to_string()),
+    }
+}
+
+fn mod_from_registry_values(id: &str, values: &[(String, RegistryValue)]) -> WindhawkMod {
+    let find = |name: &str| {
+        values
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value)
+    };
+    let disabled = match find("Disabled") {
+        Some(RegistryValue::Dword(value)) => *value != 0,
+        Some(RegistryValue::Text(text)) => parse_ini_bool(text),
+        None => false,
+    };
+    let version = find("Version").and_then(registry_text_value);
+    let library_file = find("LibraryFileName").and_then(registry_text_value);
+    WindhawkMod {
+        id: id.to_owned(),
+        disabled,
+        version,
+        library_file,
+    }
+}
+
+/// Lista os mods instalados no Windhawk, sem escrever nem elevar.
+///
+/// - `NotInstalled` -> vazio;
+/// - portátil -> `<app_data>\Engine\Mods\*.ini`;
+/// - registo -> subchaves de `HKLM\<registry_key ou SOFTWARE\Windhawk>\Engine\Mods`.
+///
+/// O resultado é ordenado por `id`.
+pub fn list_mods(status: &WindhawkStatus) -> Vec<WindhawkMod> {
+    match status {
+        WindhawkStatus::NotInstalled => Vec::new(),
+        WindhawkStatus::Installed {
+            portable: true,
+            app_data_path: Some(app_data),
+            ..
+        } => {
+            let mods_dir = app_data.join("Engine").join("Mods");
+            let Ok(entries) = std::fs::read_dir(&mods_dir) else {
+                return Vec::new();
+            };
+            let mut mods = Vec::new();
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if !path.is_file() {
+                    continue;
+                }
+                let is_ini = path
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("ini"));
+                if !is_ini {
+                    continue;
+                }
+                let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) else {
+                    continue;
+                };
+                let Ok(bytes) = std::fs::read(&path) else {
+                    continue;
+                };
+                let Ok(text) = decode_ini_bytes(&bytes) else {
+                    continue;
+                };
+                let document = IniDocument::parse(&text);
+                mods.push(mod_from_document(id, &document));
+            }
+            mods.sort_by(|left, right| left.id.cmp(&right.id));
+            mods
+        }
+        WindhawkStatus::Installed {
+            portable: true,
+            app_data_path: None,
+            ..
+        } => Vec::new(),
+        WindhawkStatus::Installed {
+            portable: false,
+            registry_key,
+            ..
+        } => {
+            let root = format!("{}\\Engine\\Mods", registry_base(registry_key.as_deref()));
+            let Ok(ids) = hklm_enum_subkeys(&root) else {
+                return Vec::new();
+            };
+            let mut mods = Vec::new();
+            for id in ids {
+                let Ok(values) = hklm_read_values(&format!("{root}\\{id}")) else {
+                    continue;
+                };
+                mods.push(mod_from_registry_values(&id, &values));
+            }
+            mods.sort_by(|left, right| left.id.cmp(&right.id));
+            mods
+        }
+    }
+}
+
+fn is_valid_mod_id(mod_id: &str) -> bool {
+    if mod_id.is_empty() || mod_id == "." || mod_id.contains("..") {
+        return false;
+    }
+    !mod_id
+        .chars()
+        .any(|character| matches!(character, '/' | '\\' | ':' | '\0') || character.is_control())
+}
+
+/// Lê as definições de um mod Windhawk, sem escrever nem elevar.
+///
+/// Um `mod_id` inválido (vazio, com separadores de caminho ou `..`) devolve um
+/// mapa vazio.
+pub fn read_mod_settings(
+    status: &WindhawkStatus,
+    mod_id: &str,
+) -> BTreeMap<String, WindhawkSettingValue> {
+    let mut settings = BTreeMap::new();
+    if !is_valid_mod_id(mod_id) {
+        return settings;
+    }
+
+    match status {
+        WindhawkStatus::NotInstalled => settings,
+        WindhawkStatus::Installed {
+            portable: true,
+            app_data_path: Some(app_data),
+            ..
+        } => {
+            let path = app_data
+                .join("Engine")
+                .join("Mods")
+                .join(format!("{mod_id}.ini"));
+            let Ok(bytes) = std::fs::read(&path) else {
+                return settings;
+            };
+            let Ok(text) = decode_ini_bytes(&bytes) else {
+                return settings;
+            };
+            let document = IniDocument::parse(&text);
+            if let Some(section) = document.section("Settings") {
+                for (key, value) in &section.entries {
+                    settings
+                        .entry(key.clone())
+                        .or_insert_with(|| WindhawkSettingValue::Text(value.clone()));
+                }
+            }
+            settings
+        }
+        WindhawkStatus::Installed {
+            portable: true,
+            app_data_path: None,
+            ..
+        } => settings,
+        WindhawkStatus::Installed {
+            portable: false,
+            registry_key,
+            ..
+        } => {
+            let subkey = format!(
+                "{}\\Engine\\Mods\\{mod_id}\\Settings",
+                registry_base(registry_key.as_deref())
+            );
+            let Ok(values) = hklm_read_values(&subkey) else {
+                return settings;
+            };
+            for (name, value) in values {
+                let converted = match value {
+                    RegistryValue::Text(text) => WindhawkSettingValue::Text(text),
+                    RegistryValue::Dword(number) => {
+                        WindhawkSettingValue::Integer(i64::from(number))
+                    }
+                };
+                settings.entry(name).or_insert(converted);
+            }
+            settings
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -412,5 +719,110 @@ mod tests {
         assert_eq!(detect_installation_in(&[]), WindhawkStatus::NotInstalled);
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    fn portable_status(tmp: &Path) -> WindhawkStatus {
+        WindhawkStatus::Installed {
+            root: tmp.to_path_buf(),
+            portable: true,
+            app_data_path: Some(tmp.to_path_buf()),
+            registry_key: None,
+            ini: WindhawkIni::default(),
+        }
+    }
+
+    #[test]
+    fn parses_generic_ini_sections_case_insensitively() {
+        let document =
+            IniDocument::parse("[Mod]\nDisabled=0\nVersion=1.2\n[Settings]\ntheme=dark\n");
+        let section = document.section("mod").unwrap();
+        assert_eq!(section.get("disabled"), Some("0"));
+        assert_eq!(section.get("VERSION"), Some("1.2"));
+        let settings = document.section("SETTINGS").unwrap();
+        assert_eq!(settings.get("Theme"), Some("dark"));
+        assert!(document.section("missing").is_none());
+    }
+
+    #[test]
+    fn lists_portable_mods_and_reads_settings() {
+        let tmp = temp_root("portable-mods");
+        let mods_dir = tmp.join("Engine").join("Mods");
+        std::fs::create_dir_all(&mods_dir).unwrap();
+        std::fs::write(
+            mods_dir.join("alpha.ini"),
+            "[Mod]\nDisabled=0\nVersion=1.2\nLibraryFileName=alpha.dll\n[Settings]\ntheme=dark\n",
+        )
+        .unwrap();
+        std::fs::write(mods_dir.join("beta.ini"), "[Mod]\nDisabled=1\n").unwrap();
+
+        let status = portable_status(&tmp);
+        let mods = list_mods(&status);
+        assert_eq!(
+            mods,
+            vec![
+                WindhawkMod {
+                    id: "alpha".to_owned(),
+                    disabled: false,
+                    version: Some("1.2".to_owned()),
+                    library_file: Some("alpha.dll".to_owned()),
+                },
+                WindhawkMod {
+                    id: "beta".to_owned(),
+                    disabled: true,
+                    version: None,
+                    library_file: None,
+                },
+            ]
+        );
+
+        let settings = read_mod_settings(&status, "alpha");
+        assert_eq!(settings.len(), 1);
+        assert_eq!(
+            settings.get("theme"),
+            Some(&WindhawkSettingValue::Text("dark".to_owned()))
+        );
+        assert!(read_mod_settings(&status, "beta").is_empty());
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn not_installed_and_invalid_mod_ids_return_empty() {
+        assert!(list_mods(&WindhawkStatus::NotInstalled).is_empty());
+        assert!(read_mod_settings(&WindhawkStatus::NotInstalled, "alpha").is_empty());
+
+        let tmp = temp_root("invalid-mods");
+        let mods_dir = tmp.join("Engine").join("Mods");
+        std::fs::create_dir_all(&mods_dir).unwrap();
+        std::fs::write(mods_dir.join("alpha.ini"), "[Settings]\ntheme=dark\n").unwrap();
+        let status = portable_status(&tmp);
+        assert!(read_mod_settings(&status, "..\\x").is_empty());
+        assert!(read_mod_settings(&status, "a/b").is_empty());
+        assert!(read_mod_settings(&status, "").is_empty());
+        assert!(!read_mod_settings(&status, "alpha").is_empty());
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn missing_registry_paths_return_empty_without_panicking() {
+        use paperpc_platform_windows::system::{hklm_enum_subkeys, hklm_read_values};
+
+        let missing = "SOFTWARE\\PaperPC-Teste-Nao-Existe-9f3c\\Engine\\Mods";
+        assert!(hklm_enum_subkeys(missing).unwrap().is_empty());
+        assert!(hklm_read_values(&format!("{missing}\\alpha\\Settings"))
+            .unwrap()
+            .is_empty());
+
+        let status = WindhawkStatus::Installed {
+            root: PathBuf::from("C:\\Windhawk"),
+            portable: false,
+            app_data_path: None,
+            registry_key: Some("SOFTWARE\\PaperPC-Teste-Nao-Existe-9f3c".to_owned()),
+            ini: WindhawkIni::default(),
+        };
+        assert!(list_mods(&status).is_empty());
+        assert!(read_mod_settings(&status, "alpha").is_empty());
     }
 }
