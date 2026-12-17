@@ -34,6 +34,7 @@ mod repkg;
 mod ui;
 mod wallpaper;
 mod wallpaper_library;
+mod windhawk_catalog;
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {

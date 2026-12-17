@@ -1,0 +1,414 @@
+[
+  {
+    "id": "windows-11-taskbar-styler",
+    "name": "Windows 11 Taskbar Styler",
+    "version": "1.11.2",
+    "author": "m417z",
+    "license": "GPL-3.0",
+    "license_source": "código-fonte oficial (comentário)",
+    "description": "Customize the taskbar with themes contributed by others or create your own",
+    "github": "https://github.com/m417z",
+    "homepage": "https://m417z.com/",
+    "include": [
+      "explorer.exe"
+    ],
+    "architecture": [
+      "x86-64"
+    ],
+    "users": 1206118,
+    "rating": 9,
+    "page_url": "https://mods.windhawk.net/mods/windows-11-taskbar-styler",
+    "source_url": "https://mods.windhawk.net/mods/windows-11-taskbar-styler/1.11.2.wh.cpp"
+  },
+  {
+    "id": "windows-11-start-menu-styler",
+    "name": "Windows 11 Start Menu Styler",
+    "version": "1.8",
+    "author": "m417z",
+    "license": "GPL-3.0",
+    "license_source": "código-fonte oficial (comentário)",
+    "description": "Customize the Start menu with themes contributed by others or create your own",
+    "github": "https://github.com/m417z",
+    "homepage": "https://m417z.com/",
+    "include": [
+      "StartMenuExperienceHost.exe",
+      "SearchHost.exe",
+      "SearchApp.exe"
+    ],
+    "architecture": [
+      "x86-64"
+    ],
+    "users": 1079014,
+    "rating": 9,
+    "page_url": "https://mods.windhawk.net/mods/windows-11-start-menu-styler",
+    "source_url": "https://mods.windhawk.net/mods/windows-11-start-menu-styler/1.8.wh.cpp"
+  },
+  {
+    "id": "windows-11-file-explorer-styler",
+    "name": "Windows 11 File Explorer Styler",
+    "version": "1.7.2",
+    "author": "m417z",
+    "license": "GPL-3.0",
+    "license_source": "código-fonte oficial (comentário)",
+    "description": "Customize the File Explorer with themes contributed by others or create your own",
+    "github": "https://github.com/m417z",
+    "homepage": "https://m417z.com/",
+    "include": [
+      "explorer.exe"
+    ],
+    "architecture": [
+      "x86-64"
+    ],
+    "users": 398725,
+    "rating": 9,
+    "page_url": "https://mods.windhawk.net/mods/windows-11-file-explorer-styler",
+    "source_url": "https://mods.windhawk.net/mods/windows-11-file-explorer-styler/1.7.2.wh.cpp"
+  },
+  {
+    "id": "windows-11-notification-center-styler",
+    "name": "Windows 11 Notification Center Styler",
+    "version": "1.8",
+    "author": "m417z",
+    "license": "GPL-3.0",
+    "license_source": "código-fonte oficial (comentário)",
+    "description": "Customize the Notification Center and Action Center with themes contributed by others or create your own",
+    "github": "https://github.com/m417z",
+    "homepage": "https://m417z.com/",
+    "include": [
+      "ShellExperienceHost.exe",
+      "ShellHost.exe"
+    ],
+    "architecture": [
+      "x86-64"
+    ],
+    "users": 665672,
+    "rating": 9,
+    "page_url": "https://mods.windhawk.net/mods/windows-11-notification-center-styler",
+    "source_url": "https://mods.windhawk.net/mods/windows-11-notification-center-styler/1.8.wh.cpp"
+  },
+  {
+    "id": "macos-widgets",
+    "name": "MacOS Widgets",
+    "version": "1.0.0",
+    "author": "Thiago Silva",
+    "license": "GPL-3.0",
+    "license_source": "catálogo oficial",
+    "description": "macOS 27-style Liquid Glass desktop widgets, running in their own process (not inside Explorer)",
+    "github": "https://github.com/brideinflame-rgb",
+    "homepage": "https://github.com/brideinflame-rgb/Mac-OS-Widgets",
+    "include": [
+      "windhawk.exe"
+    ],
+    "architecture": [],
+    "users": 2460,
+    "rating": 9,
+    "page_url": "https://mods.windhawk.net/mods/macos-widgets",
+    "source_url": "https://mods.windhawk.net/mods/macos-widgets/1.0.0.wh.cpp"
+  },
+  {
+    "id": "taskbar-icon-size",
+    "name": "Taskbar height and icon size",
+    "version": "1.3.11",
+    "author": "m417z",
+    "license": "GPL-3.0",
+    "license_source": "código-fonte oficial (comentário)",
+    "description": "Control the taskbar height and icon size, improve icon quality (Windows 11 only)",
+    "github": "https://github.com/m417z",
+    "homepage": "https://m417z.com/",
+    "include": [
+      "explorer.exe"
+    ],
+    "architecture": [
+      "x86-64"
+    ],
+    "users": 337497,
+    "rating": 9,
+    "page_url": "https://mods.windhawk.net/mods/taskbar-icon-size",
+    "source_url": "https://mods.windhawk.net/mods/taskbar-icon-size/1.3.11.wh.cpp"
+  },
+  {
+    "id": "taskbar-clock-customization",
+    "name": "Taskbar Clock Customization",
+    "version": "1.8.1",
+    "author": "m417z",
+    "license": "GPL-3.0",
+    "license_source": "código-fonte oficial (comentário)",
+    "description": "Custom date/time format, news feed, weather, performance metrics (upload/download speed, CPU, RAM, GPU, battery), media player info, custom fonts and colors, and more",
+    "github": "https://github.com/m417z",
+    "homepage": "https://m417z.com/",
+    "include": [
+      "explorer.exe"
+    ],
+    "architecture": [
+      "x86-64"
+    ],
+    "users": 129316,
+    "rating": 10,
+    "page_url": "https://mods.windhawk.net/mods/taskbar-clock-customization",
+    "source_url": "https://mods.windhawk.net/mods/taskbar-clock-customization/1.8.1.wh.cpp"
+  },
+  {
+    "id": "taskbar-labels",
+    "name": "Taskbar Labels for Windows 11",
+    "version": "1.6.1",
+    "author": "m417z",
+    "license": "GPL-3.0",
+    "license_source": "código-fonte oficial (comentário)",
+    "description": "Customize text labels and combining for running programs on the taskbar (Windows 11 only)",
+    "github": "https://github.com/m417z",
+    "homepage": "https://m417z.com/",
+    "include": [
+      "explorer.exe"
+    ],
+    "architecture": [
+      "x86-64"
+    ],
+    "users": 38534,
+    "rating": 10,
+    "page_url": "https://mods.windhawk.net/mods/taskbar-labels",
+    "source_url": "https://mods.windhawk.net/mods/taskbar-labels/1.6.1.wh.cpp"
+  },
+  {
+    "id": "taskbar-vertical",
+    "name": "Vertical Taskbar for Windows 11",
+    "version": "1.5.1",
+    "author": "m417z",
+    "license": "GPL-3.0",
+    "license_source": "código-fonte oficial (comentário)",
+    "description": "Finally, the missing vertical taskbar option for Windows 11! Move the taskbar to the left or right side of the screen.",
+    "github": "https://github.com/m417z",
+    "homepage": "https://m417z.com/",
+    "include": [
+      "explorer.exe",
+      "StartMenuExperienceHost.exe",
+      "ShellExperienceHost.exe",
+      "ShellHost.exe"
+    ],
+    "architecture": [
+      "x86-64"
+    ],
+    "users": 16807,
+    "rating": 9,
+    "page_url": "https://mods.windhawk.net/mods/taskbar-vertical",
+    "source_url": "https://mods.windhawk.net/mods/taskbar-vertical/1.5.1.wh.cpp"
+  },
+  {
+    "id": "alt-tab-flip-3d",
+    "name": "Alt+Tab Flip 3D",
+    "version": "1.8.0",
+    "author": "caliberda",
+    "license": "MIT",
+    "license_source": "catálogo oficial",
+    "description": "Replaces Alt+Tab with fluid switchers of live windows, from the Windows Vista Flip 3D stack to Cover Flow, a radial wheel and more",
+    "github": "https://github.com/cesarkali",
+    "homepage": "https://caliberda.com.br",
+    "include": [
+      "windhawk.exe",
+      "explorer.exe"
+    ],
+    "architecture": [],
+    "users": 28632,
+    "rating": 10,
+    "page_url": "https://mods.windhawk.net/mods/alt-tab-flip-3d",
+    "source_url": "https://mods.windhawk.net/mods/alt-tab-flip-3d/1.8.0.wh.cpp"
+  },
+  {
+    "id": "wobbly-windows",
+    "name": "Wobbly Windows",
+    "version": "0.115.4",
+    "author": "lalimatyus",
+    "license": "GPL-3.0-only",
+    "license_source": "catálogo oficial",
+    "description": "The classic Compiz/KDE Plasma style Wobbly Windows effect for Windows 11!",
+    "github": "https://github.com/lalimatyus",
+    "homepage": null,
+    "include": [
+      "dwm.exe"
+    ],
+    "architecture": [
+      "amd64"
+    ],
+    "users": 8566,
+    "rating": 9,
+    "page_url": "https://mods.windhawk.net/mods/wobbly-windows",
+    "source_url": "https://mods.windhawk.net/mods/wobbly-windows/0.115.4.wh.cpp"
+  },
+  {
+    "id": "winui-context-menu-animation",
+    "name": "WinUI Context Menu Animation",
+    "version": "1.0.2.1",
+    "author": "DanIsOnGit",
+    "license": "MIT",
+    "license_source": "catálogo oficial",
+    "description": "Adds WinUI-style opening and closing animations to classic Win32 context menus and, optionally, ComboBox dropdowns in Windows 11",
+    "github": "https://github.com/DanIsOnGit",
+    "homepage": null,
+    "include": [
+      "*"
+    ],
+    "architecture": [],
+    "users": 30862,
+    "rating": 9,
+    "page_url": "https://mods.windhawk.net/mods/winui-context-menu-animation",
+    "source_url": "https://mods.windhawk.net/mods/winui-context-menu-animation/1.0.2.1.wh.cpp"
+  },
+  {
+    "id": "acrylic-color-glows",
+    "name": "Acrylic Color Glows",
+    "version": "0.5.0",
+    "author": "HaVeN80",
+    "license": "GPL-3.0",
+    "license_source": "catálogo oficial",
+    "description": "Animated light effects behind selected translucent windows",
+    "github": "https://github.com/haven80",
+    "homepage": null,
+    "include": [
+      "windhawk.exe"
+    ],
+    "architecture": [],
+    "users": 2266,
+    "rating": 9,
+    "page_url": "https://mods.windhawk.net/mods/acrylic-color-glows",
+    "source_url": "https://mods.windhawk.net/mods/acrylic-color-glows/0.5.0.wh.cpp"
+  },
+  {
+    "id": "windraw",
+    "name": "WinDraw - Screen Inking & Annotation",
+    "version": "1.0.1",
+    "author": "ZainYousef",
+    "license": "MIT",
+    "license_source": "catálogo oficial",
+    "description": "All-in-one hardware-accelerated screen drawing, shapes, radial quick menu, floating toolbar, and screenshot tool for Windows.",
+    "github": "https://github.com/ZainYoussef",
+    "homepage": "https://github.com/ZainYoussef/WinDraw",
+    "include": [
+      "windhawk.exe"
+    ],
+    "architecture": [],
+    "users": 747,
+    "rating": 10,
+    "page_url": "https://mods.windhawk.net/mods/windraw",
+    "source_url": "https://mods.windhawk.net/mods/windraw/1.0.1.wh.cpp"
+  },
+  {
+    "id": "alt-drag",
+    "name": "AltDrag",
+    "version": "1.2",
+    "author": "m417z",
+    "license": "GPL-3.0",
+    "license_source": "código-fonte oficial (comentário)",
+    "description": "Move or resize any window by holding Alt and dragging it from anywhere, without having to grab the title bar or the borders",
+    "github": "https://github.com/m417z",
+    "homepage": "https://m417z.com/",
+    "include": [
+      "*"
+    ],
+    "architecture": [],
+    "users": 4078,
+    "rating": 10,
+    "page_url": "https://mods.windhawk.net/mods/alt-drag",
+    "source_url": "https://mods.windhawk.net/mods/alt-drag/1.2.wh.cpp"
+  },
+  {
+    "id": "mac-island-dock",
+    "name": "Mac Island & Dock",
+    "version": "3.5.0",
+    "author": "caliberda",
+    "license": "GPL-3.0",
+    "license_source": "catálogo oficial",
+    "description": "An island at the top of the screen like the macOS menu bar and the iPhone's Dynamic Island (clock, control center, notifications, media, tray icons), and a macOS-like dock instead of the taskbar (or the Windows taskbar, transparent or as it is)",
+    "github": "https://github.com/cesarkali",
+    "homepage": "https://island.caliberda.com.br",
+    "include": [
+      "windhawk.exe",
+      "explorer.exe"
+    ],
+    "architecture": [],
+    "users": 42071,
+    "rating": 10,
+    "page_url": "https://mods.windhawk.net/mods/mac-island-dock",
+    "source_url": "https://mods.windhawk.net/mods/mac-island-dock/3.5.0.wh.cpp"
+  },
+  {
+    "id": "macos-style-dock",
+    "name": "MacOS Style Dock",
+    "version": "1.2.7",
+    "author": "Zach Vaughn",
+    "license": "GPL-3.0",
+    "license_source": "catálogo oficial",
+    "description": "Turns the Windows 11 taskbar into a macOS-style dock with magnifying icons",
+    "github": "https://github.com/zachvdev",
+    "homepage": null,
+    "include": [
+      "explorer.exe",
+      "StartMenuExperienceHost.exe",
+      "ShellExperienceHost.exe",
+      "ShellHost.exe",
+      "SearchHost.exe"
+    ],
+    "architecture": [
+      "x86-64"
+    ],
+    "users": 7519,
+    "rating": 9,
+    "page_url": "https://mods.windhawk.net/mods/macos-style-dock",
+    "source_url": "https://mods.windhawk.net/mods/macos-style-dock/1.2.7.wh.cpp"
+  },
+  {
+    "id": "windows-animations",
+    "name": "Windows Animations",
+    "version": "1.3.7",
+    "author": "ReDrag",
+    "license": "MIT",
+    "license_source": "catálogo oficial",
+    "description": "Smooth minimize, restore, close, switch animations for windows.",
+    "github": "https://github.com/redrag2105",
+    "homepage": null,
+    "include": [
+      "*"
+    ],
+    "architecture": [],
+    "users": 177184,
+    "rating": 9,
+    "page_url": "https://mods.windhawk.net/mods/windows-animations",
+    "source_url": "https://mods.windhawk.net/mods/windows-animations/1.3.7.wh.cpp"
+  },
+  {
+    "id": "macos-minimize-animation",
+    "name": "MacOS Minimize Animation",
+    "version": "3.3.0",
+    "author": "Abdullah Masood",
+    "license": "MIT",
+    "license_source": "catálogo oficial",
+    "description": "Smooth macOS-style genie minimize, restore (open) and optional close animations for every window.",
+    "github": "https://github.com/Abdullah-Masood-05",
+    "homepage": null,
+    "include": [
+      "*"
+    ],
+    "architecture": [],
+    "users": 114653,
+    "rating": 9,
+    "page_url": "https://mods.windhawk.net/mods/macos-minimize-animation",
+    "source_url": "https://mods.windhawk.net/mods/macos-minimize-animation/3.3.0.wh.cpp"
+  },
+  {
+    "id": "dynamic-island-for-windows",
+    "name": "Dynamic Island for Windows",
+    "version": "1.4.0",
+    "author": "Himanshu",
+    "license": "MIT",
+    "license_source": "catálogo oficial",
+    "description": "A living, breathing pill overlay inspired by iPhone's Dynamic Island. Reacts to media, downloads, clipboard, battery, and more.",
+    "github": "https://github.com/devcode90",
+    "homepage": null,
+    "include": [
+      "windhawk.exe"
+    ],
+    "architecture": [],
+    "users": 110338,
+    "rating": 9,
+    "page_url": "https://mods.windhawk.net/mods/dynamic-island-for-windows",
+    "source_url": "https://mods.windhawk.net/mods/dynamic-island-for-windows/1.4.0.wh.cpp"
+  }
+]

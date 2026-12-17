@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::{
@@ -22,6 +22,7 @@ use crate::wallpaper::{is_video_path, WallpaperHost, WallpaperOptions, Wallpaper
 use crate::wallpaper_library::{
     large_preview_image, preview_image, WallpaperEntry, WallpaperLibrary,
 };
+use crate::windhawk_catalog;
 use eframe::egui::{self, Align, Color32, CornerRadius, Layout, RichText, Stroke, Vec2, Visuals};
 use paperpc_config::{
     store::{ConfigStore, ExtensionKind},
@@ -78,6 +79,7 @@ enum Page {
     Widgets,
     Plugins,
     Mods,
+    Windhawk,
     Profiles,
     Settings,
 }
@@ -89,6 +91,7 @@ impl Page {
             "widgets" => Self::Widgets,
             "plugins" => Self::Plugins,
             "mods" => Self::Mods,
+            "windhawk" => Self::Windhawk,
             "profiles" => Self::Profiles,
             "settings" => Self::Settings,
             _ => Self::Home,
@@ -102,6 +105,7 @@ impl Page {
             Self::Widgets => "widgets",
             Self::Plugins => "plugins",
             Self::Mods => "mods",
+            Self::Windhawk => "windhawk",
             Self::Profiles => "profiles",
             Self::Settings => "settings",
         }
@@ -313,11 +317,17 @@ struct SettingsApp {
     profile_import: Option<profiles::PpcArchive>,
     windhawk_status: Option<crate::modifications::WindhawkStatus>,
     windhawk_mods: Vec<crate::modifications::WindhawkMod>,
-    windhawk_search: String,
-    windhawk_filter: u8,
-    windhawk_warning: Option<String>,
-    selected_windhawk_mod: Option<String>,
-    windhawk_mod_settings: BTreeMap<String, crate::modifications::WindhawkSettingValue>,
+    windhawk_catalog: Vec<windhawk_catalog::CuratedMod>,
+    windhawk_catalog_cache: Option<windhawk_catalog::CatalogCache>,
+    windhawk_catalog_fetch: Option<mpsc::Receiver<Result<windhawk_catalog::CatalogCache, String>>>,
+    windhawk_catalog_status: Option<String>,
+    windhawk_catalog_error: Option<String>,
+    windhawk_catalog_search: String,
+    windhawk_catalog_filter: u8,
+    windhawk_selected_curated: Option<String>,
+    windhawk_operation_confirm: Option<(windhawk_catalog::Operation, String)>,
+    windhawk_operation_notice: Option<String>,
+    windhawk_operation_log: Vec<String>,
     theme_yaml_text: String,
     theme_yaml_name: Option<String>,
     theme_yaml_error: Option<String>,
@@ -355,6 +365,8 @@ impl SettingsApp {
             .first()
             .map(|entry| entry.id.clone());
         let mods_state = paperpc_mods::load(&settings_path);
+        let windhawk_catalog_cache = windhawk_catalog::load_catalog_cache(&settings_path);
+        let windhawk_catalog = windhawk_catalog::curated_mods();
         let mut app = Self {
             store: ConfigStore::new(store_path),
             settings_path,
@@ -408,11 +420,17 @@ impl SettingsApp {
             profile_import: None,
             windhawk_status: None,
             windhawk_mods: Vec::new(),
-            windhawk_search: String::new(),
-            windhawk_filter: 0,
-            windhawk_warning: None,
-            selected_windhawk_mod: None,
-            windhawk_mod_settings: BTreeMap::new(),
+            windhawk_catalog,
+            windhawk_catalog_cache,
+            windhawk_catalog_fetch: None,
+            windhawk_catalog_status: None,
+            windhawk_catalog_error: None,
+            windhawk_catalog_search: String::new(),
+            windhawk_catalog_filter: 0,
+            windhawk_selected_curated: None,
+            windhawk_operation_confirm: None,
+            windhawk_operation_notice: None,
+            windhawk_operation_log: Vec::new(),
             theme_yaml_text: String::new(),
             theme_yaml_name: None,
             theme_yaml_error: None,
@@ -1298,6 +1316,7 @@ impl SettingsApp {
                 (Page::Widgets, UiIcon::Grid, "Widgets"),
                 (Page::Plugins, UiIcon::Plugins, "Plugins"),
                 (Page::Mods, UiIcon::Mods, "Mods"),
+                (Page::Windhawk, UiIcon::Mods, "Windhawk"),
                 (Page::Profiles, UiIcon::Users, self.tr("Perfis", "Profiles")),
                 (
                     Page::Settings,
@@ -1522,7 +1541,7 @@ impl SettingsApp {
                 }
             }
         };
-        let mut refresh_windhawk = false;
+        let mut open_windhawk_page = false;
         card_frame(tint).show(ui, |ui| {
             ui.label(
                 RichText::new(if en {
@@ -1570,17 +1589,17 @@ impl SettingsApp {
             ui.label(
                 RichText::new(if settings.modifications_enabled {
                     if en {
-                        "Modifications enabled — Windhawk integration will be configured here."
+                        "Modifications enabled - use the Windhawk page to manage mods; every operation still requires explicit confirmation."
                     } else {
-                        "Modificações ativadas — integração Windhawk será configurada aqui."
+                        "Modificações ativadas - usa a página Windhawk para gerir mods; cada operação continua a exigir confirmação explícita."
                     }
                 } else if en {
                     "Modifications disabled (project rule: no hooks by default)"
                 } else {
                     "Modificações desativadas (regra do projeto: sem hooks por omissão)"
                 })
-                .size(11.0)
-                .color(Color32::from_rgb(151, 172, 197)),
+                    .size(11.0)
+                    .color(Color32::from_rgb(151, 172, 197)),
             );
             ui.add_space(4.0);
             ui.label(
@@ -1597,492 +1616,44 @@ impl SettingsApp {
                 ui.add_space(8.0);
                 ui.label(
                     RichText::new(if en {
-                        "Hooking mods (Windhawk)"
+                        format!(
+                            "{} mod(s) installed in Windhawk (read-only inventory).",
+                            self.windhawk_mods.len()
+                        )
                     } else {
-                        "Mods de hooking (Windhawk)"
+                        format!(
+                            "{} mod(s) instalados no Windhawk (inventário só de leitura).",
+                            self.windhawk_mods.len()
+                        )
                     })
-                    .size(13.0)
-                    .strong(),
+                    .size(11.0)
+                    .color(Color32::from_rgb(163, 181, 203)),
                 );
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.label(if en { "Search" } else { "Pesquisar" });
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.windhawk_search)
-                            .desired_width(150.0)
-                            .hint_text("ID"),
-                    );
-                    ui.add_space(8.0);
-                    let filter_label = match (self.windhawk_filter, en) {
-                        (1, false) => "Ativados",
-                        (1, true) => "Enabled",
-                        (2, false) => "Desativados",
-                        (2, true) => "Disabled",
-                        (_, false) => "Todos",
-                        (_, true) => "All",
-                    };
-                    egui::ComboBox::from_id_salt("windhawk-mod-filter")
-                        .selected_text(filter_label)
-                        .width(120.0)
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(
-                                &mut self.windhawk_filter,
-                                0,
-                                if en { "All" } else { "Todos" },
-                            );
-                            ui.selectable_value(
-                                &mut self.windhawk_filter,
-                                1,
-                                if en { "Enabled" } else { "Ativados" },
-                            );
-                            ui.selectable_value(
-                                &mut self.windhawk_filter,
-                                2,
-                                if en { "Disabled" } else { "Desativados" },
-                            );
-                        });
-                    if action_button(ui, UiIcon::Mods, if en { "Refresh" } else { "Atualizar" })
-                        .clicked()
-                    {
-                        refresh_windhawk = true;
-                    }
-                });
-                let query = self.windhawk_search.trim().to_lowercase();
-                let filter = self.windhawk_filter;
-                let mods: Vec<crate::modifications::WindhawkMod> = self
-                    .windhawk_mods
-                    .iter()
-                    .filter(|entry| {
-                        (query.is_empty() || entry.id.to_lowercase().contains(&query))
-                            && match filter {
-                                1 => !entry.disabled,
-                                2 => entry.disabled,
-                                _ => true,
-                            }
-                    })
-                    .cloned()
-                    .collect();
-                ui.add_space(4.0);
                 ui.label(
                     RichText::new(if en {
-                        format!(
-                            "{} mod(s) shown of {} installed",
-                            mods.len(),
-                            self.windhawk_mods.len()
-                        )
+                        "Use the Windhawk page to browse the verified catalog, inspect installed mods and open Windhawk for manual operations. PaperPC does not write to Windhawk's registry or internal storage."
                     } else {
-                        format!(
-                            "{} mod(s) de {} instalados",
-                            mods.len(),
-                            self.windhawk_mods.len()
-                        )
+                        "Usa a página Windhawk para consultar o catálogo verificado, ver os mods instalados e abrir o Windhawk para operações manuais. A PaperPC não escreve no registo nem no armazenamento interno do Windhawk."
                     })
-                    .size(10.5)
-                    .color(Color32::from_rgb(145, 157, 175)),
+                    .size(11.0)
+                    .color(Color32::from_rgb(151, 172, 197)),
                 );
-                if let Some(warning) = self.windhawk_warning.clone() {
-                    ui.add_space(4.0);
-                    ui.label(
-                        RichText::new(warning)
-                            .size(11.0)
-                            .color(Color32::from_rgb(255, 150, 130)),
-                    );
-                    ui.add_space(2.0);
-                }
-                if mods.is_empty() {
-                    ui.label(
-                        RichText::new(if en {
-                            "No hooking mods match the current filter."
-                        } else {
-                            "Nenhum mod de hooking corresponde ao filtro."
-                        })
-                        .size(11.0)
-                        .color(Color32::from_rgb(151, 172, 197)),
-                    );
-                }
-                for mod_entry in mods {
-                    let selected = self
-                        .selected_windhawk_mod
-                        .as_deref()
-                        .is_some_and(|id| id == mod_entry.id);
-                    let row_frame = egui::Frame::default()
-                        .fill(if selected {
-                            Color32::from_rgb(79, 143, 247).gamma_multiply(0.18)
-                        } else {
-                            Color32::from_rgb(255, 255, 255).gamma_multiply(0.03)
-                        })
-                        .stroke(if selected {
-                            Stroke::new(1.0_f32, Color32::from_rgb(79, 143, 247))
-                        } else {
-                            Stroke::NONE
-                        })
-                        .corner_radius(CornerRadius::same(6))
-                        .inner_margin(egui::Margin::symmetric(8, 5));
-                    row_frame.show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            let select_label = if selected {
-                                if en {
-                                    "Selected"
-                                } else {
-                                    "Selecionado"
-                                }
-                            } else if en {
-                                "Select"
-                            } else {
-                                "Selecionar"
-                            };
-                            if action_button(ui, UiIcon::Mods, select_label).clicked() {
-                                self.selected_windhawk_mod = Some(mod_entry.id.clone());
-                                self.windhawk_mod_settings =
-                                    crate::modifications::read_mod_settings(
-                                        &windhawk_status,
-                                        &mod_entry.id,
-                                    );
-                                self.theme_yaml_error = None;
-                            }
-                            ui.label(RichText::new(&mod_entry.id).strong());
-                            if let Some(version) = &mod_entry.version {
-                                ui.label(
-                                    RichText::new(format!("v{version}"))
-                                        .size(10.5)
-                                        .color(Color32::from_rgb(145, 149, 158)),
-                                );
-                            }
-                            if mod_entry.disabled {
-                                ui.label(
-                                    RichText::new(if en { "Disabled" } else { "Desativado" })
-                                        .size(10.5)
-                                        .color(Color32::from_rgb(240, 180, 120)),
-                                );
-                            } else {
-                                ui.label(
-                                    RichText::new(if en { "Enabled" } else { "Ativado" })
-                                        .size(10.5)
-                                        .color(Color32::from_rgb(140, 210, 150)),
-                                );
-                            }
-                            let label = if mod_entry.disabled {
-                                if en { "Enable" } else { "Ativar" }
-                            } else if en {
-                                "Disable"
-                            } else {
-                                "Desativar"
-                            };
-                            if action_button(ui, UiIcon::Mods, label).clicked() {
-                                let target_enabled = mod_entry.disabled;
-                                if target_enabled && !settings.modifications_enabled {
-                                    self.windhawk_warning = Some(if en {
-                                        "Enable modifications first: accept the risk warning and turn on Modifications before enabling a mod."
-                                            .to_owned()
-                                    } else {
-                                        "Tem de aceitar o aviso de risco e ativar Modificações primeiro antes de ativar um mod."
-                                            .to_owned()
-                                    });
-                                } else {
-                                    match crate::modifications::set_mod_enabled(
-                                        &windhawk_status,
-                                        &mod_entry.id,
-                                        target_enabled,
-                                    ) {
-                                        Ok(()) => {
-                                            self.windhawk_warning = None;
-                                            self.windhawk_mods =
-                                                crate::modifications::list_mods(&windhawk_status);
-                                        }
-                                        Err(error) => {
-                                            self.windhawk_warning = Some(error);
-                                        }
-                                    }
-                                }
-                            }
-                        });
-                    });
-                }
-                if let Some(selected_mod) = self
-                    .selected_windhawk_mod
-                    .clone()
-                    .and_then(|id| self.windhawk_mods.iter().find(|entry| entry.id == id))
-                    .cloned()
+                ui.add_space(6.0);
+                if action_button(
+                    ui,
+                    UiIcon::Mods,
+                    if en {
+                        "Open Windhawk page"
+                    } else {
+                        "Abrir página Windhawk"
+                    },
+                )
+                .clicked()
                 {
-                    ui.add_space(10.0);
-                    ui.separator();
-                    ui.add_space(8.0);
-                    ui.label(
-                        RichText::new(if en {
-                            format!("Mod details: {}", selected_mod.id)
-                        } else {
-                            format!("Detalhes do mod: {}", selected_mod.id)
-                        })
-                        .size(13.0)
-                        .strong(),
-                    );
-                    ui.add_space(4.0);
-                    ui.label(
-                        RichText::new(format!(
-                            "{}: {}",
-                            if en { "ID" } else { "ID" },
-                            selected_mod.id
-                        ))
-                        .size(11.0),
-                    );
-                    ui.label(
-                        RichText::new(format!(
-                            "{}: {}",
-                            if en { "Version" } else { "Versão" },
-                            selected_mod.version.as_deref().unwrap_or("—")
-                        ))
-                        .size(11.0),
-                    );
-                    ui.label(
-                        RichText::new(format!(
-                            "{}: {}",
-                            if en { "Status" } else { "Estado" },
-                            if selected_mod.disabled {
-                                if en { "Disabled" } else { "Desativado" }
-                            } else if en {
-                                "Enabled"
-                            } else {
-                                "Ativado"
-                            }
-                        ))
-                        .size(11.0),
-                    );
-                    if let Some(library_file) = &selected_mod.library_file {
-                        ui.label(
-                            RichText::new(format!(
-                                "{}: {library_file}",
-                                if en {
-                                    "Library file"
-                                } else {
-                                    "Ficheiro de biblioteca"
-                                }
-                            ))
-                            .size(11.0),
-                        );
-                    }
-                    ui.add_space(6.0);
-                    ui.label(
-                        RichText::new(if en {
-                            "Current settings (read-only)"
-                        } else {
-                            "Definições atuais (só leitura)"
-                        })
-                        .size(12.0)
-                        .strong(),
-                    );
-                    if self.windhawk_mod_settings.is_empty() {
-                        ui.label(
-                            RichText::new(if en {
-                                "No saved settings for this mod."
-                            } else {
-                                "Não há definições guardadas para este mod."
-                            })
-                            .size(11.0)
-                            .color(Color32::from_rgb(151, 172, 197)),
-                        );
-                    } else {
-                        for (key, value) in &self.windhawk_mod_settings {
-                            ui.label(
-                                RichText::new(format!(
-                                    "{key} = {}",
-                                    crate::modifications::setting_value_preview(value, 100)
-                                ))
-                                .monospace()
-                                .size(10.5),
-                            );
-                        }
-                        if let Some(theme_key) =
-                            crate::modifications::theme_setting_key(&self.windhawk_mod_settings)
-                        {
-                            ui.label(
-                                RichText::new(if en {
-                                    format!("Theme setting key detected: {theme_key}")
-                                } else {
-                                    format!("Chave de definição de tema detetada: {theme_key}")
-                                })
-                                .size(11.0)
-                                .color(Color32::from_rgb(151, 172, 197)),
-                            );
-                        }
-                    }
-                    ui.add_space(6.0);
-                    if action_button(
-                        ui,
-                        UiIcon::Plugins,
-                        if en {
-                            "Open in Windhawk"
-                        } else {
-                            "Abrir no Windhawk"
-                        },
-                    )
-                    .on_hover_text(if en {
-                        "Opens this mod's page in Windhawk; settings are edited there. PaperPC does not run mods."
-                    } else {
-                        "Abre a página deste mod no Windhawk; a configuração é editada lá. O PaperPC não executa mods."
-                    })
-                    .clicked()
-                    {
-                        if let Err(error) =
-                            paperpc_platform_windows::system::open_windhawk_mod(&selected_mod.id)
-                        {
-                            self.windhawk_warning = Some(error);
-                        }
-                    }
-                    ui.add_space(10.0);
-                    ui.label(
-                        RichText::new(if en {
-                            "Theme / Configuration (YAML)"
-                        } else {
-                            "Tema / Configuração (YAML)"
-                        })
-                        .size(12.0)
-                        .strong(),
-                    );
-                    ui.label(
-                        RichText::new(if en {
-                            "The mod is managed in Windhawk; a theme/configuration (e.g. LayerMicaUI in YAML for the `windows-11-taskbar-styler` mod) is a mod setting value, not a PaperPC plugin."
-                        } else {
-                            "O mod é gerido no Windhawk; um tema/configuração (ex.: LayerMicaUI em YAML para o mod `windows-11-taskbar-styler`) é um valor de definição do mod, não um plugin do PaperPC."
-                        })
-                        .size(11.0)
-                        .color(Color32::from_rgb(151, 172, 197)),
-                    );
-                    ui.add_space(4.0);
-                    let steps = if en {
-                        [
-                            "1. Load the YAML file here and copy its contents.",
-                            "2. Open the mod in Windhawk (\"Open in Windhawk\").",
-                            "3. In the Settings tab, paste it into the theme field (e.g. `theme`) and save.",
-                            "4. Windhawk applies it; PaperPC does not write to Windhawk's internal storage.",
-                        ]
-                    } else {
-                        [
-                            "1. Carrega o ficheiro YAML aqui e copia o conteúdo.",
-                            "2. Abre o mod no Windhawk (\"Abrir no Windhawk\").",
-                            "3. No separador Settings, cola no campo do tema (ex.: `theme`) e guarda.",
-                            "4. O Windhawk aplica; o PaperPC não escreve no armazenamento interno do Windhawk.",
-                        ]
-                    };
-                    for step in steps {
-                        ui.label(
-                            RichText::new(step)
-                                .size(10.5)
-                                .color(Color32::from_rgb(151, 172, 197)),
-                        );
-                    }
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        if action_button(
-                            ui,
-                            UiIcon::Search,
-                            if en {
-                                "Load YAML…"
-                            } else {
-                                "Carregar YAML…"
-                            },
-                        )
-                        .clicked()
-                        {
-                            if let Some(path) =
-                                paperpc_platform_windows::system::pick_theme_file_dialog(if en {
-                                    "Choose a theme/configuration file"
-                                } else {
-                                    "Escolher ficheiro de tema/configuração"
-                                })
-                            {
-                                match crate::modifications::load_theme_file(&path) {
-                                    Ok(text) => {
-                                        self.theme_yaml_text = text;
-                                        self.theme_yaml_name = path
-                                            .file_name()
-                                            .map(|name| name.to_string_lossy().into_owned());
-                                        self.theme_yaml_error = None;
-                                    }
-                                    Err(error) => {
-                                        self.theme_yaml_error = Some(error);
-                                    }
-                                }
-                            }
-                        }
-                        if !self.theme_yaml_text.is_empty() {
-                            if action_button(
-                                ui,
-                                UiIcon::Code,
-                                if en { "Copy YAML" } else { "Copiar YAML" },
-                            )
-                            .clicked()
-                            {
-                                ui.ctx().copy_text(self.theme_yaml_text.clone());
-                            }
-                            if action_button(
-                                ui,
-                                UiIcon::Trash,
-                                if en { "Clear" } else { "Limpar" },
-                            )
-                            .clicked()
-                            {
-                                self.theme_yaml_text.clear();
-                                self.theme_yaml_name = None;
-                                self.theme_yaml_error = None;
-                            }
-                        }
-                    });
-                    if let Some(name) = &self.theme_yaml_name {
-                        ui.label(
-                            RichText::new(if en {
-                                format!("Loaded file: {name}")
-                            } else {
-                                format!("Ficheiro carregado: {name}")
-                            })
-                            .size(11.0)
-                            .color(Color32::from_rgb(140, 210, 150)),
-                        );
-                    }
-                    if let Some(error) = &self.theme_yaml_error {
-                        ui.label(
-                            RichText::new(error.as_str())
-                                .size(11.0)
-                                .color(Color32::from_rgb(255, 150, 130)),
-                        );
-                    }
-                    if !self.theme_yaml_text.is_empty() {
-                        let mut preview = self.theme_yaml_text.clone();
-                        ui.add_space(4.0);
-                        egui::ScrollArea::vertical()
-                            .id_salt("windhawk-theme-yaml-preview")
-                            .max_height(140.0)
-                            .show(ui, |ui| {
-                                ui.add_enabled(
-                                    false,
-                                    egui::TextEdit::multiline(&mut preview)
-                                        .font(egui::TextStyle::Monospace)
-                                        .desired_width(f32::INFINITY)
-                                        .desired_rows(8),
-                                );
-                            });
-                    }
+                    open_windhawk_page = true;
                 }
             }
         });
-        if refresh_windhawk {
-            let status = crate::modifications::detect_installation();
-            if matches!(
-                &status,
-                crate::modifications::WindhawkStatus::Installed { .. }
-            ) {
-                self.windhawk_mods = crate::modifications::list_mods(&status);
-            } else {
-                self.windhawk_mods.clear();
-            }
-            self.windhawk_status = Some(status);
-            self.windhawk_warning = None;
-            if let Some(selected) = &self.selected_windhawk_mod {
-                if !self.windhawk_mods.iter().any(|entry| entry.id == *selected) {
-                    self.selected_windhawk_mod = None;
-                    self.windhawk_mod_settings.clear();
-                }
-            }
-        }
         if settings != self.settings {
             let before = self.settings.clone();
             if settings.theme != self.settings.theme {
@@ -2094,6 +1665,9 @@ impl SettingsApp {
             }
             self.settings = settings;
             self.persist_settings(&before);
+        }
+        if open_windhawk_page {
+            self.set_page(Page::Windhawk);
         }
         if request_reset {
             if self.reset_confirm {
@@ -3133,6 +2707,1207 @@ impl SettingsApp {
         });
     }
 
+    fn refresh_windhawk_inventory(&mut self) -> usize {
+        let status = crate::modifications::detect_installation();
+        if matches!(
+            &status,
+            crate::modifications::WindhawkStatus::Installed { .. }
+        ) {
+            self.windhawk_mods = crate::modifications::list_mods(&status);
+        } else {
+            self.windhawk_mods.clear();
+        }
+        self.windhawk_status = Some(status);
+        self.windhawk_mods.len()
+    }
+
+    fn show_windhawk(&mut self, ui: &mut egui::Ui) {
+        use windhawk_catalog::{
+            installed_mod, installed_state, update_available, InstalledState, Operation,
+        };
+
+        let en = self.settings.is_english();
+        page_heading(
+            ui,
+            "WINDHAWK",
+            "Windhawk",
+            if en {
+                "Windhawk executes the mods. PaperPC is the discovery, read-only inventory and hand-off interface: no registry/INI writes, no injection and no mods loaded into PaperPC."
+            } else {
+                "O Windhawk executa os mods. A PaperPC é a interface de descoberta, inventário só de leitura e encaminhamento: sem escrita no registo/INI, sem injeção e sem mods carregados na PaperPC."
+            },
+            "WINDHAWK",
+        );
+        let tint = self.material.tint;
+
+        // Resultado de uma atualização de catálogo lançada em segundo plano.
+        let mut fetch_result: Option<Result<windhawk_catalog::CatalogCache, String>> = None;
+        let mut fetch_disconnected = false;
+        if let Some(receiver) = &self.windhawk_catalog_fetch {
+            match receiver.try_recv() {
+                Ok(result) => fetch_result = Some(result),
+                Err(mpsc::TryRecvError::Empty) => {
+                    ui.ctx().request_repaint_after(Duration::from_millis(150));
+                }
+                Err(mpsc::TryRecvError::Disconnected) => fetch_disconnected = true,
+            }
+        }
+        if let Some(result) = fetch_result {
+            self.windhawk_catalog_fetch = None;
+            match result {
+                Ok(cache) => {
+                    let count = cache.entries.len();
+                    let missing = windhawk_catalog::missing_curated_ids(&cache);
+                    self.windhawk_catalog_cache = Some(cache);
+                    self.windhawk_catalog_error = None;
+                    let message = if missing.is_empty() {
+                        format!(
+                            "{} {count}/{}",
+                            self.tr("Catálogo oficial atualizado:", "Official catalog updated:"),
+                            self.windhawk_catalog.len()
+                        )
+                    } else {
+                        format!(
+                            "{} {count}/{}; {}: {}",
+                            self.tr("Catálogo oficial atualizado:", "Official catalog updated:"),
+                            self.windhawk_catalog.len(),
+                            self.tr("ausentes no catálogo", "missing from catalog"),
+                            missing.join(", ")
+                        )
+                    };
+                    self.windhawk_catalog_status = Some(message.clone());
+                    self.windhawk_operation_log.push(message);
+                }
+                Err(error) => {
+                    self.windhawk_catalog_status = None;
+                    self.windhawk_catalog_error = Some(error.clone());
+                    self.windhawk_operation_notice = Some(format!(
+                        "{}: {error}",
+                        self.tr("Falha no catálogo", "Catalog failure")
+                    ));
+                }
+            }
+        }
+        if fetch_disconnected {
+            self.windhawk_catalog_fetch = None;
+            self.windhawk_catalog_error = Some(
+                self.tr(
+                    "A atualização do catálogo foi interrompida inesperadamente.",
+                    "The catalog update was interrupted unexpectedly.",
+                )
+                .to_owned(),
+            );
+        }
+
+        if self.windhawk_status.is_none() {
+            self.refresh_windhawk_inventory();
+        }
+        let status = self
+            .windhawk_status
+            .clone()
+            .unwrap_or(crate::modifications::WindhawkStatus::NotInstalled);
+        let installed = self.windhawk_mods.clone();
+        let cache = self.windhawk_catalog_cache.clone();
+        let modifications_enabled = self.settings.modifications_enabled;
+
+        let mut start_catalog_fetch = false;
+        let mut cancel_catalog_fetch = false;
+        let mut refresh_inventory = false;
+        let mut select_mod: Option<String> = None;
+        let mut request_operation: Option<Operation> = None;
+        let mut confirm_operation = false;
+        let mut cancel_operation = false;
+
+        if let Some(notice) = self.windhawk_operation_notice.clone() {
+            ui.add_space(10.0);
+            egui::Frame::default()
+                .fill(Color32::from_rgba_unmultiplied(48, 101, 153, 55))
+                .stroke(Stroke::new(
+                    1.0_f32,
+                    Color32::from_rgba_unmultiplied(115, 176, 230, 75),
+                ))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(10.0)
+                .show(ui, |ui| {
+                    ui.label(RichText::new(notice).color(Color32::from_rgb(196, 216, 240)));
+                });
+        }
+
+        // Consentimento explícito por operação, com passos manuais oficiais.
+        if let Some((operation, target_id)) = self.windhawk_operation_confirm.clone() {
+            if let Some(target) = self
+                .windhawk_catalog
+                .iter()
+                .find(|candidate| candidate.id == target_id)
+                .cloned()
+            {
+                ui.add_space(10.0);
+                let mut confirmed = false;
+                let mut cancelled = false;
+                egui::Frame::default()
+                    .fill(Color32::from_rgba_unmultiplied(120, 68, 24, 80))
+                    .stroke(Stroke::new(1.0_f32, Color32::from_rgb(214, 143, 76)))
+                    .corner_radius(CornerRadius::same(10))
+                    .inner_margin(14.0)
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(operation.title(en, &target.name))
+                                .size(14.0)
+                                .strong()
+                                .color(Color32::from_rgb(255, 214, 170)),
+                        );
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new(operation.consent_warning(en, &target.id))
+                                .size(11.0)
+                                .color(Color32::from_rgb(255, 205, 160)),
+                        );
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new(if en {
+                                "Manual steps in Windhawk (PaperPC does not perform the operation):"
+                            } else {
+                                "Passos manuais no Windhawk (a PaperPC não executa a operação):"
+                            })
+                            .size(11.0)
+                            .strong(),
+                        );
+                        for step in operation.manual_steps(en, &target.id) {
+                            ui.label(
+                                RichText::new(step)
+                                    .size(10.5)
+                                    .color(Color32::from_rgb(205, 216, 232)),
+                            );
+                        }
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if action_button(
+                                ui,
+                                UiIcon::Mods,
+                                if en {
+                                    "Confirm and open Windhawk"
+                                } else {
+                                    "Confirmar e abrir Windhawk"
+                                },
+                            )
+                            .clicked()
+                            {
+                                confirmed = true;
+                            }
+                            if action_button(
+                                ui,
+                                UiIcon::Trash,
+                                if en { "Cancel" } else { "Cancelar" },
+                            )
+                            .clicked()
+                            {
+                                cancelled = true;
+                            }
+                        });
+                    });
+                if confirmed {
+                    confirm_operation = true;
+                }
+                if cancelled {
+                    cancel_operation = true;
+                }
+            } else {
+                self.windhawk_operation_confirm = None;
+            }
+        }
+
+        // 1. Estado e inventário read-only.
+        ui.add_space(14.0);
+        card_frame(tint).show(ui, |ui| {
+            section_title(
+                ui,
+                UiIcon::Mods,
+                self.tr("Estado do Windhawk", "Windhawk status"),
+            );
+            ui.add_space(6.0);
+            let status_line = match &status {
+                crate::modifications::WindhawkStatus::Installed { root, portable, .. } => {
+                    if en {
+                        format!(
+                            "Windhawk detected at {} ({}). Engine version/path: {}",
+                            root.display(),
+                            if *portable { "portable" } else { "registry" },
+                            match &status {
+                                crate::modifications::WindhawkStatus::Installed { ini, .. } => ini
+                                    .engine_path
+                                    .as_deref()
+                                    .unwrap_or("—"),
+                                _ => "—",
+                            }
+                        )
+                    } else {
+                        format!(
+                            "Windhawk detetado em {} ({}). Versão/caminho do motor: {}",
+                            root.display(),
+                            if *portable { "portátil" } else { "registo" },
+                            match &status {
+                                crate::modifications::WindhawkStatus::Installed { ini, .. } => ini
+                                    .engine_path
+                                    .as_deref()
+                                    .unwrap_or("—"),
+                                _ => "—",
+                            }
+                        )
+                    }
+                }
+                crate::modifications::WindhawkStatus::NotInstalled => self
+                    .tr(
+                        "Windhawk não detetado. Instala o Windhawk (GPL-3.0) separadamente; a PaperPC não o redistribui nem executa mods.",
+                        "Windhawk not detected. Install Windhawk (GPL-3.0) separately; PaperPC does not redistribute it or run mods.",
+                    )
+                    .to_owned(),
+            };
+            ui.label(
+                RichText::new(status_line)
+                    .size(11.0)
+                    .color(Color32::from_rgb(186, 196, 210)),
+            );
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(if en {
+                    format!(
+                        "Read-only local inventory: {} mod(s) installed. Windhawk executes the mods; PaperPC does not inject code, hook processes or load mods into its own processes.",
+                        installed.len()
+                    )
+                } else {
+                    format!(
+                        "Inventário local só de leitura: {} mod(s) instalados. O Windhawk executa os mods; a PaperPC não injeta código, não faz hooks em processos nem carrega mods nos seus processos.",
+                        installed.len()
+                    )
+                })
+                .size(11.0)
+                .color(Color32::from_rgb(151, 172, 197)),
+            );
+            ui.add_space(6.0);
+            if action_button(
+                ui,
+                UiIcon::Mods,
+                self.tr("Atualizar inventário", "Refresh inventory"),
+            )
+            .clicked()
+            {
+                refresh_inventory = true;
+            }
+        });
+
+        // 2. Interface pública e limites honestos.
+        ui.add_space(12.0);
+        card_frame(tint).show(ui, |ui| {
+            section_title(
+                ui,
+                UiIcon::Info,
+                self.tr("Interface usada e limites", "Interface used and limits"),
+            );
+            ui.add_space(6.0);
+            let lines: [&str; 4] = if en {
+                [
+                    "Catalog: official endpoint https://mods.windhawk.net/catalog.json, fetched only when you click the refresh button and cached locally.",
+                    "Inventory: read-only observation of the local Windhawk installation (engine version and installed mod IDs/status); works offline for installed mods.",
+                    "Management: Windhawk 1.7.3 exposes no documented CLI/API to install, enable, configure, update or remove mods; windhawk://mods/<id> only opens a mod in Windhawk 2.0+.",
+                    "Therefore PaperPC never writes Windhawk's registry, INI or private storage. Each operation requires explicit confirmation, opens the official Windhawk app and shows the manual steps; the result is only confirmed by refreshing the read-only inventory.",
+                ]
+            } else {
+                [
+                    "Catálogo: endpoint oficial https://mods.windhawk.net/catalog.json, obtido apenas ao clicar em atualizar e guardado em cache local.",
+                    "Inventário: observação só de leitura da instalação local do Windhawk (versão do motor e IDs/estado dos mods instalados); funciona offline para mods instalados.",
+                    "Gestão: o Windhawk 1.7.3 não expõe CLI/API documentada para instalar, ativar, configurar, atualizar ou remover mods; windhawk://mods/<id> só abre um mod no Windhawk 2.0+.",
+                    "Por isso a PaperPC nunca escreve no registo, INI ou armazenamento privado do Windhawk. Cada operação exige confirmação explícita, abre a aplicação oficial Windhawk e mostra os passos manuais; o resultado só é confirmado ao atualizar o inventário read-only.",
+                ]
+            };
+            for line in lines {
+                ui.label(
+                    RichText::new(format!("• {line}"))
+                        .size(10.5)
+                        .color(Color32::from_rgb(163, 181, 203)),
+                );
+            }
+        });
+
+        // 3. Catálogo oficial (20 mods verificados).
+        ui.add_space(12.0);
+        card_frame(tint).show(ui, |ui| {
+            section_title(
+                ui,
+                UiIcon::Search,
+                self.tr("Catálogo oficial Windhawk", "Official Windhawk catalog"),
+            );
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(if en {
+                    "20 real mods verified against the official catalog and each mod's official source (ID, version, author, license, origin). Online refresh is optional and explicit; mods are never downloaded or run by PaperPC."
+                } else {
+                    "20 mods reais verificados no catálogo oficial e no código-fonte oficial de cada mod (ID, versão, autor, licença, origem). A atualização online é opcional e explícita; a PaperPC nunca descarrega nem executa os mods."
+                })
+                .size(11.0)
+                .color(Color32::from_rgb(151, 172, 197)),
+            );
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if self.windhawk_catalog_fetch.is_some() {
+                    ui.spinner();
+                    ui.label(
+                        RichText::new(self.tr(
+                            "A obter catálogo oficial…",
+                            "Fetching official catalog…",
+                        ))
+                        .size(11.0)
+                        .color(Color32::from_rgb(196, 216, 240)),
+                    );
+                    if action_button(ui, UiIcon::Trash, self.tr("Cancelar", "Cancel")).clicked() {
+                        cancel_catalog_fetch = true;
+                    }
+                } else if action_button(
+                    ui,
+                    UiIcon::Search,
+                    self.tr("Atualizar catálogo (online)", "Refresh catalog (online)"),
+                )
+                .clicked()
+                {
+                    start_catalog_fetch = true;
+                }
+                if let Some(cache) = &cache {
+                    ui.label(
+                        RichText::new(if en {
+                            format!(
+                                "Local cache: {}/{} mods",
+                                cache.entries.len(),
+                                self.windhawk_catalog.len()
+                            )
+                        } else {
+                            format!(
+                                "Cache local: {}/{} mods",
+                                cache.entries.len(),
+                                self.windhawk_catalog.len()
+                            )
+                        })
+                        .size(10.5)
+                        .color(Color32::from_rgb(145, 157, 175)),
+                    );
+                }
+            });
+            if let Some(status_text) = &self.windhawk_catalog_status {
+                ui.label(
+                    RichText::new(status_text)
+                        .size(10.5)
+                        .color(Color32::from_rgb(140, 210, 150)),
+                );
+            }
+            if let Some(error) = &self.windhawk_catalog_error {
+                ui.label(
+                    RichText::new(error)
+                        .size(11.0)
+                        .color(Color32::from_rgb(255, 150, 130)),
+                );
+            }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(self.tr("Pesquisar", "Search"));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.windhawk_catalog_search)
+                        .desired_width(180.0)
+                        .hint_text("ID, nome, autor"),
+                );
+                ui.add_space(8.0);
+                let filter_label = match (self.windhawk_catalog_filter, en) {
+                    (1, false) => "Instalados",
+                    (1, true) => "Installed",
+                    (2, false) => "Não instalados",
+                    (2, true) => "Not installed",
+                    (3, false) => "Com atualização",
+                    (3, true) => "Update available",
+                    (_, false) => "Todos",
+                    (_, true) => "All",
+                };
+                let mut selected_filter = self.windhawk_catalog_filter;
+                egui::ComboBox::from_id_salt("windhawk-curated-filter")
+                    .selected_text(filter_label)
+                    .width(150.0)
+                    .show_ui(ui, |ui| {
+                        let labels: [&str; 4] = if en {
+                            ["All", "Installed", "Not installed", "Update available"]
+                        } else {
+                            ["Todos", "Instalados", "Não instalados", "Com atualização"]
+                        };
+                        for (value, label) in labels.iter().enumerate() {
+                            ui.selectable_value(&mut selected_filter, value as u8, *label);
+                        }
+                    });
+                self.windhawk_catalog_filter = selected_filter;
+            });
+        });
+
+        // Lista filtrada.
+        let query = self.windhawk_catalog_search.trim().to_lowercase();
+        let filter = self.windhawk_catalog_filter;
+        let visible: Vec<windhawk_catalog::CuratedMod> = self
+            .windhawk_catalog
+            .iter()
+            .filter(|entry| {
+                let live = cache.as_ref().and_then(|cache| cache.live(&entry.id));
+                let name = live
+                    .map(|info| info.name.as_str())
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or(entry.name.as_str());
+                let author = live
+                    .map(|info| info.author.as_str())
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or(entry.author.as_str());
+                let version = live
+                    .map(|info| info.version.as_str())
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or(entry.version.as_str());
+                let matches_query = query.is_empty()
+                    || entry.id.to_lowercase().contains(&query)
+                    || name.to_lowercase().contains(&query)
+                    || author.to_lowercase().contains(&query);
+                let state = installed_state(&installed, &entry.id);
+                let installed_version =
+                    installed_mod(&installed, &entry.id).and_then(|item| item.version.as_deref());
+                let has_update = update_available(installed_version, version);
+                let matches_filter = match filter {
+                    1 => state != InstalledState::NotInstalled,
+                    2 => state == InstalledState::NotInstalled,
+                    3 => has_update,
+                    _ => true,
+                };
+                matches_query && matches_filter
+            })
+            .cloned()
+            .collect();
+
+        ui.add_space(12.0);
+        card_frame(tint).show(ui, |ui| {
+            ui.label(
+                RichText::new(if en {
+                    format!(
+                        "{} mod(s) shown of {} verified; {} installed in the local Windhawk inventory.",
+                        visible.len(),
+                        self.windhawk_catalog.len(),
+                        installed.len()
+                    )
+                } else {
+                    format!(
+                        "{} mod(s) mostrados de {} verificados; {} instalados no inventário local do Windhawk.",
+                        visible.len(),
+                        self.windhawk_catalog.len(),
+                        installed.len()
+                    )
+                })
+                .size(10.5)
+                .color(Color32::from_rgb(145, 157, 175)),
+            );
+            ui.add_space(4.0);
+            egui::ScrollArea::vertical()
+                .id_salt("windhawk-curated-list")
+                .max_height(300.0)
+                .show(ui, |ui| {
+                    for entry in &visible {
+                        let live = cache.as_ref().and_then(|cache| cache.live(&entry.id));
+                        let name = live
+                            .map(|info| info.name.as_str())
+                            .filter(|value| !value.is_empty())
+                            .unwrap_or(entry.name.as_str());
+                        let version = live
+                            .map(|info| info.version.as_str())
+                            .filter(|value| !value.is_empty())
+                            .unwrap_or(entry.version.as_str());
+                        let author = live
+                            .map(|info| info.author.as_str())
+                            .filter(|value| !value.is_empty())
+                            .unwrap_or(entry.author.as_str());
+                        let license = live
+                            .and_then(|info| info.license.as_deref())
+                            .filter(|value| !value.is_empty())
+                            .unwrap_or(entry.license.as_str());
+                        let state = installed_state(&installed, &entry.id);
+                        let installed_version = installed_mod(&installed, &entry.id)
+                            .and_then(|item| item.version.as_deref());
+                        let has_update = update_available(installed_version, version);
+                        let selected = self
+                            .windhawk_selected_curated
+                            .as_deref()
+                            .is_some_and(|id| id == entry.id);
+                        let row_frame = egui::Frame::default()
+                            .fill(if selected {
+                                Color32::from_rgb(79, 143, 247).gamma_multiply(0.18)
+                            } else {
+                                Color32::from_rgb(255, 255, 255).gamma_multiply(0.03)
+                            })
+                            .stroke(if selected {
+                                Stroke::new(1.0_f32, Color32::from_rgb(79, 143, 247))
+                            } else {
+                                Stroke::NONE
+                            })
+                            .corner_radius(CornerRadius::same(6))
+                            .inner_margin(egui::Margin::symmetric(8, 6));
+                        row_frame.show(ui, |ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                if action_button(
+                                    ui,
+                                    UiIcon::Mods,
+                                    if selected {
+                                        if en { "Selected" } else { "Selecionado" }
+                                    } else if en {
+                                        "Select"
+                                    } else {
+                                        "Selecionar"
+                                    },
+                                )
+                                .clicked()
+                                {
+                                    select_mod = Some(entry.id.clone());
+                                }
+                                ui.label(RichText::new(name).strong().size(12.5));
+                                ui.label(
+                                    RichText::new(format!("v{version}"))
+                                        .size(10.5)
+                                        .color(Color32::from_rgb(145, 149, 158)),
+                                );
+                                ui.label(
+                                    RichText::new(entry.id.as_str())
+                                        .monospace()
+                                        .size(10.5)
+                                        .color(Color32::from_rgb(151, 172, 197)),
+                                );
+                                status_badge(ui, state.label(en));
+                                if has_update {
+                                    status_badge(
+                                        ui,
+                                        if en {
+                                            "Update available"
+                                        } else {
+                                            "Atualização disponível"
+                                        },
+                                    );
+                                }
+                                ui.label(
+                                    RichText::new(if en {
+                                        "Windhawk runtime"
+                                    } else {
+                                        "Runtime Windhawk"
+                                    })
+                                    .size(10.0)
+                                    .color(Color32::from_rgb(151, 172, 197)),
+                                );
+                                ui.label(
+                                    RichText::new(format!("{author} · {license}"))
+                                        .size(10.0)
+                                        .color(Color32::from_rgb(145, 157, 175)),
+                                );
+                            });
+                        });
+                        ui.add_space(4.0);
+                    }
+                    if visible.is_empty() {
+                        ui.label(
+                            RichText::new(self.tr(
+                                "Nenhum mod corresponde ao filtro.",
+                                "No mod matches the filter.",
+                            ))
+                            .size(11.0)
+                            .color(Color32::from_rgb(151, 172, 197)),
+                        );
+                    }
+                });
+        });
+
+        if let Some(id) = select_mod {
+            let changed = self.windhawk_selected_curated.as_deref() != Some(id.as_str());
+            self.windhawk_selected_curated = Some(id);
+            self.windhawk_operation_confirm = None;
+            if changed {
+                self.theme_yaml_text.clear();
+                self.theme_yaml_name = None;
+                self.theme_yaml_error = None;
+            }
+        }
+
+        // 4. Detalhes e operações manuais com consentimento.
+        let selected = self
+            .windhawk_selected_curated
+            .as_deref()
+            .and_then(|id| self.windhawk_catalog.iter().find(|entry| entry.id == id))
+            .cloned();
+        if let Some(entry) = selected {
+            let live = cache
+                .as_ref()
+                .and_then(|cache| cache.live(&entry.id))
+                .cloned();
+            let name = live
+                .as_ref()
+                .map(|info| info.name.as_str())
+                .filter(|value| !value.is_empty())
+                .unwrap_or(entry.name.as_str())
+                .to_owned();
+            let version = live
+                .as_ref()
+                .map(|info| info.version.as_str())
+                .filter(|value| !value.is_empty())
+                .unwrap_or(entry.version.as_str())
+                .to_owned();
+            let verified_version = entry.version.clone();
+            let author = live
+                .as_ref()
+                .map(|info| info.author.as_str())
+                .filter(|value| !value.is_empty())
+                .unwrap_or(entry.author.as_str())
+                .to_owned();
+            let license = live
+                .as_ref()
+                .and_then(|info| info.license.as_deref())
+                .filter(|value| !value.is_empty())
+                .unwrap_or(entry.license.as_str())
+                .to_owned();
+            let description = live
+                .as_ref()
+                .map(|info| info.description.as_str())
+                .filter(|value| !value.is_empty())
+                .unwrap_or(entry.description.as_str())
+                .to_owned();
+            let include = live
+                .as_ref()
+                .map(|info| info.include.clone())
+                .filter(|items| !items.is_empty())
+                .unwrap_or_else(|| entry.include.clone());
+            let architecture = live
+                .as_ref()
+                .map(|info| info.architecture.clone())
+                .filter(|items| !items.is_empty())
+                .unwrap_or_else(|| entry.architecture.clone());
+            let users = live.as_ref().map(|info| info.users).unwrap_or(entry.users);
+            let rating = live
+                .as_ref()
+                .map(|info| info.rating)
+                .unwrap_or(entry.rating);
+            let state = installed_state(&installed, &entry.id);
+            let installed_version = installed_mod(&installed, &entry.id)
+                .and_then(|item| item.version.as_deref())
+                .map(str::to_owned);
+            let has_update = update_available(installed_version.as_deref(), &version);
+
+            ui.add_space(12.0);
+            card_frame(tint).show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(name.as_str()).size(16.0).strong());
+                    status_badge(ui, state.label(en));
+                    status_badge(
+                        ui,
+                        if en {
+                            "Executed by Windhawk"
+                        } else {
+                            "Executado pelo Windhawk"
+                        },
+                    );
+                });
+                ui.label(
+                    RichText::new(format!("{}: {}", self.tr("ID", "ID"), entry.id))
+                        .monospace()
+                        .size(11.0)
+                        .color(Color32::from_rgb(151, 172, 197)),
+                );
+                if !description.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(description.as_str())
+                            .size(12.0)
+                            .color(Color32::from_rgb(196, 206, 220)),
+                    );
+                }
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(format!(
+                        "{}: {version}  ·  {}: {author}  ·  {}: {license}",
+                        self.tr("Versão", "Version"),
+                        self.tr("Autor", "Author"),
+                        self.tr("Licença", "License"),
+                    ))
+                    .size(11.0),
+                );
+                if version != verified_version {
+                    ui.label(
+                        RichText::new(format!(
+                            "{}: {} {} → {}",
+                            self.tr("Catálogo oficial", "Official catalog"),
+                            self.tr("versão verificada", "verified version"),
+                            verified_version,
+                            version
+                        ))
+                        .size(10.5)
+                        .color(Color32::from_rgb(151, 172, 197)),
+                    );
+                }
+                ui.label(
+                    RichText::new(format!(
+                        "{}: {}",
+                        self.tr("Origem da licença", "License source"),
+                        entry.license_source
+                    ))
+                    .size(10.5)
+                    .color(Color32::from_rgb(151, 172, 197)),
+                );
+                if let Some(installed_version) = &installed_version {
+                    ui.label(
+                        RichText::new(format!(
+                            "{}: {installed_version}{}",
+                            self.tr(
+                                "Versão instalada (inventário local)",
+                                "Installed version (local inventory)"
+                            ),
+                            if has_update {
+                                if en {
+                                    " — update available in catalog"
+                                } else {
+                                    " — atualização disponível no catálogo"
+                                }
+                            } else {
+                                ""
+                            }
+                        ))
+                        .size(11.0)
+                        .color(if has_update {
+                            Color32::from_rgb(240, 190, 120)
+                        } else {
+                            Color32::from_rgb(163, 181, 203)
+                        }),
+                    );
+                }
+                ui.label(
+                    RichText::new(format!(
+                        "{}: {}  ·  {}: {}  ·  {}: {users}  ·  {}: {rating}/10",
+                        self.tr("Processos alvo", "Target processes"),
+                        if include.is_empty() {
+                            "—".to_owned()
+                        } else {
+                            include.join(", ")
+                        },
+                        self.tr("Arquitetura", "Architecture"),
+                        if architecture.is_empty() {
+                            "—".to_owned()
+                        } else {
+                            architecture.join(", ")
+                        },
+                        self.tr("Utilizadores (snapshot)", "Users (snapshot)"),
+                        self.tr("Avaliação", "Rating"),
+                    ))
+                    .size(10.5)
+                    .color(Color32::from_rgb(151, 172, 197)),
+                );
+                ui.label(
+                    RichText::new(format!(
+                        "{}: {}",
+                        self.tr("Página oficial", "Official page"),
+                        entry.page_url
+                    ))
+                    .size(10.5)
+                    .color(Color32::from_rgb(163, 181, 203)),
+                );
+                ui.label(
+                    RichText::new(format!(
+                        "{}: {}",
+                        self.tr("Código-fonte oficial", "Official source code"),
+                        entry.source_url
+                    ))
+                    .size(10.5)
+                    .color(Color32::from_rgb(163, 181, 203)),
+                );
+                if let Some(github) = &entry.github {
+                    ui.label(
+                        RichText::new(format!("GitHub: {github}"))
+                            .size(10.5)
+                            .color(Color32::from_rgb(145, 157, 175)),
+                    );
+                }
+                if let Some(homepage) = &entry.homepage {
+                    ui.label(
+                        RichText::new(format!("Homepage: {homepage}"))
+                            .size(10.5)
+                            .color(Color32::from_rgb(145, 157, 175)),
+                    );
+                }
+                ui.add_space(6.0);
+                let validation = if state != InstalledState::NotInstalled {
+                    if en {
+                        "Tested on this machine: local inventory observed (read-only). Management operations through a supported Windhawk interface: blocked (Windhawk 1.7.3 has no such CLI/API)."
+                    } else {
+                        "Testado nesta máquina: inventário local observado (só leitura). Operações de gestão através de interface suportada do Windhawk: bloqueadas (o Windhawk 1.7.3 não tem essa CLI/API)."
+                    }
+                } else if en {
+                    "Not tested on this machine (not in the local inventory). Metadata verified in the official catalog and source; manual operations were not executed."
+                } else {
+                    "Não testado nesta máquina (não está no inventário local). Metadados verificados no catálogo e fonte oficiais; as operações manuais não foram executadas."
+                };
+                ui.label(
+                    RichText::new(validation)
+                        .size(10.5)
+                        .color(Color32::from_rgb(196, 216, 240)),
+                );
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(if en {
+                        "Management operations (Windhawk is the executor; each operation asks for explicit confirmation and opens Windhawk for manual completion):"
+                    } else {
+                        "Operações de gestão (o Windhawk é o executor; cada operação pede confirmação explícita e abre o Windhawk para conclusão manual):"
+                    })
+                    .size(11.0)
+                    .color(Color32::from_rgb(163, 181, 203)),
+                );
+                if !modifications_enabled {
+                    ui.label(
+                        RichText::new(if en {
+                            "Modifications are disabled. Accept the risk warning and enable Modifications in Settings before any install/enable/update/remove operation."
+                        } else {
+                            "As modificações estão desligadas. Aceita o aviso de risco e ativa Modificações em Configuração antes de qualquer operação de instalação/ativação/atualização/remoção."
+                        })
+                        .size(10.5)
+                        .color(Color32::from_rgb(255, 190, 150)),
+                    );
+                }
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    let mut add_operation = |ui: &mut egui::Ui, operation: Operation, label: &str| {
+                        if action_button(ui, UiIcon::Mods, label).clicked() {
+                            request_operation = Some(operation);
+                        }
+                    };
+                    if Operation::Install.available(state, has_update) {
+                        add_operation(
+                            ui,
+                            Operation::Install,
+                            self.tr("Instalar…", "Install…"),
+                        );
+                    }
+                    if Operation::Enable.available(state, has_update) {
+                        add_operation(ui, Operation::Enable, self.tr("Ativar…", "Enable…"));
+                    }
+                    if Operation::Disable.available(state, has_update) {
+                        add_operation(
+                            ui,
+                            Operation::Disable,
+                            self.tr("Desativar…", "Disable…"),
+                        );
+                    }
+                    if Operation::Update.available(state, has_update) {
+                        add_operation(
+                            ui,
+                            Operation::Update,
+                            self.tr("Atualizar…", "Update…"),
+                        );
+                    }
+                    if Operation::Configure.available(state, has_update) {
+                        add_operation(
+                            ui,
+                            Operation::Configure,
+                            self.tr("Configurar…", "Configure…"),
+                        );
+                    }
+                    if Operation::Remove.available(state, has_update) {
+                        add_operation(ui, Operation::Remove, self.tr("Remover…", "Remove…"));
+                    }
+                });
+
+                ui.add_space(10.0);
+                ui.separator();
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(self.tr(
+                        "Configuração YAML (dados; não aplicada)",
+                        "YAML configuration (data; not applied)",
+                    ))
+                    .size(12.0)
+                    .strong(),
+                );
+                ui.label(
+                    RichText::new(if en {
+                        format!(
+                            "A YAML theme/configuration loaded here is associated with `{}` only as data. PaperPC never applies it or writes Windhawk settings; copy it and paste it into Windhawk's Settings tab under the mod's theme field (e.g. `theme`).",
+                            entry.id
+                        )
+                    } else {
+                        format!(
+                            "Um tema/configuração YAML carregado aqui fica associado a `{}` apenas como dados. A PaperPC nunca o aplica nem escreve definições do Windhawk; copia-o e cola-o no separador Settings do Windhawk no campo de tema do mod (ex.: `theme`).",
+                            entry.id
+                        )
+                    })
+                    .size(11.0)
+                    .color(Color32::from_rgb(151, 172, 197)),
+                );
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    if action_button(ui, UiIcon::Search, self.tr("Carregar YAML…", "Load YAML…"))
+                        .clicked()
+                    {
+                        if let Some(path) =
+                            paperpc_platform_windows::system::pick_theme_file_dialog(if en {
+                                "Choose a YAML theme/configuration file"
+                            } else {
+                                "Escolher ficheiro YAML de tema/configuração"
+                            })
+                        {
+                            match crate::modifications::load_theme_file(&path) {
+                                Ok(text) => {
+                                    self.theme_yaml_text = text;
+                                    self.theme_yaml_name = path
+                                        .file_name()
+                                        .map(|name| name.to_string_lossy().into_owned());
+                                    self.theme_yaml_error = None;
+                                }
+                                Err(error) => self.theme_yaml_error = Some(error),
+                            }
+                        }
+                    }
+                    if !self.theme_yaml_text.is_empty() {
+                        if action_button(ui, UiIcon::Code, self.tr("Copiar YAML", "Copy YAML"))
+                            .clicked()
+                        {
+                            ui.ctx().copy_text(self.theme_yaml_text.clone());
+                            self.windhawk_operation_notice = Some(format!(
+                                "{}: {} — {} `{}`",
+                                self.tr(
+                                    "YAML copiado (não aplicado)",
+                                    "YAML copied (not applied)"
+                                ),
+                                self.theme_yaml_name.as_deref().unwrap_or("YAML"),
+                                self.tr("associado a", "associated with"),
+                                entry.id
+                            ));
+                        }
+                        if action_button(ui, UiIcon::Trash, self.tr("Limpar YAML", "Clear YAML"))
+                            .clicked()
+                        {
+                            self.theme_yaml_text.clear();
+                            self.theme_yaml_name = None;
+                            self.theme_yaml_error = None;
+                        }
+                    }
+                });
+                if let Some(name) = &self.theme_yaml_name {
+                    ui.label(
+                        RichText::new(if en {
+                            format!(
+                                "Loaded file: {name} — associated with `{}` (not applied)",
+                                entry.id
+                            )
+                        } else {
+                            format!(
+                                "Ficheiro carregado: {name} — associado a `{}` (não aplicado)",
+                                entry.id
+                            )
+                        })
+                        .size(11.0)
+                        .color(Color32::from_rgb(240, 190, 120)),
+                    );
+                }
+                if let Some(error) = &self.theme_yaml_error {
+                    ui.label(
+                        RichText::new(error.as_str())
+                            .size(11.0)
+                            .color(Color32::from_rgb(255, 150, 130)),
+                    );
+                }
+                if !self.theme_yaml_text.is_empty() {
+                    let mut preview = self.theme_yaml_text.clone();
+                    ui.add_space(4.0);
+                    egui::ScrollArea::vertical()
+                        .id_salt("windhawk-curated-yaml-preview")
+                        .max_height(140.0)
+                        .show(ui, |ui| {
+                            ui.add_enabled(
+                                false,
+                                egui::TextEdit::multiline(&mut preview)
+                                    .font(egui::TextStyle::Monospace)
+                                    .desired_width(f32::INFINITY)
+                                    .desired_rows(8),
+                            );
+                        });
+                }
+            });
+
+            if let Some(operation) = request_operation {
+                if !modifications_enabled {
+                    self.windhawk_operation_confirm = None;
+                    self.windhawk_operation_notice = Some(
+                        self.tr(
+                            "Operação bloqueada: aceita o aviso de risco e ativa Modificações em Configuração primeiro.",
+                            "Operation blocked: accept the risk warning and enable Modifications in Settings first.",
+                        )
+                        .to_owned(),
+                    );
+                } else {
+                    self.windhawk_operation_confirm = Some((operation, entry.id.clone()));
+                    self.windhawk_operation_notice = Some(format!(
+                        "{}: {} — {}",
+                        self.tr(
+                            "À espera de confirmação explícita",
+                            "Waiting for explicit confirmation"
+                        ),
+                        operation.label(en),
+                        entry.id
+                    ));
+                }
+            }
+        }
+
+        // 5. Registo de resultados por operação desta sessão.
+        ui.add_space(12.0);
+        card_frame(tint).show(ui, |ui| {
+            section_title(
+                ui,
+                UiIcon::Info,
+                self.tr("Resultados das operações", "Operation results"),
+            );
+            if self.windhawk_operation_log.is_empty() {
+                ui.label(
+                    RichText::new(self.tr(
+                        "Sem operações registadas nesta sessão.",
+                        "No operations recorded in this session.",
+                    ))
+                    .size(11.0)
+                    .color(Color32::from_rgb(151, 172, 197)),
+                );
+            } else {
+                let start = self.windhawk_operation_log.len().saturating_sub(6);
+                for line in &self.windhawk_operation_log[start..] {
+                    ui.label(
+                        RichText::new(line)
+                            .size(10.5)
+                            .color(Color32::from_rgb(186, 196, 210)),
+                    );
+                }
+            }
+        });
+
+        // Aplicar ações depois de fechar os empréstimos da UI.
+        if cancel_catalog_fetch {
+            self.windhawk_catalog_fetch = None;
+            self.windhawk_catalog_status = None;
+            self.windhawk_catalog_error = None;
+            self.windhawk_operation_notice = Some(
+                self.tr(
+                    "Atualização do catálogo cancelada; a cache anterior foi mantida.",
+                    "Catalog refresh cancelled; the previous cache was kept.",
+                )
+                .to_owned(),
+            );
+        }
+        if start_catalog_fetch && self.windhawk_catalog_fetch.is_none() {
+            let (sender, receiver) = mpsc::channel();
+            let settings_path = self.settings_path.clone();
+            thread::spawn(move || {
+                let result = windhawk_catalog::refresh_catalog_with(&settings_path, |url| {
+                    paperpc_platform_windows::http::get_text_ok(
+                        url,
+                        windhawk_catalog::MAX_CATALOG_BYTES,
+                        15_000,
+                    )
+                });
+                let _ = sender.send(result);
+            });
+            self.windhawk_catalog_fetch = Some(receiver);
+            self.windhawk_catalog_status = Some(
+                self.tr("A obter catálogo oficial…", "Fetching official catalog…")
+                    .to_owned(),
+            );
+            self.windhawk_catalog_error = None;
+        }
+        if refresh_inventory {
+            let count = self.refresh_windhawk_inventory();
+            let message = format!(
+                "{}: {count} {}",
+                self.tr(
+                    "Inventário atualizado (read-only)",
+                    "Inventory refreshed (read-only)"
+                ),
+                self.tr("mod(s) instalados", "mod(s) installed")
+            );
+            self.windhawk_operation_notice = Some(message.clone());
+            self.windhawk_operation_log.push(message);
+        }
+        if cancel_operation {
+            self.windhawk_operation_confirm = None;
+            self.windhawk_operation_notice = Some(
+                self.tr(
+                    "Operação cancelada; nada foi alterado.",
+                    "Operation cancelled; nothing was changed.",
+                )
+                .to_owned(),
+            );
+        }
+        if confirm_operation {
+            let pending = self.windhawk_operation_confirm.take();
+            if let Some((operation, target_id)) = pending {
+                if !self.settings.modifications_enabled {
+                    self.windhawk_operation_notice = Some(
+                        self.tr(
+                            "Operação bloqueada: ativa Modificações em Configuração primeiro.",
+                            "Operation blocked: enable Modifications in Settings first.",
+                        )
+                        .to_owned(),
+                    );
+                } else {
+                    let root = match &status {
+                        crate::modifications::WindhawkStatus::Installed { root, .. } => {
+                            Some(root.clone())
+                        }
+                        crate::modifications::WindhawkStatus::NotInstalled => None,
+                    };
+                    let Some(root) = root else {
+                        let message = self
+                            .tr(
+                                "Windhawk não instalado/detetado; nenhuma operação foi feita.",
+                                "Windhawk not installed/detected; no operation was performed.",
+                            )
+                            .to_owned();
+                        self.windhawk_operation_notice = Some(message.clone());
+                        self.windhawk_operation_log.push(message);
+                        return;
+                    };
+                    let name = self
+                        .windhawk_catalog
+                        .iter()
+                        .find(|entry| entry.id == target_id)
+                        .map(|entry| entry.name.clone())
+                        .unwrap_or_else(|| target_id.clone());
+                    self.windhawk_operation_notice = Some(format!(
+                        "{} {} — {}",
+                        self.tr("A abrir o Windhawk para", "Opening Windhawk for"),
+                        operation.label(en),
+                        name
+                    ));
+                    match paperpc_platform_windows::system::open_windhawk(&root) {
+                        Ok(()) => {
+                            let message = format!(
+                                "{}: {} → {}. {}",
+                                self.tr("Operação", "Operation"),
+                                operation.label(en),
+                                target_id,
+                                self.tr(
+                                    "Windhawk aberto; conclui os passos manuais e clica em Atualizar inventário. A PaperPC não alterou o mod.",
+                                    "Windhawk opened; complete the manual steps and click Refresh inventory. PaperPC did not change the mod."
+                                )
+                            );
+                            self.windhawk_operation_notice = Some(message.clone());
+                            self.windhawk_operation_log.push(message);
+                        }
+                        Err(error) => {
+                            let message = format!(
+                                "{} ({}): {error}",
+                                self.tr("Falha ao abrir o Windhawk", "Failed to open Windhawk"),
+                                operation.label(en)
+                            );
+                            self.windhawk_operation_notice = Some(message.clone());
+                            self.windhawk_operation_log.push(message);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fn show_mods(&mut self, ui: &mut egui::Ui) {
         let en = self.settings.is_english();
         page_heading(
@@ -3355,14 +4130,20 @@ impl SettingsApp {
             ui.add_space(6.0);
             ui.label(
                 RichText::new(self.tr(
-                    "Estes ficheiros são apenas DADOS importados: a PaperPC não os executa nem os aplica. Aplicá-los exige o Windhawk e o mod correspondente (ex.: Windows 11 Taskbar Styler para temas YAML como LayerMicaUI).",
-                    "These files are imported DATA only: PaperPC does not execute or apply them. Applying them requires Windhawk and the corresponding mod (e.g. Windows 11 Taskbar Styler for YAML themes such as LayerMicaUI).",
+                    "Estes ficheiros são apenas DADOS importados: a PaperPC não os executa nem os aplica. Podes associá-los ao mod Windhawk correto (ex.: windows-11-taskbar-styler para temas YAML como LayerMicaUI) para copiar e colar no separador Settings desse mod no Windhawk. A PaperPC não escreve definições do Windhawk.",
+                    "These files are imported DATA only: PaperPC does not execute or apply them. You can associate them with the correct Windhawk mod (e.g. windows-11-taskbar-styler for YAML themes such as LayerMicaUI) so you can copy and paste them into that mod's Settings tab in Windhawk. PaperPC does not write Windhawk settings.",
                 ))
                 .size(11.0)
                 .color(Color32::from_rgb(151, 172, 197)),
             );
             ui.add_space(8.0);
+            let curated_targets: Vec<(String, String)> = self
+                .windhawk_catalog
+                .iter()
+                .map(|entry| (entry.id.clone(), entry.name.clone()))
+                .collect();
             let mut remove_data: Option<String> = None;
+            let mut associate_action: Option<(String, Option<String>)> = None;
             for entry in data_entries {
                 let previewing = self.mods_preview.as_deref() == Some(entry.id.as_str());
                 card_frame(tint).show(ui, |ui| {
@@ -3378,6 +4159,65 @@ impl SettingsApp {
                             RichText::new(entry.summary.as_str())
                                 .size(11.0)
                                 .color(Color32::from_rgb(151, 172, 197)),
+                        );
+                    }
+                    ui.add_space(4.0);
+                    let mut target = entry.associated_mod_id.clone();
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(self.tr(
+                                "Mod Windhawk associado:",
+                                "Associated Windhawk mod:",
+                            ))
+                            .size(10.5),
+                        );
+                        let selected_label = match &target {
+                            Some(id) => curated_targets
+                                .iter()
+                                .find(|(mid, _)| mid == id)
+                                .map(|(mid, name)| format!("{name} ({mid})"))
+                                .unwrap_or_else(|| id.clone()),
+                            None => self.tr("Nenhum", "None").to_owned(),
+                        };
+                        egui::ComboBox::from_id_salt(format!("data-assoc-{}", entry.id))
+                            .selected_text(selected_label)
+                            .width(300.0)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut target,
+                                    None,
+                                    self.tr("Nenhum", "None"),
+                                );
+                                for (mid, name) in &curated_targets {
+                                    ui.selectable_value(
+                                        &mut target,
+                                        Some(mid.clone()),
+                                        format!("{name} ({mid})"),
+                                    );
+                                }
+                            });
+                        if target != entry.associated_mod_id {
+                            associate_action = Some((entry.id.clone(), target.clone()));
+                        }
+                    });
+                    if let Some(associated) = &entry.associated_mod_id {
+                        let display = curated_targets
+                            .iter()
+                            .find(|(mid, _)| mid == associated)
+                            .map(|(mid, name)| format!("{name} ({mid})"))
+                            .unwrap_or_else(|| associated.clone());
+                        ui.label(
+                            RichText::new(format!(
+                                "{} {} — {}",
+                                self.tr("Associado a", "Associated with"),
+                                display,
+                                self.tr(
+                                    "NÃO aplicado; copia o conteúdo e cola no separador Settings do Windhawk (campo de tema).",
+                                    "NOT applied; copy the contents and paste into Windhawk's Settings tab (theme field)."
+                                )
+                            ))
+                            .size(10.5)
+                            .color(Color32::from_rgb(240, 190, 120)),
                         );
                     }
                     ui.add_space(6.0);
@@ -3447,6 +4287,34 @@ impl SettingsApp {
                 });
                 ui.add_space(8.0);
             }
+            if let Some((entry_id, mod_id)) = associate_action {
+                match paperpc_mods::set_associated_mod(
+                    &self.settings_path,
+                    &entry_id,
+                    mod_id.as_deref(),
+                ) {
+                    Ok(()) => {
+                        self.mods_state = paperpc_mods::load(&self.settings_path);
+                        self.mods_notice = Some(match mod_id {
+                            Some(id) => format!(
+                                "{} {id}; {}",
+                                self.tr("Associado a", "Associated with"),
+                                self.tr(
+                                    "não aplicado — copia e cola no Windhawk.",
+                                    "not applied — copy and paste in Windhawk."
+                                )
+                            ),
+                            None => self
+                                .tr(
+                                    "Associação removida; nada foi aplicado.",
+                                    "Association removed; nothing was applied.",
+                                )
+                                .to_owned(),
+                        });
+                    }
+                    Err(error) => self.mods_notice = Some(error),
+                }
+            }
             if let Some(id) = remove_data {
                 match paperpc_mods::remove(&self.store, &self.settings_path, &id) {
                     Ok(()) => {
@@ -3489,11 +4357,11 @@ impl SettingsApp {
                     ),
                     (
                         "Importable as data",
-                        "Themes/configurations in YAML, JSON or TXT (e.g. LayerMicaUI for `windows-11-taskbar-styler`). Stored, previewed and copied only; not executable by PaperPC.",
+                        "Themes/configurations in YAML, JSON or TXT (e.g. LayerMicaUI for `windows-11-taskbar-styler`). Stored, previewed, associated and copied only; not executable or applied by PaperPC.",
                     ),
                     (
-                        "Incompatible",
-                        "Windhawk C++ mods (`.wh.cpp` with `==WindhawkMod==`) require the Windhawk compiler/engine (injection and hooking). Use Windhawk to install and manage them.",
+                        "Executed by Windhawk (PaperPC manages catalog/inventory)",
+                        "Windhawk C++ mods (`.wh.cpp` with `==WindhawkMod==`) require the Windhawk compiler/engine (injection and hooking). The Windhawk page lists 20 verified real mods, reads the local inventory offline and opens Windhawk for manual operations after explicit confirmation; PaperPC never writes Windhawk's registry/INI/storage.",
                     ),
                 ]
             } else {
@@ -3504,11 +4372,11 @@ impl SettingsApp {
                     ),
                     (
                         "Importável como dados",
-                        "Temas/configurações em YAML, JSON ou TXT (ex.: LayerMicaUI para `windows-11-taskbar-styler`). Só são guardados, pré-visualizados e copiados; não são executados pela PaperPC.",
+                        "Temas/configurações em YAML, JSON ou TXT (ex.: LayerMicaUI para `windows-11-taskbar-styler`). Só são guardados, pré-visualizados, associados e copiados; não são executados nem aplicados pela PaperPC.",
                     ),
                     (
-                        "Incompatível",
-                        "Mods C++ do Windhawk (`.wh.cpp` com `==WindhawkMod==`) exigem o compilador/engine do Windhawk (injeção e hooking). Usa o Windhawk para os instalar e gerir.",
+                        "Executado pelo Windhawk (a PaperPC gere catálogo/inventário)",
+                        "Mods C++ do Windhawk (`.wh.cpp` com `==WindhawkMod==`) exigem o compilador/engine do Windhawk (injeção e hooking). A página Windhawk lista 20 mods reais verificados, lê o inventário local offline e abre o Windhawk para operações manuais após confirmação explícita; a PaperPC nunca escreve no registo/INI/armazenamento do Windhawk.",
                     ),
                 ]
             };
@@ -3527,8 +4395,8 @@ impl SettingsApp {
             }
             ui.label(
                 RichText::new(self.tr(
-                    "Os mods já instalados no Windhawk continuam a ser geridos em Configuração → Modificações (opt-in).",
-                    "Mods already installed in Windhawk continue to be managed in Settings → Modifications (opt-in).",
+                    "Os mods Windhawk são geridos na página Windhawk (catálogo verificado, inventário read-only e abertura do Windhawk com confirmação explícita). Em Configuração → Modificações fica o aviso de risco opt-in; nada é ativado automaticamente.",
+                    "Windhawk mods are managed on the Windhawk page (verified catalog, read-only inventory and opening Windhawk with explicit confirmation). Settings → Modifications holds the opt-in risk warning; nothing is enabled automatically.",
                 ))
                 .size(11.0)
                 .color(Color32::from_rgb(151, 172, 197)),
@@ -5578,6 +6446,7 @@ impl eframe::App for SettingsApp {
                                     Page::Widgets => self.show_widgets(ui),
                                     Page::Plugins => self.show_plugins(ui),
                                     Page::Mods => self.show_mods(ui),
+                                    Page::Windhawk => self.show_windhawk(ui),
                                     Page::Profiles => self.show_profiles(ui),
                                     Page::Settings => self.show_settings(ui),
                                 }

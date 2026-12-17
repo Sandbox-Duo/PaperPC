@@ -131,6 +131,11 @@ pub struct PaperpcModEntry {
     pub capabilities: Option<ModCapabilities>,
     #[serde(default)]
     pub summary: String,
+    /// Para temas/configurações importados como dados: ID do mod Windhawk
+    /// curado ao qual o ficheiro se destina (ex.: `windows-11-taskbar-styler`).
+    /// A PaperPC nunca aplica o ficheiro; apenas o associa e permite copiar.
+    #[serde(default)]
+    pub associated_mod_id: Option<String>,
 }
 
 fn default_schema() -> u32 {
@@ -696,6 +701,7 @@ pub fn import_file(settings_path: &Path, source: &Path) -> Result<PaperpcModEntr
                 imported_at: unix_now(),
                 summary: capabilities_summary(&manifest.capabilities),
                 capabilities: Some(manifest.capabilities),
+                associated_mod_id: None,
             };
             state.entries.push(entry.clone());
             if let Err(error) = save(settings_path, &state) {
@@ -736,6 +742,7 @@ pub fn import_file(settings_path: &Path, source: &Path) -> Result<PaperpcModEntr
                 imported_at: unix_now(),
                 capabilities: None,
                 summary: classification.reason,
+                associated_mod_id: None,
             };
             state.entries.push(entry.clone());
             if let Err(error) = save(settings_path, &state) {
@@ -745,6 +752,39 @@ pub fn import_file(settings_path: &Path, source: &Path) -> Result<PaperpcModEntr
             Ok(entry)
         }
     }
+}
+
+/// Associa (ou desassocia) um tema/configuração importado como dados a um mod
+/// Windhawk curado. Nunca aplica o ficheiro nem altera o Windhawk.
+pub fn set_associated_mod(
+    settings_path: &Path,
+    entry_id: &str,
+    mod_id: Option<&str>,
+) -> Result<(), String> {
+    let mut state = load(settings_path);
+    let entry = state
+        .entries
+        .iter_mut()
+        .find(|entry| entry.id == entry_id)
+        .ok_or_else(|| format!("mod/tema não encontrado: '{entry_id}'"))?;
+    if entry.class != CompatibilityClass::DataOnly {
+        return Err(
+            "apenas temas/configurações importados como dados podem ser associados a um mod Windhawk"
+                .to_owned(),
+        );
+    }
+    if let Some(mod_id) = mod_id {
+        if !crate::windhawk_catalog::curated_mods()
+            .iter()
+            .any(|entry| entry.id == mod_id)
+        {
+            return Err(format!(
+                "mod Windhawk desconhecido no catálogo verificado: '{mod_id}'"
+            ));
+        }
+    }
+    entry.associated_mod_id = mod_id.map(str::to_owned);
+    save(settings_path, &state)
 }
 
 /// Ativa um mod PaperPC (no máximo um) guardando o snapshot baseline para rollback.
@@ -1301,6 +1341,47 @@ mod tests {
         let entry = import_file(&settings, &source).unwrap();
         let error = activate(&store, &settings, &entry.id).unwrap_err();
         assert!(error.contains("configuração ativa"), "{error}");
+    }
+
+    #[test]
+    fn associates_data_theme_with_curated_windhawk_mod_without_applying() {
+        let dir = TempDir::new("associate");
+        let settings = dir.settings();
+        let source = dir.write(
+            "LayerMicaUI.yaml",
+            b"theme: |\n  Mica: true\n  Accent: bluish\n",
+        );
+        let entry = import_file(&settings, &source).unwrap();
+        assert_eq!(entry.class, CompatibilityClass::DataOnly);
+        assert_eq!(entry.associated_mod_id, None);
+
+        // A associação só aceita mods reais do catálogo curado.
+        assert!(set_associated_mod(&settings, &entry.id, Some("nao-existe")).is_err());
+        set_associated_mod(&settings, &entry.id, Some("windows-11-taskbar-styler")).unwrap();
+        let loaded = load(&settings);
+        let stored = loaded
+            .entries
+            .iter()
+            .find(|candidate| candidate.id == entry.id)
+            .unwrap();
+        assert_eq!(
+            stored.associated_mod_id.as_deref(),
+            Some("windows-11-taskbar-styler")
+        );
+        // Continua a ser apenas dados: não existe mod ativo nem rollback.
+        assert!(loaded.active_mod.is_none());
+        assert!(loaded.rollback_config.is_none());
+
+        set_associated_mod(&settings, &entry.id, None).unwrap();
+        let cleared = load(&settings);
+        assert_eq!(cleared.entries[0].associated_mod_id, None);
+
+        // Mods executáveis PaperPC não são associáveis a mods Windhawk.
+        let executable = dir.write("mod-a.json", MOD_A.as_bytes());
+        let native = import_file(&settings, &executable).unwrap();
+        assert!(
+            set_associated_mod(&settings, &native.id, Some("windows-11-taskbar-styler")).is_err()
+        );
     }
 
     #[test]

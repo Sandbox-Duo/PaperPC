@@ -3,17 +3,17 @@
 //! Só toca em `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run` e nunca
 //! pede elevação nem altera políticas de máquina.
 //!
-//! Os helpers `hklm_*` adaptam a lógica de acesso ao registo do Windhawk
+//! Os helpers `hklm_*` adaptam a lógica de leitura do registo do Windhawk
 //! (https://github.com/ramensoftware/windhawk), GPL-3.0; ver NOTICE.
-//! A leitura usa apenas permissões de leitura; `hklm_set_dword` escreve um
-//! valor `REG_DWORD` numa chave existente, sem criar chaves nem elevar.
+//! A leitura usa apenas permissões de leitura; a PaperPC não escreve no
+//! registo nem no armazenamento interno do Windhawk.
 
 use std::io;
 use std::ptr;
 
 use windows_sys::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS,
-    ERROR_PATH_NOT_FOUND, ERROR_SUCCESS, GENERIC_READ, GENERIC_WRITE,
+    ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_PATH_NOT_FOUND,
+    ERROR_SUCCESS, GENERIC_READ, GENERIC_WRITE,
 };
 use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegDeleteValueW, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, RegQueryValueExW,
@@ -285,64 +285,6 @@ pub fn hklm_enum_subkeys(_subkey: &str) -> Result<Vec<String>, String> {
 #[cfg(not(windows))]
 pub fn hklm_read_values(_subkey: &str) -> Result<Vec<(String, RegistryValue)>, String> {
     Err("leitura do registo requer Windows".to_owned())
-}
-
-#[cfg(windows)]
-fn registry_write_error(operation: &str, status: u32) -> String {
-    if status == ERROR_ACCESS_DENIED {
-        format!(
-            "{operation} falhou: acesso negado ao registo (HKLM exige permissões de administrador; executa o PaperPC como administrador ou usa a aplicação Windhawk)"
-        )
-    } else {
-        registry_error(operation, status)
-    }
-}
-
-/// Escreve um valor `REG_DWORD` em `HKLM\<subkey>` (chave existente).
-///
-/// Abre a chave com `KEY_SET_VALUE | KEY_WOW64_64KEY`, define o valor e fecha
-/// a chave. Não cria chaves nem pede elevação; acesso negado devolve um erro
-/// legível a mencionar permissões/administrador.
-#[cfg(windows)]
-pub fn hklm_set_dword(subkey: &str, name: &str, value: u32) -> Result<(), String> {
-    let wide_subkey = wide(subkey);
-    let mut key: HKEY = ptr::null_mut();
-    let status = unsafe {
-        RegOpenKeyExW(
-            HKEY_LOCAL_MACHINE,
-            wide_subkey.as_ptr(),
-            0,
-            KEY_SET_VALUE | KEY_WOW64_64KEY,
-            &mut key,
-        )
-    };
-    if status != ERROR_SUCCESS {
-        return Err(registry_write_error("RegOpenKeyExW", status));
-    }
-
-    let wide_name = wide(name);
-    let bytes = value.to_le_bytes();
-    let status = unsafe {
-        RegSetValueExW(
-            key,
-            wide_name.as_ptr(),
-            0,
-            REG_DWORD,
-            bytes.as_ptr(),
-            bytes.len() as u32,
-        )
-    };
-    close_key(key);
-    if status != ERROR_SUCCESS {
-        return Err(registry_write_error("RegSetValueExW", status));
-    }
-    Ok(())
-}
-
-/// Escreve um valor `REG_DWORD` em `HKLM\<subkey>`; requer Windows.
-#[cfg(not(windows))]
-pub fn hklm_set_dword(_subkey: &str, _name: &str, _value: u32) -> Result<(), String> {
-    Err("escrita no registo requer Windows".to_owned())
 }
 
 /// Devolve o comando actualmente registado para o auto-arranque, se existir.
@@ -621,17 +563,37 @@ pub fn windhawk_mod_link(mod_id: &str) -> Result<String, String> {
     Ok(format!("windhawk://mods/{mod_id}"))
 }
 
-/// Abre a página de um mod no Windhawk através do deeplink oficial.
-#[cfg(windows)]
-pub fn open_windhawk_mod(mod_id: &str) -> Result<(), String> {
-    let link = windhawk_mod_link(mod_id)?;
-    shell_execute("open", &link, None)
-}
-
-/// Abre a página de um mod no Windhawk; requer Windows.
-#[cfg(not(windows))]
-pub fn open_windhawk_mod(_mod_id: &str) -> Result<(), String> {
-    Err("abrir o Windhawk requer Windows".to_owned())
+/// Abre a aplicação Windhawk instalada em `root`.
+///
+/// A PaperPC não executa mods nem escreve no armazenamento do Windhawk:
+/// apenas inicia a aplicação oficial (preferindo `windhawk-ui.exe` da versão
+/// 2.0+ e `windhawk.exe` da 1.7.x), sem elevação e sem argumentos.
+pub fn open_windhawk(root: &std::path::Path) -> Result<(), String> {
+    let candidates = [root.join("windhawk-ui.exe"), root.join("windhawk.exe")];
+    let Some(executable) = candidates.iter().find(|path| path.is_file()) else {
+        return Err(format!(
+            "não foi encontrado windhawk.exe em '{}'; confirma a instalação do Windhawk",
+            root.display()
+        ));
+    };
+    #[cfg(windows)]
+    {
+        std::process::Command::new(executable)
+            .current_dir(root)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| {
+                format!(
+                    "não foi possível abrir o Windhawk '{}': {error}",
+                    executable.display()
+                )
+            })
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = executable;
+        Err("abrir o Windhawk requer Windows".to_owned())
+    }
 }
 
 /// Diálogo nativo para escolher um ficheiro de tema/configuração YAML/tema.
@@ -770,7 +732,14 @@ pub fn attach_parent_console() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{valid_web_url, windhawk_mod_link};
+    use super::{open_windhawk, valid_web_url, windhawk_mod_link};
+
+    #[test]
+    fn open_windhawk_reports_missing_installation() {
+        let missing = std::env::temp_dir().join("paperpc-windhawk-missing-root-9f3c");
+        let error = open_windhawk(&missing).unwrap_err();
+        assert!(error.contains("windhawk.exe"));
+    }
 
     #[test]
     fn windhawk_mod_link_builds_official_deeplink() {
