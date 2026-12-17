@@ -130,9 +130,9 @@ known_issues:
   - "A PaperPC nao executa mods Windhawk C++ nem aplica temas Windhawk; apenas importa temas como dados (pre-visualizar/copiar) e encaminha para o Windhawk. A pagina Mods (dialogo nativo, Ativar/Desativar/Remover visual, previa/copia) nao foi validada manualmente; os testes cobrem classificacao, importacao, ativacao/rollback e remocao com ficheiros/ConfigStore temporarios."
   - "A amostra real test.yaml do Windows 11 Taskbar Styler foi importada e copiada intacta como DataOnly; a PaperPC nao a aplica. Para aplicar o estilo, usar o Windhawk com Windows 11 Taskbar Styler. O LayerMicaUI real continua sem teste local."
 last_change:
-  summary: "Investiga a falha reportada ao importar test.yaml: confirma que a amostra do Windows 11 Taskbar Styler e importada como DataOnly, mas nao aplicada pela PaperPC."
+  summary: "Audita o sistema de mods declarativos da PaperPC face ao Windhawk; define melhorias de fiabilidade, metadados, UI e interoperabilidade sem propor um runtime de hooks."
   files:
     - "paperpc_state.yaml"
-  tests: "cargo test -p paperpc imports_yaml_as_data_only_idempotently_and_removes_it passou. Um teste diagnostico temporario tambem importou o test.yaml fornecido via import_file, confirmou DataOnly e verificou que os bytes guardados sao identicos; o teste temporario foi removido."
-  limitations: "A importacao e armazenamento funcionam; a PaperPC nao executa nem aplica temas Windhawk/Windows 11 Taskbar Styler. Nao foi feita validacao manual da janela Mods nem com Windhawk instalado."
-  next_prompt: "Se o objetivo for aplicar estilos da taskbar, definir um fluxo documentado para Windhawk/Windows 11 Taskbar Styler; nao apresentar temas DataOnly como aplicados pela PaperPC."
+  tests: "Nao foram executados testes: tarefa de comparacao/revisao sem alteracoes de codigo. Foram inspecionados paperpc_mods.rs, UI e documentacao da PaperPC, mais o codigo local do frontend/engine Windhawk."
+  limitations: "Comparacao baseada no codigo-fonte local do Windhawk; nao foram executados builds nem validacao visual dos dois programas. Nao foi proposta nem implementada execucao de DLLs/hooks pela PaperPC."
+  next_prompt: "Priorizar corrigir a classificacao/metadados e as falhas transacionais de mods; depois versionar o manifesto/schema, adicionar catalogo seguro de mods declarativos e melhorar o fluxo de temas DataOnly com interoperabilidade Windhawk documentada. Manter o runtime de hooks fora da PaperPC."
