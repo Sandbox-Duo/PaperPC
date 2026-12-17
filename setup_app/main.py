@@ -57,6 +57,7 @@ def read_build_version() -> str:
 APP_VERSION = read_build_version()
 WEBVIEW_URL = resource_path("setup_app/index.html").as_uri()
 APP_PAYLOAD = resource_path("PaperPC.exe")
+HOOK_HOST_PAYLOAD = resource_path("paperpc_hook_host.dll")
 
 
 def append_update_log(message: str) -> None:
@@ -232,6 +233,7 @@ class SetupApi:
                 self.install_dir,
                 self.current_version,
                 setup_payload=setup_payload,
+                hook_host_payload=HOOK_HOST_PAYLOAD if HOOK_HOST_PAYLOAD.is_file() else None,
             )
             if launch_after_install:
                 launch_paperpc(app_path)
@@ -332,6 +334,7 @@ def apply_update(install_dir: str) -> int:
             install_dir,
             APP_VERSION,
             setup_payload=Path(sys.executable) if getattr(sys, "frozen", False) else None,
+            hook_host_payload=HOOK_HOST_PAYLOAD if HOOK_HOST_PAYLOAD.is_file() else None,
         )
         launch_paperpc(app_path)
         return 0

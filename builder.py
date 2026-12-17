@@ -47,6 +47,7 @@ DIST_DIR = ROOT / "dist" / "github"
 PAPERPC_DIR = ROOT / "apps" / "paperpc"
 CARGO_TOML = ROOT / "Cargo.toml"
 TARGET_EXE = ROOT / "target" / "release" / "paperpc.exe"
+TARGET_HOST_DLL = ROOT / "target" / "release" / "paperpc_hook_host.dll"
 SETUP_REQUIREMENTS = ROOT / "requirements-setup.txt"
 SETUP_APP = ROOT / "setup_app"
 SETUP_ICON = ROOT / "PaperPC-32x32.ico"
@@ -159,6 +160,7 @@ Para auto-arranque usa a opcao Auto Run na UI (regista HKCU\\Software\\Microsoft
 """
     with zipfile.ZipFile(output, "w", allowZip64=True) as archive:
         add_file_to_zip(archive, TARGET_EXE, f"{prefix}/PaperPC.exe")
+        add_file_to_zip(archive, TARGET_HOST_DLL, f"{prefix}/paperpc_hook_host.dll")
         add_file_to_zip(archive, setup_exe, f"{prefix}/PaperPC-Setup.exe")
         write_bytes_to_zip(archive, f"{prefix}/LEIA-ME.txt", readme.encode("utf-8"))
         entries.append("LEIA-ME.txt")
@@ -330,6 +332,8 @@ def build_setup(version: str, output_dir: Path) -> Path:
             "--add-data",
             f"{TARGET_EXE};.",
             "--add-data",
+            f"{TARGET_HOST_DLL};.",
+            "--add-data",
             f"{SETUP_APP / 'index.html'};setup_app",
             "--add-data",
             f"{SETUP_ICON};.",
@@ -365,6 +369,8 @@ def build_packages(version: str, output_dir: Path) -> None:
 
     raw_exe = output_dir / "PaperPC.exe"
     shutil.copy2(TARGET_EXE, raw_exe)
+    raw_host = output_dir / "paperpc_hook_host.dll"
+    shutil.copy2(TARGET_HOST_DLL, raw_host)
 
     git = git_info()
     generated_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -374,7 +380,7 @@ def build_packages(version: str, output_dir: Path) -> None:
     except SystemExit:
         rustc = "desconhecido"
 
-    asset_paths = [portable, source, raw_exe, setup_exe]
+    asset_paths = [portable, source, raw_exe, raw_host, setup_exe]
     assets = [
         {
             "name": path.name,
@@ -460,12 +466,17 @@ def _main() -> int:
         run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"])
         run(["cargo", "test", "--workspace"])
     if not args.skip_build:
-        run(["cargo", "build", "--release", "-p", "paperpc"])
+        run(["cargo", "build", "--release", "-p", "paperpc", "-p", "paperpc-hook-host"])
 
     if not TARGET_EXE.is_file():
         raise SystemExit(
             f"[builder] executavel release em falta: {TARGET_EXE}. "
-            "Corre `cargo build --release -p paperpc` ou remove --skip-build."
+            "Corre `cargo build --release -p paperpc -p paperpc-hook-host` ou remove --skip-build."
+        )
+    if not TARGET_HOST_DLL.is_file():
+        raise SystemExit(
+            f"[builder] DLL do motor em falta: {TARGET_HOST_DLL}. "
+            "Corre `cargo build --release -p paperpc -p paperpc-hook-host` ou remove --skip-build."
         )
 
     build_packages(version, args.output_dir)

@@ -9,6 +9,7 @@ license.workspace = true
 paperpc-config = { path = "../../crates/paperpc-config" }
 paperpc-core = { path = "../../crates/paperpc-core" }
 paperpc-platform-windows = { path = "../../crates/paperpc-platform-windows" }
+paperpc-mod-engine = { path = "../../crates/paperpc-mod-engine" }
 eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "glow"] }
 tray-icon = { version = "0.21.2", default-features = false }
 ico = "0.6"

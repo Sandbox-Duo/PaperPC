@@ -3,22 +3,16 @@
 //! Só toca em `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run` e nunca
 //! pede elevação nem altera políticas de máquina.
 //!
-//! Os helpers `hklm_*` adaptam a lógica de leitura do registo do Windhawk
-//! (https://github.com/ramensoftware/windhawk), GPL-3.0; ver NOTICE.
-//! A leitura usa apenas permissões de leitura; a PaperPC não escreve no
-//! registo nem no armazenamento interno do Windhawk.
 
 use std::io;
 use std::ptr;
 
 use windows_sys::Win32::Foundation::{
-    ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_PATH_NOT_FOUND,
-    ERROR_SUCCESS, GENERIC_READ, GENERIC_WRITE,
+    ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, GENERIC_READ, GENERIC_WRITE,
 };
 use windows_sys::Win32::System::Registry::{
-    RegCloseKey, RegDeleteValueW, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, RegQueryValueExW,
-    RegSetValueExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_ENUMERATE_SUB_KEYS,
-    KEY_QUERY_VALUE, KEY_SET_VALUE, KEY_WOW64_64KEY, REG_DWORD, REG_EXPAND_SZ, REG_SZ,
+    RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
+    HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_SZ,
 };
 
 const RUN_SUBKEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -45,246 +39,6 @@ fn close_key(key: HKEY) {
     unsafe {
         let _ = RegCloseKey(key);
     }
-}
-
-/// Valor de registo suportado pela leitura read-only do Windhawk.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RegistryValue {
-    Text(String),
-    Dword(u32),
-}
-
-fn registry_error(operation: &str, status: u32) -> String {
-    format!(
-        "{operation} falhou: {}",
-        io::Error::from_raw_os_error(status as i32)
-    )
-}
-
-/// Abre `HKLM\<subkey>` em leitura; uma chave inexistente devolve `Ok(None)`.
-#[cfg(windows)]
-fn open_hklm_read(subkey: &str, access: u32) -> Result<Option<HKEY>, String> {
-    let wide_subkey = wide(subkey);
-    let mut key: HKEY = ptr::null_mut();
-    let status = unsafe {
-        RegOpenKeyExW(
-            HKEY_LOCAL_MACHINE,
-            wide_subkey.as_ptr(),
-            0,
-            access,
-            &mut key,
-        )
-    };
-    match status {
-        ERROR_SUCCESS => Ok(Some(key)),
-        ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => Ok(None),
-        other => Err(registry_error("RegOpenKeyExW", other)),
-    }
-}
-
-/// Enumera subchaves de `HKLM\<subkey>`; chave inexistente -> `Ok(Vec::new())`.
-#[cfg(windows)]
-pub fn hklm_enum_subkeys(subkey: &str) -> Result<Vec<String>, String> {
-    let access = KEY_ENUMERATE_SUB_KEYS | KEY_QUERY_VALUE | KEY_WOW64_64KEY;
-    let Some(key) = open_hklm_read(subkey, access)? else {
-        return Ok(Vec::new());
-    };
-
-    let mut names = Vec::new();
-    let mut index: u32 = 0;
-    let mut name_buf = vec![0u16; 256];
-    loop {
-        let mut name_len = name_buf.len() as u32;
-        let status = unsafe {
-            RegEnumKeyExW(
-                key,
-                index,
-                name_buf.as_mut_ptr(),
-                &mut name_len,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )
-        };
-        match status {
-            ERROR_SUCCESS => {
-                names.push(String::from_utf16_lossy(&name_buf[..name_len as usize]));
-                index += 1;
-            }
-            ERROR_NO_MORE_ITEMS => break,
-            ERROR_MORE_DATA => {
-                name_buf.resize(name_buf.len() * 2, 0);
-            }
-            other => {
-                close_key(key);
-                return Err(registry_error("RegEnumKeyExW", other));
-            }
-        }
-    }
-    close_key(key);
-    Ok(names)
-}
-
-#[cfg(windows)]
-fn query_hklm_value(key: HKEY, name: &str) -> Result<Option<RegistryValue>, String> {
-    let wide_name = wide(name);
-    let mut value_type: u32 = 0;
-    let mut size: u32 = 0;
-    let status = unsafe {
-        RegQueryValueExW(
-            key,
-            wide_name.as_ptr(),
-            ptr::null(),
-            &mut value_type,
-            ptr::null_mut(),
-            &mut size,
-        )
-    };
-    if status == ERROR_FILE_NOT_FOUND {
-        return Ok(None);
-    }
-    if status != ERROR_SUCCESS {
-        return Err(registry_error("RegQueryValueExW", status));
-    }
-
-    match value_type {
-        REG_SZ | REG_EXPAND_SZ => {
-            if size == 0 {
-                return Ok(Some(RegistryValue::Text(String::new())));
-            }
-            let mut bytes = vec![0u8; size as usize];
-            let mut data_size = size;
-            let status = unsafe {
-                RegQueryValueExW(
-                    key,
-                    wide_name.as_ptr(),
-                    ptr::null(),
-                    &mut value_type,
-                    bytes.as_mut_ptr(),
-                    &mut data_size,
-                )
-            };
-            if status == ERROR_FILE_NOT_FOUND {
-                return Ok(None);
-            }
-            if status != ERROR_SUCCESS {
-                return Err(registry_error("RegQueryValueExW", status));
-            }
-            if value_type != REG_SZ && value_type != REG_EXPAND_SZ {
-                return Ok(None);
-            }
-            bytes.truncate(data_size as usize);
-            let units: Vec<u16> = bytes
-                .chunks_exact(2)
-                .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
-                .collect();
-            let end = units
-                .iter()
-                .position(|unit| *unit == 0)
-                .unwrap_or(units.len());
-            Ok(Some(RegistryValue::Text(String::from_utf16_lossy(
-                &units[..end],
-            ))))
-        }
-        REG_DWORD => {
-            if size != 4 {
-                return Ok(None);
-            }
-            let mut value: u32 = 0;
-            let mut data_size = 4u32;
-            let status = unsafe {
-                RegQueryValueExW(
-                    key,
-                    wide_name.as_ptr(),
-                    ptr::null(),
-                    &mut value_type,
-                    (&mut value as *mut u32).cast::<u8>(),
-                    &mut data_size,
-                )
-            };
-            if status == ERROR_FILE_NOT_FOUND {
-                return Ok(None);
-            }
-            if status != ERROR_SUCCESS {
-                return Err(registry_error("RegQueryValueExW", status));
-            }
-            if value_type != REG_DWORD || data_size != 4 {
-                return Ok(None);
-            }
-            Ok(Some(RegistryValue::Dword(value)))
-        }
-        _ => Ok(None),
-    }
-}
-
-/// Lê valores de `HKLM\<subkey>` (`REG_SZ`/`REG_EXPAND_SZ` -> `Text`,
-/// `REG_DWORD` -> `Dword`); chave inexistente -> `Ok(Vec::new())`.
-///
-/// Tipos não suportados são ignorados.
-#[cfg(windows)]
-pub fn hklm_read_values(subkey: &str) -> Result<Vec<(String, RegistryValue)>, String> {
-    let access = KEY_QUERY_VALUE | KEY_WOW64_64KEY;
-    let Some(key) = open_hklm_read(subkey, access)? else {
-        return Ok(Vec::new());
-    };
-
-    let mut names = Vec::new();
-    let mut index: u32 = 0;
-    let mut name_buf = vec![0u16; 256];
-    loop {
-        let mut name_len = name_buf.len() as u32;
-        let status = unsafe {
-            RegEnumValueW(
-                key,
-                index,
-                name_buf.as_mut_ptr(),
-                &mut name_len,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )
-        };
-        match status {
-            ERROR_SUCCESS => {
-                names.push(String::from_utf16_lossy(&name_buf[..name_len as usize]));
-                index += 1;
-            }
-            ERROR_NO_MORE_ITEMS => break,
-            ERROR_MORE_DATA => {
-                name_buf.resize(name_buf.len() * 2, 0);
-            }
-            other => {
-                close_key(key);
-                return Err(registry_error("RegEnumValueW", other));
-            }
-        }
-    }
-
-    let mut values = Vec::new();
-    for name in names {
-        match query_hklm_value(key, &name) {
-            Ok(Some(value)) => values.push((name, value)),
-            Ok(None) => {}
-            Err(error) => {
-                close_key(key);
-                return Err(error);
-            }
-        }
-    }
-    close_key(key);
-    Ok(values)
-}
-
-#[cfg(not(windows))]
-pub fn hklm_enum_subkeys(_subkey: &str) -> Result<Vec<String>, String> {
-    Err("leitura do registo requer Windows".to_owned())
-}
-
-#[cfg(not(windows))]
-pub fn hklm_read_values(_subkey: &str) -> Result<Vec<(String, RegistryValue)>, String> {
-    Err("leitura do registo requer Windows".to_owned())
 }
 
 /// Devolve o comando actualmente registado para o auto-arranque, se existir.
@@ -540,104 +294,6 @@ fn shell_execute(operation: &str, target: &str, parameters: Option<&str>) -> Res
     }
 }
 
-/// Valida `mod_id` e devolve o deeplink oficial `windhawk://mods/<id>`.
-///
-/// Aceita apenas IDs não vazios, com até 128 bytes e compostos por ASCII
-/// alfanumérico, `-` ou `_`; rejeita espaços, controlos, `.`/`..` e restantes
-/// caracteres.
-pub fn windhawk_mod_link(mod_id: &str) -> Result<String, String> {
-    if mod_id.is_empty() {
-        return Err("identificador de mod inválido: está vazio".to_owned());
-    }
-    if mod_id.len() > 128 {
-        return Err("identificador de mod inválido: excede 128 bytes".to_owned());
-    }
-    if !mod_id
-        .bytes()
-        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-    {
-        return Err(format!(
-            "identificador de mod inválido: '{mod_id}' (apenas letras, dígitos, '-' e '_')"
-        ));
-    }
-    Ok(format!("windhawk://mods/{mod_id}"))
-}
-
-/// Abre a aplicação Windhawk instalada em `root`.
-///
-/// A PaperPC não executa mods nem escreve no armazenamento do Windhawk:
-/// apenas inicia a aplicação oficial (preferindo `windhawk-ui.exe` da versão
-/// 2.0+ e `windhawk.exe` da 1.7.x), sem elevação e sem argumentos.
-pub fn open_windhawk(root: &std::path::Path) -> Result<(), String> {
-    let candidates = [root.join("windhawk-ui.exe"), root.join("windhawk.exe")];
-    let Some(executable) = candidates.iter().find(|path| path.is_file()) else {
-        return Err(format!(
-            "não foi encontrado windhawk.exe em '{}'; confirma a instalação do Windhawk",
-            root.display()
-        ));
-    };
-    #[cfg(windows)]
-    {
-        std::process::Command::new(executable)
-            .current_dir(root)
-            .spawn()
-            .map(|_| ())
-            .map_err(|error| {
-                format!(
-                    "não foi possível abrir o Windhawk '{}': {error}",
-                    executable.display()
-                )
-            })
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = executable;
-        Err("abrir o Windhawk requer Windows".to_owned())
-    }
-}
-
-/// Diálogo nativo para escolher um ficheiro de tema/configuração YAML/tema.
-#[cfg(windows)]
-pub fn pick_theme_file_dialog(title: &str) -> Option<std::path::PathBuf> {
-    use std::ffi::OsString;
-    use std::os::windows::ffi::OsStringExt;
-    use windows_sys::Win32::UI::Controls::Dialogs::{
-        GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST,
-        OPENFILENAMEW,
-    };
-    let mut buffer = vec![0u16; 32768];
-    let filter: Vec<u16> =
-        "Temas/configurações (*.yaml;*.yml;*.txt)\0*.yaml;*.yml;*.txt\0Todos os ficheiros\0*.*\0\0"
-            .encode_utf16()
-            .collect();
-    let title_wide = wide(title);
-    let mut dialog = OPENFILENAMEW::default();
-    dialog.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
-    dialog.lpstrFilter = filter.as_ptr();
-    dialog.nFilterIndex = 1;
-    dialog.lpstrFile = buffer.as_mut_ptr();
-    dialog.nMaxFile = buffer.len() as u32;
-    dialog.lpstrTitle = title_wide.as_ptr();
-    dialog.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-    let ok = unsafe { GetOpenFileNameW(&mut dialog) };
-    if ok == 0 {
-        return None;
-    }
-    let end = buffer.iter().position(|value| *value == 0).unwrap_or(0);
-    if end == 0 {
-        return None;
-    }
-    Some(std::path::PathBuf::from(OsString::from_wide(
-        &buffer[..end],
-    )))
-}
-
-/// Diálogo de ficheiro de tema; requer Windows.
-#[cfg(not(windows))]
-pub fn pick_theme_file_dialog(_title: &str) -> Option<std::path::PathBuf> {
-    None
-}
-
 /// Diálogo nativo para escolher um ficheiro de mod PaperPC ou tema/configuração.
 #[cfg(windows)]
 pub fn pick_mod_file_dialog(title: &str) -> Option<std::path::PathBuf> {
@@ -648,9 +304,10 @@ pub fn pick_mod_file_dialog(title: &str) -> Option<std::path::PathBuf> {
         OPENFILENAMEW,
     };
     let mut buffer = vec![0u16; 32768];
-    let filter: Vec<u16> = "Mods e temas (*.json;*.yaml;*.yml;*.txt;*.cpp)\0*.json;*.yaml;*.yml;*.txt;*.cpp\0Todos os ficheiros\0*.*\0\0"
-        .encode_utf16()
-        .collect();
+    let filter: Vec<u16> =
+        "Mods PaperPC (*.json;*.wh.cpp;*.cpp)\0*.json;*.wh.cpp;*.cpp\0Todos os ficheiros\0*.*\0\0"
+            .encode_utf16()
+            .collect();
     let title_wide = wide(title);
     let mut dialog = OPENFILENAMEW::default();
     dialog.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
@@ -732,50 +389,7 @@ pub fn attach_parent_console() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{open_windhawk, valid_web_url, windhawk_mod_link};
-
-    #[test]
-    fn open_windhawk_reports_missing_installation() {
-        let missing = std::env::temp_dir().join("paperpc-windhawk-missing-root-9f3c");
-        let error = open_windhawk(&missing).unwrap_err();
-        assert!(error.contains("windhawk.exe"));
-    }
-
-    #[test]
-    fn windhawk_mod_link_builds_official_deeplink() {
-        assert_eq!(
-            windhawk_mod_link("windows-11-taskbar-styler").unwrap(),
-            "windhawk://mods/windows-11-taskbar-styler"
-        );
-        assert_eq!(
-            windhawk_mod_link("mod_1-A").unwrap(),
-            "windhawk://mods/mod_1-A"
-        );
-    }
-
-    #[test]
-    fn windhawk_mod_link_rejects_invalid_ids() {
-        for invalid in [
-            "",
-            ".",
-            "..",
-            "../x",
-            "a/b",
-            "a\\b",
-            "a b",
-            "a?b",
-            "a\nb",
-            "a:b",
-            "café",
-            &"a".repeat(129),
-        ] {
-            assert!(
-                windhawk_mod_link(invalid).is_err(),
-                "esperava erro para '{invalid}'"
-            );
-        }
-        assert!(windhawk_mod_link(&"a".repeat(128)).is_ok());
-    }
+    use super::valid_web_url;
 
     #[test]
     fn web_url_validation_rejects_unsafe_schemes() {

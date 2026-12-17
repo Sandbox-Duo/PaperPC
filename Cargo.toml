@@ -3,6 +3,8 @@ members = [
     "apps/paperpc",
     "crates/notchtiva-embedded",
     "crates/paperpc-config",
+    "crates/paperpc-hook-host",
+    "crates/paperpc-mod-engine",
     "crates/paperpc-core",
     "crates/paperpc-platform-windows",
     "crates/paperpc-renderer",

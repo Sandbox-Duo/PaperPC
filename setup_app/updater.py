@@ -396,12 +396,16 @@ def install_payload(
     version: str,
     *,
     setup_payload: Path | None = None,
+    hook_host_payload: Path | None = None,
     state_path: Path | None = None,
 ) -> Path:
     target_dir = validate_install_dir(install_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
     app_target = target_dir / "PaperPC.exe"
     atomic_copy(app_payload, app_target)
+
+    if hook_host_payload is not None:
+        atomic_copy(hook_host_payload, target_dir / "paperpc_hook_host.dll")
 
     if setup_payload is not None:
         setup_target = target_dir / SETUP_ASSET_NAME

@@ -7,9 +7,11 @@ See LICENSE for the full license text.
 Third-party notices
 -------------------
 - Windhawk (https://github.com/ramensoftware/windhawk), Copyright (C) Ramen Software.
-  Licensed under the GNU General Public License v3.0. Portions of PaperPC's Modifications
-  subsystem are derived from or adapted from Windhawk's source code, and remain under
-  GPL-3.0.
+  Licensed under the GNU General Public License v3.0. The .wh.cpp metadata/settings
+  parsing ideas in the native translator are adapted from Windhawk's source code and
+  remain under GPL-3.0.
+- MinHook (crates/paperpc-hook-host/third_party/minhook), Copyright (C) 2009-2017
+  Tsuda Kageyu. Licensed under BSD-2-Clause; see the LICENSE file in that directory.
 - Notchtiva 0.5.2 by JosuaZxz (crates/notchtiva-embedded) is distributed under the
   Notchtiva Source-Available License; see crates/notchtiva-embedded/SOURCE-NOTICE.md.
   It is not covered by PaperPC's GPL-3.0 license.

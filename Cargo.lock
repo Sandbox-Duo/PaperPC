@@ -3685,6 +3685,7 @@ dependencies = [
  "notchtiva-embedded",
  "paperpc-config",
  "paperpc-core",
+ "paperpc-mod-engine",
  "paperpc-platform-windows",
  "paperpc-renderer",
  "paperpc-renderer-gpu",
@@ -3706,6 +3707,26 @@ dependencies = [
 [[package]]
 name = "paperpc-core"
 version = "0.1.0"
+
+[[package]]
+name = "paperpc-hook-host"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "mlua",
+ "serde",
+ "serde_json",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "paperpc-mod-engine"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "windows-sys 0.101.0",
+]
 
 [[package]]
 name = "paperpc-platform-windows"

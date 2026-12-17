@@ -26,7 +26,6 @@ mod discord_rpc;
 mod extension_catalog;
 mod gif;
 mod library;
-mod modifications;
 mod paperpc_mods;
 mod plugin;
 mod profiles;
@@ -34,7 +33,6 @@ mod repkg;
 mod ui;
 mod wallpaper;
 mod wallpaper_library;
-mod windhawk_catalog;
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
