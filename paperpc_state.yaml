@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 65
+current_turn: 66
 branch: liquid-glass-ui
 
 status:
@@ -50,6 +50,9 @@ status:
     - "Windhawk: selecao de um mod instalado na lista (com destaque) e painel de detalhes read-only (id, versao, estado, library_file, definicoes atuais com preview truncado e detecao da chave theme)."
     - "Abrir no Windhawk: botao usa o deeplink oficial windhawk://mods/<id> (ID validado: ASCII alfanumerico/-/_ e <=128 bytes; via shell_execute), abrindo a pagina do mod no Windhawk; a configuracao e editada no proprio Windhawk e o PaperPC nao executa mods."
     - "Tema/Configuracao YAML: bloco na UI que distingue mod de tema (ex.: LayerMicaUI para windows-11-taskbar-styler) e apresenta passos precisos; Carregar YAML (dialogo nativo, limite 256 KiB, BOM/NUL/UTF-8 validados), previa monospace e Copiar YAML; o PaperPC nao escreve no armazenamento interno do Windhawk."
+    - "Sistema proprio de mods PaperPC (`apps/paperpc/src/paperpc_mods.rs`) e pagina de topo **Mods** (entre Plugins e Perfis): importar ficheiro via dialogo nativo, lista de mods PaperPC executaveis (Ativar/Desativar/Remover), lista de temas/configuracoes Windhawk como dados (Pre-visualizar/Copiar/Remover) e explicacao das categorias de compatibilidade."
+    - "Mods PaperPC nativos: manifestos JSON declarativos (kind paperpc-mod, schema 1, id/name/version/description/capabilities) com allow-list estrita (theme, image.fit, wallpaper effect/placement/fps/quality/gpu/decode/prescale/sound/volume; sem path/display/widgets/plugins/widget_options). Ativacao explicita no maximo de um mod ativo, com snapshot baseline e restauro em Desativar/Remover; importar nunca ativa; nunca ativa extensoes/widgets."
+    - "Classificacao de compatibilidade: Executable (mods PaperPC), DataOnly (temas/configuracoes Windhawk .yaml/.yml/.json/.txt, ex.: LayerMicaUI: guardados/pre-visualizados/copiados mas nao executados) e Incompatible (mods Windhawk C++ .wh.cpp com ==WindhawkMod== e formatos desconhecidos, rejeitados com razao concreta e encaminhados para o Windhawk). Exemplos em examples/mods/."
   missing:
     - "Tradução completa pt/en de todas as páginas herdadas (catálogo/plugins/RePKG/Material Lab continuam sobretudo em português) e revisão visual manual do tema claro em todos os ecrãs."
     - "Execução de shaders `.dxs`/DXBC e runtime de cenas/partículas/animações do Wallpaper Engine; fontes SPIR-V/GLSL com licença verificada poderiam ser traduzidas offline via naga, mas não há runtime de cenas."
@@ -94,6 +97,7 @@ decisions:
   - "PaperPC re-licenciado GPL-3.0-only para permitir adaptar/portar o codigo Windhawk (GPL-3.0) nativamente em Rust; a via CLI foi abandonada. crates/notchtiva-embedded nao e abrangido pela GPL do PaperPC (licenca propria)."
   - "Mods Windhawk: gerir apenas mods ja instalados (offline); com Modificacoes desligada, ativar um mod e bloqueado com warning; ativar mods pelo PaperPC deixa-os enabled por omissao. Escrita no registo HKLM falha com ACCESS_DENIED sem admin (sem elevacao silenciosa)."
   - "Mods Windhawk nunca sao ativados automaticamente: ativar exige acao explicita do utilizador e modifications_enabled. A importacao de temas/configuracoes YAML e feita no Windhawk; o PaperPC so carrega/copia o YAML e abre a pagina do mod via deeplink oficial windhawk://mods/<id>, sem escrever no armazenamento interno."
+  - "Mods PaperPC sao manifestos JSON declarativos aplicados ao proprio ConfigStore com snapshot/rollback; mods Windhawk C++ sao Incompatible (exigem compilador + motor de injecao/hooking, fora dos limites da PaperPC) e temas/configuracoes Windhawk sao DataOnly (nao executados; aplicar exige Windhawk + mod correspondente). Sem hooks/DLL/injecao/elevacao."
 known_issues:
   - "O overlay de wallpaper pode cobrir ícones; não usa WorkerW/Progman e não altera o wallpaper persistente do Windows."
   - "A UI/bandeja controla o overlay em processo; fechar esconde na bandeja quando System Tray está ativo. Não há hot-plug de monitores adicionados depois do início nem validação física multi-monitor/1440p/4K."
@@ -123,14 +127,20 @@ known_issues:
   - "Edicao de settings dos mods (apenas leitura/visualizacao por agora), download/instalacao de mods novos e o motor nativo de hooking continuam por fazer. A escrita no registo nao foi validada contra uma instalacao Windhawk real; so o layout portatil tem testes de escrita."
   - "O deeplink windhawk://mods/<id> abre a pagina do mod no Windhawk, nao diretamente o separador Settings; colar o YAML e guardar sao passos manuais no Windhawk. O PaperPC nao edita settings de mods nem instala/descarrega mods."
   - "Botao Abrir no Windhawk, dialogo YAML e pre-visualizacao/copia na UI ainda sem validacao manual com um Windhawk instalado; os testes automaticos cobrem validacao de ID/link e leitura de ficheiros YAML."
+  - "A PaperPC nao executa mods Windhawk C++ nem aplica temas Windhawk; apenas importa temas como dados (pre-visualizar/copiar) e encaminha para o Windhawk. A pagina Mods (dialogo nativo, Ativar/Desativar/Remover visual, previa/copia) nao foi validada manualmente; os testes cobrem classificacao, importacao, ativacao/rollback e remocao com ficheiros/ConfigStore temporarios."
+  - "Nao havia ficheiro LayerMicaUI local; o fluxo DataOnly foi testado com YAML representativo e o LayerMicaUI real segue o mesmo caminho (importado como dados, aplicado no Windhawk/Taskbar Styler)."
 last_change:
-  summary: "Completa a gestao Windhawk na UI: selecao de mod instalado com detalhes e definicoes read-only, botao Abrir no Windhawk via deeplink oficial windhawk://mods/<id>, e guia de tema/configuracao YAML (LayerMicaUI) com carregar/pre-visualizar/copiar sem escrever no armazenamento do Windhawk."
+  summary: "Cria o sistema proprio de mods PaperPC: modulo paperpc_mods (classificacao Executable/DataOnly/Incompatible, manifestos JSON com allow-list, importacao/estado em mods.json, ativacao explicita com rollback, remocao segura) e pagina **Mods** na UI, com exemplos em examples/mods/."
   files:
-    - "crates/paperpc-platform-windows/src/system.rs"
-    - "apps/paperpc/src/modifications.rs"
+    - "apps/paperpc/src/paperpc_mods.rs"
+    - "apps/paperpc/src/main.rs"
+    - "apps/paperpc/src/app_settings.rs"
     - "apps/paperpc/src/ui.rs"
+    - "crates/paperpc-platform-windows/src/system.rs"
+    - "examples/mods/aurora-soft.ppcmod.json"
+    - "examples/mods/tema-exemplo-dados.yaml"
     - "README.md"
     - "paperpc_state.yaml"
-  tests: "cargo fmt --all -- --check, cargo test --workspace (87 paperpc, 42 paperpc-config, 37 platform-windows, 13 core, 26 renderer; 2/1 ignorados) e cargo build --release -p paperpc verdes. Novos testes: windhawk_mod_link (IDs validos/invalidos), load_theme_file (YAML/BOM/limite 256 KiB/NUL/binario/inexistente), theme_setting_key e setting_value_preview."
-  limitations: "Deeplink abre a pagina do mod (nao o separador Settings); colar o YAML no Windhawk e manual. Sem edicao de settings, sem instalacao/download de mods e sem motor de hooking. UI nao validada manualmente com Windhawk real."
-  next_prompt: "Validar manualmente selecao/detalhes/Abrir no Windhawk e o fluxo LayerMicaUI com Windhawk instalado; ponderar edicao de settings via escrita suportada e, mais tarde, o motor nativo atras do opt-in."
+  tests: "cargo fmt --all -- --check, cargo test --workspace (100 paperpc, 42 paperpc-config, 37 platform-windows, 13 core, 26 renderer; 2/1 ignorados) e cargo build --release -p paperpc verdes. paperpc_mods: 14 testes (classificacao valido/invalido/Windhawk C++/YAML/binario, importacao/duplicados/idempotencia, load/save, ativacao/troca/desativacao/remocao com rollback e preservacao de path/display/widgets/plugins)."
+  limitations: "Sem execucao de mods Windhawk C++ nem aplicacao de temas Windhawk; UI da pagina Mods sem validacao manual; sem instalacao/download de mods; o LayerMicaUI real nao estava disponivel localmente (fluxo testado com YAML representativo)."
+  next_prompt: "Validar manualmente a pagina Mods com examples/mods/ e um LayerMicaUI.yaml real; considerar mais capacidades declarativas PaperPC (ex.: opcoes de extensoes explicitamente permitidas) e, se desejado, importacao de metadados de mods Windhawk apenas para visualizacao."

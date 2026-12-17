@@ -1,0 +1,21 @@
+{
+  "kind": "paperpc-mod",
+  "schema_version": 1,
+  "id": "aurora-soft",
+  "name": "Aurora Soft",
+  "version": "1.0.0",
+  "description": "Mod declarativo de exemplo: tema escuro, imagem em cover e wallpaper com efeito aurora a 60 FPS, sem tocar no caminho/display do wallpaper nem em widgets ou plugins.",
+  "capabilities": {
+    "theme": "dark",
+    "image": { "fit": "cover" },
+    "wallpaper": {
+      "effect": "aurora",
+      "placement": "fill",
+      "fps": 60,
+      "quality": "optimized",
+      "gpu": "auto",
+      "sound": false,
+      "volume": 70
+    }
+  }
+}

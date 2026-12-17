@@ -1,0 +1,13 @@
+# Exemplo GENÉRICO de ficheiro de tema/configuração importável apenas como DADOS.
+#
+# - NÃO é um mod PaperPC executável nem um plugin.
+# - NÃO é o LayerMicaUI nem usa a sintaxe do Windows 11 Taskbar Styler; é apenas
+#   um exemplo ilustrativo de ficheiro YAML de texto.
+# - A PaperPC guarda, pré-visualiza e copia este ficheiro, mas não o aplica:
+#   aplicá-lo exige o Windhawk e o mod correspondente (ex.: Windows 11 Taskbar
+#   Styler para temas YAML como LayerMicaUI).
+theme:
+  name: Exemplo de tema (dados)
+  appearance: dark
+  accent: "#3b82f6"
+  notes: "Valores meramente ilustrativos."

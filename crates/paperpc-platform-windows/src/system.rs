@@ -676,6 +676,47 @@ pub fn pick_theme_file_dialog(_title: &str) -> Option<std::path::PathBuf> {
     None
 }
 
+/// Diálogo nativo para escolher um ficheiro de mod PaperPC ou tema/configuração.
+#[cfg(windows)]
+pub fn pick_mod_file_dialog(title: &str) -> Option<std::path::PathBuf> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST,
+        OPENFILENAMEW,
+    };
+    let mut buffer = vec![0u16; 32768];
+    let filter: Vec<u16> = "Mods e temas (*.json;*.yaml;*.yml;*.txt;*.cpp)\0*.json;*.yaml;*.yml;*.txt;*.cpp\0Todos os ficheiros\0*.*\0\0"
+        .encode_utf16()
+        .collect();
+    let title_wide = wide(title);
+    let mut dialog = OPENFILENAMEW::default();
+    dialog.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    dialog.lpstrFilter = filter.as_ptr();
+    dialog.nFilterIndex = 1;
+    dialog.lpstrFile = buffer.as_mut_ptr();
+    dialog.nMaxFile = buffer.len() as u32;
+    dialog.lpstrTitle = title_wide.as_ptr();
+    dialog.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    let ok = unsafe { GetOpenFileNameW(&mut dialog) };
+    if ok == 0 {
+        return None;
+    }
+    let end = buffer.iter().position(|value| *value == 0).unwrap_or(0);
+    if end == 0 {
+        return None;
+    }
+    Some(std::path::PathBuf::from(OsString::from_wide(
+        &buffer[..end],
+    )))
+}
+
+/// Diálogo de ficheiro de mod/tema; requer Windows.
+#[cfg(not(windows))]
+pub fn pick_mod_file_dialog(_title: &str) -> Option<std::path::PathBuf> {
+    None
+}
+
 fn valid_web_url(url: &str) -> bool {
     let url = url.trim();
     (url.starts_with("https://") || url.starts_with("http://"))

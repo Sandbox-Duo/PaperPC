@@ -27,6 +27,7 @@ mod extension_catalog;
 mod gif;
 mod library;
 mod modifications;
+mod paperpc_mods;
 mod plugin;
 mod profiles;
 mod repkg;

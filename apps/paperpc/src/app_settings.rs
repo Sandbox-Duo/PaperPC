@@ -102,7 +102,7 @@ impl AppSettings {
         }
         if !matches!(
             self.last_page.as_str(),
-            "home" | "wallpapers" | "widgets" | "plugins" | "profiles" | "settings"
+            "home" | "wallpapers" | "widgets" | "plugins" | "mods" | "profiles" | "settings"
         ) {
             self.last_page = default_last_page();
         }
