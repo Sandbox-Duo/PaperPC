@@ -565,6 +565,20 @@ mod tests {
     }
 
     #[test]
+    fn notchtiva_test_customization_scales_up_and_moves_down() {
+        let config = paperpc_config::validate_lua(include_str!(
+            "../../../examples/lua-templates/notchtiva-larger-lower.lua"
+        ))
+        .expect("Notchtiva Lua example should validate");
+        let options = &config.widget_options["notchtiva"];
+        assert_eq!(options["scale_percent"], WidgetOptionValue::Integer(130));
+        assert_eq!(options["offset_y"], WidgetOptionValue::Integer(48));
+        let host_settings = crate::plugin::embedded_settings_from_config(&config).notchtiva;
+        assert!((host_settings.scale - 1.3).abs() < f64::EPSILON);
+        assert_eq!(host_settings.offset_y, 48);
+    }
+
+    #[test]
     fn invalid_customization_does_not_change_active_config() {
         let settings = temp_settings_path("invalid");
         let directory = settings

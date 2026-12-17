@@ -1362,6 +1362,14 @@ select {
   border-color: var(--isl-accent);
 }
 
+.agent-icon {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
 .row-main {
   min-width: 0;
   flex: 1;

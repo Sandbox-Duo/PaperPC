@@ -1,5 +1,12 @@
 import React from 'react';
 import { AgentStatus, LanShareState } from '../../types';
+import claudeIcon from '../../assets/agents/claude.svg';
+import codexIcon from '../../assets/agents/codex.svg';
+import opencodeIcon from '../../assets/agents/opencode.svg';
+import geminiIcon from '../../assets/agents/gemini.svg';
+import aiderIcon from '../../assets/agents/aider.svg';
+import hermesIcon from '../../assets/agents/hermes.svg';
+import genericAgentIcon from '../../assets/agents/generic.svg';
 
 interface Props {
   agents: AgentStatus[];
@@ -10,6 +17,15 @@ interface Props {
   onDisconnectPhone: () => void;
   onRefreshAgents: () => void;
 }
+
+const AGENT_ICONS: Record<string, string> = {
+  claude: claudeIcon,
+  codex: codexIcon,
+  opencode: opencodeIcon,
+  gemini: geminiIcon,
+  aider: aiderIcon,
+  hermes: hermesIcon,
+};
 
 export const AgentsDeckPanel: React.FC<Props> = ({
   agents,
@@ -37,6 +53,14 @@ export const AgentsDeckPanel: React.FC<Props> = ({
         <div className="agent-list">
           {agents.slice(0, 4).map((a) => (
             <div key={a.id} className="row-card">
+              <img
+                className="agent-icon"
+                src={AGENT_ICONS[a.iconKey ?? ''] ?? genericAgentIcon}
+                width={32}
+                height={32}
+                alt=""
+                aria-hidden="true"
+              />
               <div className="row-main">
                 <span className="row-title">{a.name}</span>
                 <span className="row-meta">{a.detail}</span>

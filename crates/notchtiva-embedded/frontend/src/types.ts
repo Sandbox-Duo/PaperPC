@@ -125,6 +125,7 @@ export interface ShelfFile {
 export interface AgentStatus {
   id: string;
   name: string;
+  iconKey?: string | null;
   status: 'active' | 'waiting' | 'idle' | string;
   detail: string;
   pid: number | null;

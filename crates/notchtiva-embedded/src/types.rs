@@ -154,6 +154,8 @@ pub struct ShelfFile {
 pub struct AgentStatus {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub icon_key: Option<String>,
     pub status: String,
     pub detail: String,
     pub pid: Option<u32>,
