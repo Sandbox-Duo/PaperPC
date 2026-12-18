@@ -109,6 +109,7 @@ pub struct GpuRenderer<'window> {
     fallback_pipeline: RenderPipeline,
     fallback_bind_group: BindGroup,
     config: SurfaceConfiguration,
+    last_render: Option<(UvTransform, f32)>,
 }
 
 impl<'window> GpuRenderer<'window> {
@@ -294,6 +295,7 @@ impl<'window> GpuRenderer<'window> {
             fallback_pipeline,
             fallback_bind_group,
             config,
+            last_render: None,
         })
     }
 
@@ -423,6 +425,9 @@ impl<'window> GpuRenderer<'window> {
 
     /// Desenha um frame com tempo (segundos) para efeitos animados WGSL.
     pub fn render_at(&mut self, transform: UvTransform, time: f32) -> Result<(), String> {
+        if self.bind_group.is_some() && self.last_render == Some((transform, time)) {
+            return Ok(());
+        }
         let aspect = if self.config.height > 0 {
             self.config.width as f32 / self.config.height as f32
         } else {
@@ -500,6 +505,7 @@ impl<'window> GpuRenderer<'window> {
         }
         self.queue.submit(Some(encoder.finish()));
         frame.present();
+        self.last_render = Some((transform, time));
         if loaded {
             Ok(())
         } else {

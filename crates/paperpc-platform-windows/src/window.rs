@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use paperpc_core::visibility::{decide, PowerState, Presence, VisibilityInput};
+use paperpc_core::visibility::{decide, PowerState, Presence, RenderingState, VisibilityInput};
 use paperpc_renderer::frame_loop::RenderLoop;
 pub use paperpc_renderer::stats::FrameStats;
 use paperpc_renderer::surface::Surface;
@@ -24,15 +24,15 @@ use windows_sys::Win32::UI::HiDpi::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, FindWindowExW,
     FindWindowW, GetAncestor, GetClassNameW, GetClientRect, GetForegroundWindow, GetParent,
-    GetWindowLongPtrW, GetWindowLongW, GetWindowRect, IsIconic, IsWindowVisible, PeekMessageW,
-    PostMessageW, PostQuitMessage, RegisterClassExW, SendMessageTimeoutW, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, TranslateMessage, CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW,
-    CW_USEDEFAULT, GA_ROOT, GWLP_USERDATA, GWL_EXSTYLE, HTTRANSPARENT, HWND_BOTTOM, PM_REMOVE,
-    SC_MINIMIZE, SIZE_MINIMIZED, SMTO_NORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SWP_SHOWWINDOW, SW_SHOWNOACTIVATE, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_KEYFIRST,
-    WM_KEYLAST, WM_MOUSEFIRST, WM_MOUSELAST, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_QUIT,
-    WM_SETFOCUS, WM_SIZE, WM_SYSCOMMAND, WNDCLASSEXW, WS_CHILD, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
+    GetWindowLongPtrW, GetWindowLongW, GetWindowRect, IsIconic, IsWindow, IsWindowVisible,
+    PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW, SendMessageTimeoutW,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, CREATESTRUCTW, CS_HREDRAW,
+    CS_VREDRAW, CW_USEDEFAULT, GA_ROOT, GWLP_USERDATA, GWL_EXSTYLE, GWL_STYLE, HTTRANSPARENT,
+    HWND_BOTTOM, PM_REMOVE, SC_MINIMIZE, SMTO_NORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SWP_SHOWWINDOW, SW_SHOWNOACTIVATE, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE,
+    WM_KEYFIRST, WM_KEYLAST, WM_MOUSEFIRST, WM_MOUSELAST, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST,
+    WM_QUIT, WM_SETFOCUS, WM_SIZE, WM_SYSCOMMAND, WNDCLASSEXW, WS_CHILD, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
 };
 
 use crate::image::{Fit, StaticImage};
@@ -41,6 +41,12 @@ const CLASS_NAME: &str = "PaperPCStaticWindow";
 const ERROR_CLASS_ALREADY_EXISTS: i32 = 1410;
 /// `WM_KILLFOCUS` não é exportado por windows-sys; valor Win32 documentado.
 const WM_KILL_FOCUS_VALUE: u32 = 0x0008;
+const WM_WINDOWPOSCHANGING_VALUE: u32 = 0x0046;
+const WM_WINDOWPOSCHANGED_VALUE: u32 = 0x0047;
+/// Erro interno: o parent do wallpaper desapareceu e o worker deve recriá-lo.
+pub const WALLPAPER_PARENT_LOST: &str = "paperpc:wallpaper-parent-lost";
+const PAUSED_SLEEP: Duration = Duration::from_millis(300);
+const Z_ORDER_CHECK_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Retângulo em coordenadas de ecrã.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,8 +201,9 @@ pub fn power_from_status(_ac_line: u8, battery_flag: u8, system_status: u8) -> P
     }
 }
 
-/// Lê o estado de energia real; falhas da API são tratadas como Normal.
-pub fn collect_power() -> PowerState {
+static POWER_CACHE: std::sync::Mutex<Option<(Instant, PowerState)>> = std::sync::Mutex::new(None);
+
+fn collect_power_uncached() -> PowerState {
     let mut status = SYSTEM_POWER_STATUS::default();
     if unsafe { GetSystemPowerStatus(&mut status) } == 0 {
         return PowerState::Normal;
@@ -206,6 +213,21 @@ pub fn collect_power() -> PowerState {
         status.BatteryFlag,
         status.SystemStatusFlag,
     )
+}
+
+/// Lê o estado de energia real com cache de 1 s; falhas da API são Normal.
+pub fn collect_power() -> PowerState {
+    let mut cache = POWER_CACHE
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if let Some((checked_at, state)) = *cache {
+        if checked_at.elapsed() < Duration::from_secs(1) {
+            return state;
+        }
+    }
+    let state = collect_power_uncached();
+    *cache = Some((Instant::now(), state));
+    state
 }
 
 fn window_class_name(hwnd: HWND) -> Option<String> {
@@ -220,16 +242,66 @@ fn window_class_name(hwnd: HWND) -> Option<String> {
     Some(String::from_utf16_lossy(&buffer[..length as usize]))
 }
 
-fn is_desktop_window(hwnd: HWND) -> bool {
-    if hwnd.is_null() {
+/// Classes do ambiente de trabalho (ícones/fundo) que não devem contar como
+/// uma aplicação em fullscreen.
+pub fn is_desktop_class(class: Option<&str>) -> bool {
+    matches!(
+        class,
+        Some("Progman" | "WorkerW" | "SHELLDLL_DefView" | "SysListView32")
+    )
+}
+
+/// Classes de shell que cobrem o ecrã sem serem uma aplicação em fullscreen
+/// (ex.: Win+D, Start, Centro de Notificações, Task View).
+pub fn is_shell_overlay_class(class: Option<&str>) -> bool {
+    is_desktop_class(class)
+        || matches!(
+            class,
+            Some(
+                "XamlExplorerHostIslandWindow"
+                    | "Windows.UI.Core.CoreWindow"
+                    | "MultitaskingViewFrame"
+            )
+        )
+}
+
+/// Regra pura: a janela de primeiro plano deve pausar o wallpaper?
+pub fn foreground_covers_monitor(
+    foreground_class: Option<&str>,
+    foreground_visible: bool,
+    foreground_iconic: bool,
+    same_monitor: bool,
+    foreground: Rect,
+    monitor: Rect,
+) -> bool {
+    if !foreground_visible || foreground_iconic || is_shell_overlay_class(foreground_class) {
         return false;
+    }
+    fullscreen_for_window(same_monitor, foreground, monitor)
+}
+
+/// Regra pura: o wallpaper deve estar oculto? Quando é filho do desktop,
+/// exige que o parent exista e esteja visível.
+pub fn wallpaper_hidden(
+    is_child: bool,
+    window_visible: bool,
+    parent_valid: bool,
+    parent_visible: bool,
+) -> bool {
+    !window_visible || (is_child && (!parent_valid || !parent_visible))
+}
+
+fn root_window_class(hwnd: HWND) -> Option<String> {
+    if hwnd.is_null() {
+        return None;
     }
     let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
     let root = if root.is_null() { hwnd } else { root };
-    matches!(
-        window_class_name(root).as_deref(),
-        Some("Progman" | "WorkerW" | "SHELLDLL_DefView" | "SysListView32")
-    )
+    window_class_name(root)
+}
+
+fn is_shell_overlay(hwnd: HWND) -> bool {
+    is_shell_overlay_class(root_window_class(hwnd).as_deref())
 }
 
 fn is_taskbar_window_class(class: Option<&str>) -> bool {
@@ -344,8 +416,22 @@ fn desktop_wallpaper_parent() -> Option<HWND> {
     Some(worker_after(top).unwrap_or(top))
 }
 
-fn geometry_flag(hwnd: HWND) -> Option<&'static AtomicBool> {
-    let pointer = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const AtomicBool;
+struct WindowFlags {
+    geometry: AtomicBool,
+    z_order: AtomicBool,
+}
+
+impl WindowFlags {
+    fn new() -> Self {
+        Self {
+            geometry: AtomicBool::new(false),
+            z_order: AtomicBool::new(false),
+        }
+    }
+}
+
+fn window_flags(hwnd: HWND) -> Option<&'static WindowFlags> {
+    let pointer = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const WindowFlags;
     if pointer.is_null() {
         None
     } else {
@@ -355,10 +441,9 @@ fn geometry_flag(hwnd: HWND) -> Option<&'static AtomicBool> {
     }
 }
 
-fn alloc_geometry_flag() -> *mut c_void {
-    Box::into_raw(Box::new(AtomicBool::new(false))) as *mut c_void
+fn alloc_window_flags() -> *mut c_void {
+    Box::into_raw(Box::new(WindowFlags::new())) as *mut c_void
 }
-
 fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(std::iter::once(0)).collect()
 }
@@ -387,7 +472,7 @@ unsafe extern "system" fn window_proc(
             DefWindowProcW(hwnd, message, wparam, lparam)
         }
         WM_NCDESTROY => {
-            let pointer = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AtomicBool;
+            let pointer = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut WindowFlags;
             if !pointer.is_null() {
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
                 drop(Box::from_raw(pointer));
@@ -423,18 +508,17 @@ unsafe extern "system" fn window_proc(
             // Manter o wallpaper visível em "Mostrar área de trabalho"/minimizar tudo.
             0
         }
-        WM_SIZE if is_wallpaper_window(hwnd) && wparam as u32 == SIZE_MINIMIZED => {
-            if let Some(flag) = geometry_flag(hwnd) {
-                flag.store(true, Ordering::Release);
+        WM_WINDOWPOSCHANGING_VALUE | WM_WINDOWPOSCHANGED_VALUE => {
+            if is_wallpaper_window(hwnd) {
+                if let Some(flags) = window_flags(hwnd) {
+                    flags.z_order.store(true, Ordering::Release);
+                }
             }
-            unsafe {
-                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-            }
-            0
+            DefWindowProcW(hwnd, message, wparam, lparam)
         }
         WM_DISPLAYCHANGE | WM_SIZE => {
-            if let Some(flag) = geometry_flag(hwnd) {
-                flag.store(true, Ordering::Release);
+            if let Some(flags) = window_flags(hwnd) {
+                flags.geometry.store(true, Ordering::Release);
             }
             DefWindowProcW(hwnd, message, wparam, lparam)
         }
@@ -473,26 +557,46 @@ pub fn collect_visibility(hwnd: HWND) -> VisibilityInput {
 
 /// Recolhe os factos de visibilidade, preservando a preferência manual de
 /// pausa separada das condições automáticas (fullscreen, energia).
+fn wallpaper_window_is_hidden(hwnd: HWND) -> bool {
+    if hwnd.is_null() {
+        return true;
+    }
+    let style = unsafe { GetWindowLongW(hwnd, GWL_STYLE) } as u32;
+    let is_child = style & WS_CHILD != 0;
+    let window_visible = unsafe { IsWindowVisible(hwnd) } != 0;
+    let parent = unsafe { GetParent(hwnd) };
+    let parent_valid = !parent.is_null() && unsafe { IsWindow(parent) } != 0;
+    let parent_visible = parent_valid && unsafe { IsWindowVisible(parent) } != 0;
+    wallpaper_hidden(is_child, window_visible, parent_valid, parent_visible)
+}
+
 pub fn collect_visibility_with_pause(hwnd: HWND, user_paused: bool) -> VisibilityInput {
-    let presence = if unsafe { IsIconic(hwnd) } != 0 {
+    let presence = if wallpaper_window_is_hidden(hwnd) {
         Presence::Hidden
     } else {
         let foreground = unsafe { GetForegroundWindow() };
         let mut rect = RECT::default();
-        let fullscreen = if foreground.is_null()
-            || foreground == hwnd
-            || is_desktop_window(foreground)
-            || unsafe { GetWindowRect(foreground, &mut rect) } == 0
-        {
-            false
-        } else {
-            match (monitor_for_window(hwnd), monitor_for_window(foreground)) {
-                (Some(own), Some(other)) => {
-                    fullscreen_for_window(own.handle == other.handle, Rect::from(rect), own.rect)
+        let fullscreen =
+            if foreground.is_null() || foreground == hwnd || is_shell_overlay(foreground) {
+                false
+            } else if unsafe { GetWindowRect(foreground, &mut rect) } == 0 {
+                false
+            } else {
+                let class = root_window_class(foreground);
+                let visible = unsafe { IsWindowVisible(foreground) } != 0;
+                let iconic = unsafe { IsIconic(foreground) } != 0;
+                match (monitor_for_window(hwnd), monitor_for_window(foreground)) {
+                    (Some(own), Some(other)) => foreground_covers_monitor(
+                        class.as_deref(),
+                        visible,
+                        iconic,
+                        own.handle == other.handle,
+                        Rect::from(rect),
+                        own.rect,
+                    ),
+                    _ => false,
                 }
-                _ => false,
-            }
-        };
+            };
         if fullscreen {
             Presence::Fullscreen
         } else {
@@ -506,7 +610,6 @@ pub fn collect_visibility_with_pause(hwnd: HWND, user_paused: bool) -> Visibilit
         user_paused,
     }
 }
-
 /// Janela simples para o protótipo de imagem estática.
 pub struct Window {
     hwnd: HWND,
@@ -539,7 +642,7 @@ impl Window {
 
         let window_title = wide(title);
         let style = WS_OVERLAPPEDWINDOW | if visible { WS_VISIBLE } else { 0 };
-        let geometry_flag = alloc_geometry_flag();
+        let window_flags = alloc_window_flags();
         let hwnd = unsafe {
             CreateWindowExW(
                 0,
@@ -553,7 +656,7 @@ impl Window {
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
                 instance,
-                geometry_flag,
+                window_flags,
             )
         };
         if hwnd.is_null() {
@@ -577,7 +680,26 @@ impl Window {
     /// ou `WM_SIZE`). Cada janela tem o seu próprio sinal, pelo que um worker
     /// não pode consumir a alteração de outro monitor.
     pub fn take_geometry_change(&self) -> bool {
-        geometry_flag(self.hwnd).is_some_and(|flag| flag.swap(false, Ordering::AcqRel))
+        window_flags(self.hwnd).is_some_and(|flags| flags.geometry.swap(false, Ordering::AcqRel))
+    }
+
+    /// Sinal de alteração de ordem Z (para repor o wallpaper no fundo sem
+    /// chamar SetWindowPos em cada frame).
+    pub fn take_z_order_change(&self) -> bool {
+        window_flags(self.hwnd).is_some_and(|flags| flags.z_order.swap(false, Ordering::AcqRel))
+    }
+
+    /// True quando a janela é filha e o parent desapareceu.
+    pub fn parent_lost(&self) -> bool {
+        if !self.is_wallpaper {
+            return false;
+        }
+        let style = unsafe { GetWindowLongW(self.hwnd, GWL_STYLE) } as u32;
+        if style & WS_CHILD == 0 {
+            return false;
+        }
+        let parent = unsafe { GetParent(self.hwnd) };
+        parent.is_null() || unsafe { IsWindow(parent) } == 0
     }
 
     /// Pede o fecho desta janela no seu thread de mensagens.
@@ -673,7 +795,7 @@ impl Window {
         }
 
         let title = wide("PaperPC - wallpaper");
-        let geometry_flag = alloc_geometry_flag();
+        let window_flags = alloc_window_flags();
         // O wallpaper tem de ser criado como WS_CHILD do WorkerW do desktop:
         // um SetParent numa janela WS_POPUP só mudaria o owner e a janela
         // continuaria top-level (ficando atrás do WorkerW/Progman e invisível).
@@ -696,7 +818,7 @@ impl Window {
                 parent.unwrap_or(std::ptr::null_mut()),
                 std::ptr::null_mut(),
                 instance,
-                geometry_flag,
+                window_flags,
             )
         };
         if hwnd.is_null() && parent.is_some() {
@@ -717,7 +839,7 @@ impl Window {
                     std::ptr::null_mut(),
                     std::ptr::null_mut(),
                     instance,
-                    geometry_flag,
+                    window_flags,
                 )
             };
         }
@@ -770,7 +892,7 @@ impl Window {
                 0,
                 0,
                 0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
             )
         } == 0
         {
@@ -779,6 +901,9 @@ impl Window {
                 io::Error::last_os_error()
             ));
         }
+        // O próprio SetWindowPos gera WM_WINDOWPOSCHANGED; consumir a flag
+        // evita um ciclo de reposições a cada frame.
+        let _ = self.take_z_order_change();
         Ok(())
     }
 
@@ -940,6 +1065,8 @@ impl Window {
             })
             .transpose()?;
         let mut message = windows_sys::Win32::UI::WindowsAndMessaging::MSG::default();
+        let mut last_z_order_check = Instant::now();
+        let mut was_paused = false;
 
         loop {
             while unsafe { PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) } != 0
@@ -952,25 +1079,58 @@ impl Window {
                     DispatchMessageW(&message);
                 }
             }
-            self.place_at_bottom()?;
-
-            if !prepare()? {
-                return Ok(cycle.into_stats(started.elapsed()));
+            if self.parent_lost() {
+                return Err(WALLPAPER_PARENT_LOST.to_owned());
             }
 
             let now = Instant::now();
             if deadline.is_some_and(|deadline| now >= deadline) {
                 return Ok(cycle.into_stats(started.elapsed()));
             }
+            let state = decide(facts(self.hwnd));
+            if state == RenderingState::Paused {
+                if !was_paused {
+                    // Áudio/presença reagem uma vez ao entrar em pausa; depois
+                    // o loop dorme em vez de correr a 60 Hz.
+                    if !prepare()? {
+                        return Ok(cycle.into_stats(started.elapsed()));
+                    }
+                    was_paused = true;
+                }
+                let _ = cycle.tick(state, now, || Ok(()));
+                if last_z_order_check.elapsed() >= Z_ORDER_CHECK_INTERVAL {
+                    self.place_at_bottom()?;
+                    last_z_order_check = Instant::now();
+                }
+                let remaining = deadline
+                    .map(|deadline| deadline.saturating_duration_since(Instant::now()))
+                    .unwrap_or(PAUSED_SLEEP);
+                let sleep_for = PAUSED_SLEEP.min(remaining);
+                if !sleep_for.is_zero() {
+                    thread::sleep(sleep_for);
+                }
+                continue;
+            }
+            was_paused = false;
 
+            if self.take_z_order_change() || last_z_order_check.elapsed() >= Z_ORDER_CHECK_INTERVAL
+            {
+                self.place_at_bottom()?;
+                last_z_order_check = Instant::now();
+            }
+            if !prepare()? {
+                return Ok(cycle.into_stats(started.elapsed()));
+            }
+            let now = Instant::now();
+            if deadline.is_some_and(|deadline| now >= deadline) {
+                return Ok(cycle.into_stats(started.elapsed()));
+            }
             if unsafe { GetClientRect(self.hwnd, &mut client) } != 0 {
                 let _ = cycle
                     .surface_mut()
                     .resize(client_width(&client), client_height(&client));
             }
-
             let tick_started = Instant::now();
-            let state = decide(facts(self.hwnd));
             let _ = cycle.tick(state, now, || paint());
             if let Some(remaining) = frame_interval.checked_sub(tick_started.elapsed()) {
                 thread::sleep(remaining);
@@ -1344,6 +1504,102 @@ mod tests {
             )
             .expect("o preparador deve terminar o ciclo");
         assert_eq!(stats.frames_drawn, 0);
+    }
+
+    #[test]
+    fn shell_overlay_foreground_does_not_pause() {
+        let monitor = Rect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        };
+        for class in [
+            "XamlExplorerHostIslandWindow",
+            "Windows.UI.Core.CoreWindow",
+            "MultitaskingViewFrame",
+            "Progman",
+            "WorkerW",
+            "SHELLDLL_DefView",
+            "SysListView32",
+        ] {
+            assert!(
+                !foreground_covers_monitor(Some(class), true, false, true, monitor, monitor),
+                "classe de shell '{class}' não deve pausar o wallpaper"
+            );
+        }
+        assert!(is_shell_overlay_class(Some("XamlExplorerHostIslandWindow")));
+        assert!(is_shell_overlay_class(Some("Windows.UI.Core.CoreWindow")));
+        assert!(is_shell_overlay_class(Some("MultitaskingViewFrame")));
+        assert!(is_desktop_class(Some("Progman")));
+        assert!(!is_shell_overlay_class(Some("Chrome_WidgetWin_1")));
+    }
+
+    #[test]
+    fn real_fullscreen_window_pauses_only_when_visible_and_not_minimized() {
+        let monitor = Rect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        };
+        assert!(foreground_covers_monitor(
+            Some("Chrome_WidgetWin_1"),
+            true,
+            false,
+            true,
+            monitor,
+            monitor
+        ));
+        assert!(!foreground_covers_monitor(
+            Some("Chrome_WidgetWin_1"),
+            true,
+            false,
+            false,
+            monitor,
+            monitor
+        ));
+        assert!(!foreground_covers_monitor(
+            Some("Chrome_WidgetWin_1"),
+            false,
+            false,
+            true,
+            monitor,
+            monitor
+        ));
+        assert!(!foreground_covers_monitor(
+            Some("Chrome_WidgetWin_1"),
+            true,
+            true,
+            true,
+            monitor,
+            monitor
+        ));
+        let partial = Rect {
+            left: 0,
+            top: 0,
+            right: 960,
+            bottom: 1080,
+        };
+        assert!(!foreground_covers_monitor(
+            Some("Chrome_WidgetWin_1"),
+            true,
+            false,
+            true,
+            partial,
+            monitor
+        ));
+    }
+
+    #[test]
+    fn invisible_or_missing_parent_marks_wallpaper_hidden() {
+        assert!(wallpaper_hidden(true, true, true, false));
+        assert!(wallpaper_hidden(true, true, false, false));
+        assert!(wallpaper_hidden(true, false, true, true));
+        assert!(!wallpaper_hidden(true, true, true, true));
+        // Janela top-level (sem parent) só depende da própria visibilidade.
+        assert!(!wallpaper_hidden(false, true, false, false));
+        assert!(wallpaper_hidden(false, false, false, false));
     }
 
     #[test]

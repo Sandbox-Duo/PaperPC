@@ -19,6 +19,7 @@ use paperpc_platform_windows::video::Mp4Decoder;
 use paperpc_platform_windows::window::{
     collect_visibility_with_pause, monitor_rect_from_handle, monitors, rect_dimensions,
     request_close_window_handle, set_per_monitor_dpi_awareness, FrameStats, Monitor, Rect, Window,
+    WALLPAPER_PARENT_LOST,
 };
 use paperpc_renderer::image::{ImageFit, RgbaImage};
 use paperpc_renderer::{decode_bmp, decode_jpeg, decode_png, uv, UvTransform};
@@ -555,152 +556,48 @@ fn run_wallpaper_monitor(
     finished_sender: mpsc::Sender<WorkerOutput>,
 ) {
     let slot_guard = HwndSlotGuard(Arc::clone(&hwnd_slot));
-    let setup = (|| {
-        set_per_monitor_dpi_awareness()?;
-        let window = Window::new_wallpaper(rect)?;
-        let mut renderer = unsafe {
-            GpuRenderer::new_with_preferences(
-                window.handle(),
-                width,
-                height,
-                options.renderer_preferences(),
-            )
-        }?;
-        let effect = if WALLPAPER_EFFECTS.contains(&options.effect.as_str()) {
-            effect_index(&options.effect)
-        } else {
-            0
-        };
-        renderer.set_effect(effect);
-        let source = if is_video_path(&options.path) {
-            let mut decoder = Mp4Decoder::open(&options.path)?;
-            let mut frame = decoder.next_frame()?;
-            let next = if options.decode == WallpaperDecode::SyncZero {
-                decoder.next_frame().ok()
-            } else {
-                None
-            };
-            if let Some((target_w, target_h)) =
-                prescale_target(&options, (frame.width, frame.height), (width, height))
-            {
-                frame =
-                    frame.fit_to_resolution(target_w, target_h, ImageFit::Cover, [0, 0, 0, 255])?;
-            }
-            let dimensions = (frame.width, frame.height);
-            renderer.upload(&frame)?;
-            MediaSource::Video {
-                decoder,
-                dimensions,
-                next,
-            }
-        } else if is_gif_path(&options.path) {
-            let gif = decode_gif_file(&options.path)?;
-            let delay = gif
-                .frames
-                .first()
-                .map(|frame| frame.delay_ms)
-                .unwrap_or(100);
-            renderer.upload(&gif.frames[0].image)?;
-            MediaSource::Gif {
-                gif,
-                index: 0,
-                next_change: Instant::now() + Duration::from_millis(u64::from(delay)),
-            }
-        } else {
-            let image = Arc::new(load_source(&options.path)?);
-            renderer.upload(&image)?;
-            MediaSource::Image(image)
-        };
-        let texture_size = source.dimensions();
-        Ok((window, renderer, source, texture_size))
-    })();
-    let (window, renderer, source, texture_size) = match setup {
-        Ok(resources) => resources,
-        Err(error) => {
-            let _ = ready_sender.send(Err(error));
-            return;
-        }
-    };
-    let mut audio = match VideoAudio::start(
-        &options.path,
-        options.volume,
-        is_video_path(&options.path) && options.sound,
-        Arc::clone(&audio_control),
-    ) {
-        Ok(audio) => audio,
-        Err(error) => {
-            let _ = ready_sender.send(Err(error));
-            return;
-        }
-    };
-    *lock_slot(&hwnd_slot) = Some(window.handle() as usize);
-    if ready_sender.send(Ok(texture_size)).is_err() {
-        return;
-    }
-
-    let state = std::cell::RefCell::new((renderer, source));
-    let current_rect = std::cell::Cell::new(rect);
-    let mut prepare = || -> Result<bool, String> {
-        let user_paused = paused.load(Ordering::Acquire);
-        let input = collect_visibility_with_pause(window.handle(), user_paused);
-        let effective_paused =
-            user_paused || matches!(input.presence, Presence::Hidden | Presence::Fullscreen);
-        if let Some(audio) = &mut audio {
-            audio.apply_state(effective_paused);
-        }
-        if !window.take_geometry_change() {
-            return Ok(true);
-        }
-        let current = monitor_rect_from_handle(monitor_handle);
-        match plan_monitor_change(current_rect.get(), current)? {
-            MonitorChange::Released => {
-                if announce {
-                    println!(
-                        "Monitor {} removido; worker terminado e janela libertada.",
-                        index + 1
-                    );
-                }
-                Ok(false)
-            }
-            MonitorChange::Unchanged => Ok(true),
-            MonitorChange::Moved { rect } | MonitorChange::Resized { rect, .. } => {
-                window.fit_to_monitor(rect)?;
-                current_rect.set(rect);
-                Ok(true)
-            }
-        }
-    };
-    let facts = {
-        let paused = Arc::clone(&paused);
-        move |hwnd| collect_visibility_with_pause(hwnd, paused.load(Ordering::Acquire))
-    };
     let started = Instant::now();
     let is_video = is_video_path(&options.path);
-    let mut draw = || {
-        let (current_width, current_height) = window.client_size();
-        if current_width == 0 || current_height == 0 {
-            return Ok(());
-        }
-        let mut state = state.borrow_mut();
-        let (renderer, source) = &mut *state;
-        match source {
-            MediaSource::Video {
-                decoder,
-                dimensions,
-                next,
-            } => {
-                let mut frame = match next.take() {
-                    Some(frame) => frame,
-                    None => decoder.next_frame()?,
+    let is_static_image = !is_video && !is_gif_path(&options.path);
+    let frame_interval = if is_static_image {
+        Duration::from_millis(100)
+    } else {
+        options.frame_interval(is_video)
+    };
+    let mut audio: Option<VideoAudio> = None;
+    let mut audio_started = false;
+    let mut current_rect = rect;
+    let mut first_attempt = true;
+
+    let final_result = loop {
+        let setup = (|| {
+            set_per_monitor_dpi_awareness()?;
+            let window = Window::new_wallpaper(current_rect)?;
+            let mut renderer = unsafe {
+                GpuRenderer::new_with_preferences(
+                    window.handle(),
+                    width,
+                    height,
+                    options.renderer_preferences(),
+                )
+            }?;
+            let effect = if WALLPAPER_EFFECTS.contains(&options.effect.as_str()) {
+                effect_index(&options.effect)
+            } else {
+                0
+            };
+            renderer.set_effect(effect);
+            let source = if is_video_path(&options.path) {
+                let mut decoder = Mp4Decoder::open(&options.path)?;
+                let mut frame = decoder.next_frame()?;
+                let next = if options.decode == WallpaperDecode::SyncZero {
+                    decoder.next_frame().ok()
+                } else {
+                    None
                 };
-                if options.decode == WallpaperDecode::SyncZero {
-                    *next = decoder.next_frame().ok();
-                }
-                if let Some((target_w, target_h)) = prescale_target(
-                    &options,
-                    (frame.width, frame.height),
-                    (current_width, current_height),
-                ) {
+                if let Some((target_w, target_h)) =
+                    prescale_target(&options, (frame.width, frame.height), (width, height))
+                {
                     frame = frame.fit_to_resolution(
                         target_w,
                         target_h,
@@ -708,46 +605,225 @@ fn run_wallpaper_monitor(
                         [0, 0, 0, 255],
                     )?;
                 }
-                *dimensions = (frame.width, frame.height);
+                let dimensions = (frame.width, frame.height);
                 renderer.upload(&frame)?;
-            }
-            MediaSource::Gif {
-                gif,
-                index,
-                next_change,
-            } => {
-                if gif.frames.len() > 1 && Instant::now() >= *next_change {
-                    *index = (*index + 1) % gif.frames.len();
-                    renderer.upload(&gif.frames[*index].image)?;
-                    let delay = u64::from(gif.frames[*index].delay_ms.max(20));
-                    *next_change = Instant::now() + Duration::from_millis(delay);
+                MediaSource::Video {
+                    decoder,
+                    dimensions,
+                    next,
                 }
+            } else if is_gif_path(&options.path) {
+                let gif = decode_gif_file(&options.path)?;
+                let delay = gif
+                    .frames
+                    .first()
+                    .map(|frame| frame.delay_ms)
+                    .unwrap_or(100);
+                renderer.upload(&gif.frames[0].image)?;
+                MediaSource::Gif {
+                    gif,
+                    index: 0,
+                    next_change: Instant::now() + Duration::from_millis(u64::from(delay)),
+                }
+            } else {
+                let image = Arc::new(load_source(&options.path)?);
+                renderer.upload(&image)?;
+                MediaSource::Image(image)
+            };
+            let texture_size = source.dimensions();
+            Ok((window, renderer, source, texture_size))
+        })();
+        let (window, renderer, source, texture_size) = match setup {
+            Ok(resources) => resources,
+            Err(error) => {
+                if first_attempt {
+                    let _ = ready_sender.send(Err(error));
+                    return;
+                }
+                break Err(error);
             }
-            MediaSource::Image(_) => {}
+        };
+        if !audio_started {
+            audio_started = true;
+            audio = match VideoAudio::start(
+                &options.path,
+                options.volume,
+                is_video && options.sound,
+                Arc::clone(&audio_control),
+            ) {
+                Ok(audio) => audio,
+                Err(error) => {
+                    if first_attempt {
+                        let _ = ready_sender.send(Err(error));
+                        return;
+                    }
+                    break Err(error);
+                }
+            };
         }
-        let source_dimensions = source.dimensions();
-        renderer.resize(current_width, current_height);
-        let transform = placement_uv(
-            source_dimensions,
-            (current_width, current_height),
-            options.placement,
-            current_rect.get(),
-            union,
-        )?;
-        renderer.render_at(transform, started.elapsed().as_secs_f32())
+        *lock_slot(&hwnd_slot) = Some(window.handle() as usize);
+        if first_attempt {
+            if ready_sender.send(Ok(texture_size)).is_err() {
+                return;
+            }
+            first_attempt = false;
+        }
+
+        let iteration_duration =
+            duration.map(|duration| duration.saturating_sub(started.elapsed()));
+        let result = {
+            let state = std::cell::RefCell::new((renderer, source));
+            let current_rect_cell = std::cell::Cell::new(current_rect);
+            let image_dirty = std::cell::Cell::new(true);
+            let last_image_size = std::cell::Cell::new((0u32, 0u32));
+            let last_image_draw = std::cell::Cell::new(None::<Instant>);
+            let mut was_paused = true;
+            let mut prepare = |audio: &mut Option<VideoAudio>| -> Result<bool, String> {
+                let user_paused = paused.load(Ordering::Acquire);
+                let input = collect_visibility_with_pause(window.handle(), user_paused);
+                let effective_paused = user_paused
+                    || matches!(input.presence, Presence::Hidden | Presence::Fullscreen);
+                if !effective_paused && was_paused {
+                    image_dirty.set(true);
+                }
+                was_paused = effective_paused;
+                if let Some(audio) = audio.as_mut() {
+                    audio.apply_state(effective_paused);
+                }
+                if !window.take_geometry_change() {
+                    return Ok(true);
+                }
+                let current = monitor_rect_from_handle(monitor_handle);
+                match plan_monitor_change(current_rect_cell.get(), current)? {
+                    MonitorChange::Released => {
+                        if announce {
+                            println!(
+                                "Monitor {} removido; worker terminado e janela libertada.",
+                                index + 1
+                            );
+                        }
+                        Ok(false)
+                    }
+                    MonitorChange::Unchanged => Ok(true),
+                    MonitorChange::Moved { rect } | MonitorChange::Resized { rect, .. } => {
+                        window.fit_to_monitor(rect)?;
+                        current_rect_cell.set(rect);
+                        image_dirty.set(true);
+                        Ok(true)
+                    }
+                }
+            };
+            let facts = {
+                let paused = Arc::clone(&paused);
+                move |hwnd| collect_visibility_with_pause(hwnd, paused.load(Ordering::Acquire))
+            };
+            let mut draw = || {
+                let (current_width, current_height) = window.client_size();
+                if current_width == 0 || current_height == 0 {
+                    return Ok(());
+                }
+                let mut state = state.borrow_mut();
+                let (renderer, source) = &mut *state;
+                let static_image = matches!(source, MediaSource::Image(_));
+                if static_image {
+                    let now = Instant::now();
+                    let size_changed = last_image_size.get() != (current_width, current_height);
+                    let periodic = last_image_draw.get().map_or(true, |last| {
+                        now.duration_since(last) >= Duration::from_millis(500)
+                    });
+                    if !image_dirty.get() && !size_changed && !periodic {
+                        return Ok(());
+                    }
+                }
+                match source {
+                    MediaSource::Video {
+                        decoder,
+                        dimensions,
+                        next,
+                    } => {
+                        let mut frame = match next.take() {
+                            Some(frame) => frame,
+                            None => decoder.next_frame()?,
+                        };
+                        if options.decode == WallpaperDecode::SyncZero {
+                            *next = decoder.next_frame().ok();
+                        }
+                        if let Some((target_w, target_h)) = prescale_target(
+                            &options,
+                            (frame.width, frame.height),
+                            (current_width, current_height),
+                        ) {
+                            frame = frame.fit_to_resolution(
+                                target_w,
+                                target_h,
+                                ImageFit::Cover,
+                                [0, 0, 0, 255],
+                            )?;
+                        }
+                        *dimensions = (frame.width, frame.height);
+                        renderer.upload(&frame)?;
+                    }
+                    MediaSource::Gif {
+                        gif,
+                        index,
+                        next_change,
+                    } => {
+                        if gif.frames.len() > 1 && Instant::now() >= *next_change {
+                            *index = (*index + 1) % gif.frames.len();
+                            renderer.upload(&gif.frames[*index].image)?;
+                            let delay = u64::from(gif.frames[*index].delay_ms.max(20));
+                            *next_change = Instant::now() + Duration::from_millis(delay);
+                        }
+                    }
+                    MediaSource::Image(_) => {}
+                }
+                let source_dimensions = source.dimensions();
+                renderer.resize(current_width, current_height);
+                let transform = placement_uv(
+                    source_dimensions,
+                    (current_width, current_height),
+                    options.placement,
+                    current_rect_cell.get(),
+                    union,
+                )?;
+                let result = renderer.render_at(transform, started.elapsed().as_secs_f32());
+                if static_image && result.is_ok() {
+                    image_dirty.set(false);
+                    last_image_size.set((current_width, current_height));
+                    last_image_draw.set(Some(Instant::now()));
+                }
+                result
+            };
+            let result = window.run_with_renderer_controlled_timed(
+                iteration_duration,
+                frame_interval,
+                facts,
+                || prepare(&mut audio),
+                &mut draw,
+            );
+            current_rect = current_rect_cell.get();
+            result
+        };
+        drop(window);
+        match result {
+            Ok(stats) => break Ok(stats),
+            Err(error) if error == WALLPAPER_PARENT_LOST => {
+                if announce {
+                    println!(
+                        "Monitor {}: parent do wallpaper perdido; a recriar janela.",
+                        index + 1
+                    );
+                }
+                continue;
+            }
+            Err(error) => break Err(error),
+        }
     };
-    let frame_interval = options.frame_interval(is_video);
-    let result = window.run_with_renderer_controlled_timed(
-        duration,
-        frame_interval,
-        facts,
-        &mut prepare,
-        &mut draw,
-    );
-    drop(state);
-    drop(window);
     drop(slot_guard);
-    let _ = finished_sender.send(WorkerOutput { index, result });
+    let _ = finished_sender.send(WorkerOutput {
+        index,
+        result: final_result,
+    });
 }
 
 /// Executa `paperpc render wallpaper` na CLI até terminar a duração, todos os
