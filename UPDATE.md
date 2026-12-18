@@ -1,0 +1,42 @@
+# PaperPC — Open Beta 1.0, Beta 10
+
+**Versão:** `1.0.0-beta.10`  
+**Canal:** Open Beta  
+**Versão estável planeada:** `1.0.0`
+
+## Corrigido
+
+- Corrigida a colocação da janela do wallpaper no ambiente de trabalho, incluindo o fallback `Progman`/`WorkerW`, para o wallpaper permanecer visível com Win+D sem cobrir ícones ou janelas.
+- Corrigida a deteção de visibilidade para não pausar o wallpaper indevidamente ao mostrar o ambiente de trabalho; a pausa continua a aplicar-se a ecrã oculto e aplicações que cobrem quase todo o monitor.
+- Corrigida a persistência das opções de wallpaper e das personalizações Lua ao ativar e restaurar perfis.
+- Melhorado o arranque faseado da interface e dos componentes em segundo plano, reduzindo bloqueios da UI.
+
+## Novidades
+
+- Opções de descodificação de vídeo `auto`, `sync` e `sync_zero`, com pré-descodificação de um frame no modo `sync_zero`.
+- Opção `prescale` para redimensionar fontes grandes antes do upload para a GPU, quando aplicável.
+- O builder inclui estas notas de atualização nos artefactos da release e nos ZIPs portátil e de código-fonte, e verifica que a versão documentada coincide com a versão compilada.
+- Versão beta em SemVer: `1.0.0-beta.10`. A versão estável será `1.0.0`, sem sufixo beta.
+
+## Limitações e possíveis problemas
+
+- Esta é uma versão beta: podem existir erros ainda não detetados. A validação visual em diferentes configurações multi-monitor, resoluções 4K e codecs continua dependente do Windows e do hardware.
+- O atualizador automático consulta releases estáveis; as versões beta têm de ser obtidas manualmente na página de releases. A versão estável `1.0.0` pode ser reconhecida como atualização da beta.
+- Shaders `.dxs` e cenas proprietárias do Wallpaper Engine não são executados.
+- A conversão de `.pkg`/`.tex` requer o RePKG externo instalado pelo utilizador; vídeo depende dos codecs disponíveis no Windows Media Foundation.
+
+## Abrir recursos do projeto
+
+- [Site oficial](https://sandbox-duo.github.io/PaperPC/)
+- [Documentação PT-PT](https://sandbox-duo.github.io/PaperPC/pt-PT/) · [English](https://sandbox-duo.github.io/PaperPC/en/)
+- [README PT-PT](https://github.com/Sandbox-Duo/PaperPC/blob/main/README.md) · [README English](https://github.com/Sandbox-Duo/PaperPC/blob/main/Assets/README.en.md) · [README Português do Brasil](https://github.com/Sandbox-Duo/PaperPC/blob/main/Assets/README.pt-BR.md) · [README 简体中文](https://github.com/Sandbox-Duo/PaperPC/blob/main/Assets/README.zh-CN.md)
+- [Licença GPL-3.0](https://github.com/Sandbox-Duo/PaperPC/blob/main/LICENSE) · [Avisos de terceiros](https://github.com/Sandbox-Duo/PaperPC/blob/main/NOTICE) · [Licença do Notchtiva embutido](https://github.com/Sandbox-Duo/PaperPC/blob/main/crates/notchtiva-embedded/SOURCE-NOTICE.md) · [Licença do MinHook](https://github.com/Sandbox-Duo/PaperPC/blob/main/crates/paperpc-hook-host/third_party/minhook/LICENSE)
+- [Código-fonte no GitHub](https://github.com/Sandbox-Duo/PaperPC) · [Releases](https://github.com/Sandbox-Duo/PaperPC/releases)
+
+## GitHub
+
+O proprietário do repositório é a organização **Sandbox-Duo**:
+
+- [Seguir o perfil proprietário/organização Sandbox-Duo](https://github.com/Sandbox-Duo)
+- [Perfis dos contribuidores do PaperPC](https://github.com/Sandbox-Duo/PaperPC/graphs/contributors)
+

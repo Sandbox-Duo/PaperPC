@@ -19,6 +19,15 @@ class VersionTests(unittest.TestCase):
         with self.assertRaises(updater.UpdateError):
             updater.is_newer_version("1.2", "1.1.9")
 
+    def test_orders_beta_versions_before_stable_release(self) -> None:
+        self.assertTrue(
+            updater.is_newer_version("1.0.0-beta.10", "1.0.0-beta.9")
+        )
+        self.assertTrue(updater.is_newer_version("1.0.0", "1.0.0-beta.10"))
+        self.assertFalse(updater.is_newer_version("1.0.0-beta.10", "1.0.0"))
+        with self.assertRaises(updater.UpdateError):
+            updater.version_tuple("1.0.0-beta.01")
+
 
 class ReleaseTests(unittest.TestCase):
     def test_latest_release_requires_manifest_and_api_digests_to_match(self) -> None:

@@ -3678,7 +3678,7 @@ dependencies = [
 
 [[package]]
 name = "paperpc"
-version = "0.1.0"
+version = "1.0.0-beta.10"
 dependencies = [
  "eframe",
  "ico",
@@ -3698,7 +3698,7 @@ dependencies = [
 
 [[package]]
 name = "paperpc-config"
-version = "0.1.0"
+version = "1.0.0-beta.10"
 dependencies = [
  "mlua",
  "paperpc-platform-windows",
@@ -3707,11 +3707,11 @@ dependencies = [
 
 [[package]]
 name = "paperpc-core"
-version = "0.1.0"
+version = "1.0.0-beta.10"
 
 [[package]]
 name = "paperpc-hook-host"
-version = "0.1.0"
+version = "1.0.0-beta.10"
 dependencies = [
  "cc",
  "mlua",
@@ -3722,7 +3722,7 @@ dependencies = [
 
 [[package]]
 name = "paperpc-mod-engine"
-version = "0.1.0"
+version = "1.0.0-beta.10"
 dependencies = [
  "mlua",
  "serde",
@@ -3732,7 +3732,7 @@ dependencies = [
 
 [[package]]
 name = "paperpc-platform-windows"
-version = "0.1.0"
+version = "1.0.0-beta.10"
 dependencies = [
  "paperpc-core",
  "paperpc-renderer",
@@ -3742,7 +3742,7 @@ dependencies = [
 
 [[package]]
 name = "paperpc-renderer"
-version = "0.1.0"
+version = "1.0.0-beta.10"
 dependencies = [
  "paperpc-core",
  "png 0.18.1",
@@ -3751,7 +3751,7 @@ dependencies = [
 
 [[package]]
 name = "paperpc-renderer-gpu"
-version = "0.1.0"
+version = "1.0.0-beta.10"
 dependencies = [
  "bytemuck",
  "naga",

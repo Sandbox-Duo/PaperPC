@@ -12,6 +12,7 @@ Executa validacao (`cargo fmt`/`cargo test`), compila em release e cria em
   - `PaperPC-<versao>-windows-x64-portable.zip` (executavel + README + exemplos + links)
   - `PaperPC-<versao>-source.zip` (codigo-fonte do repositorio + exemplos + links, sem docs)
   - `PaperPC-Setup.exe` (instalador autonomo)
+  - `UPDATE.md` (notas de novidades, correcoes, limitacoes e links)
   - `SHA256SUMS.txt`
   - `PaperPC-<versao>-release-notes.md`
   - `latest.json` (metadados/manifest para atualizacoes futuras)
@@ -27,6 +28,7 @@ import hashlib
 import importlib.metadata
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -51,6 +53,7 @@ ROOT = Path(__file__).resolve().parent
 DIST_DIR = ROOT / "dist"
 GITHUB_DIR = DIST_DIR / "github"
 X64_DIR = DIST_DIR / "x64"
+UPDATE_FILE_NAME = "UPDATE.md"
 PAPERPC_DIR = ROOT / "apps" / "paperpc"
 CARGO_TOML = ROOT / "Cargo.toml"
 TARGET_EXE = ROOT / "target" / "release" / "paperpc.exe"
@@ -140,6 +143,27 @@ def add_file_to_zip(
         shutil.copyfileobj(src, dst, length=1024 * 1024)
 
 
+def read_update_notes() -> str:
+    update_file = ROOT / UPDATE_FILE_NAME
+    if not update_file.is_file():
+        raise SystemExit(f"[builder] ficheiro de notas de release em falta: {update_file}")
+    text = update_file.read_text(encoding="utf-8").strip()
+    if not text:
+        raise SystemExit(f"[builder] ficheiro de notas de release vazio: {update_file}")
+    return text
+
+
+def validate_update_version(version: str) -> None:
+    text = read_update_notes()
+    marker = re.search(r"(?m)^\*\*Versão:\*\*\s+`([^`]+)`\s*$", text)
+    if marker is None or marker.group(1) != version:
+        documented = marker.group(1) if marker else "não indicada"
+        raise SystemExit(
+            "[builder] a versão documentada em UPDATE.md "
+            f"({documented}) não corresponde à versão do pacote ({version})"
+        )
+
+
 def write_bytes_to_zip(archive: zipfile.ZipFile, arcname: str, data: bytes) -> None:
     info = zipfile.ZipInfo(arcname, date_time=time.localtime()[:6])
     info.compress_type = zipfile.ZIP_DEFLATED
@@ -148,6 +172,7 @@ def write_bytes_to_zip(archive: zipfile.ZipFile, arcname: str, data: bytes) -> N
 
 
 def create_portable_zip(version: str, output: Path, setup_exe: Path) -> list[str]:
+    read_update_notes()
     prefix = f"PaperPC-{version}-windows-x64"
     entries: list[str] = []
     readme = f"""PaperPC {version} (Windows x64 portatil)
@@ -160,7 +185,8 @@ def create_portable_zip(version: str, output: Path, setup_exe: Path) -> list[str
 4. Wallpapers em pasta/imagem/MP4 e efeitos WGSL estao na aba Wallpapers.
    Exemplos de configuracao Lua estao em examples/.
 5. O PaperPC-Setup.exe permite instalar e verificar atualizacoes estaveis.
-6. Links do website e da documentacao: Tool Website.txt e Tool Docs Website.txt.
+6. UPDATE.md contem as novidades, correcoes, limitacoes e ligacoes do projeto.
+7. Links do website e da documentacao: Tool Website.txt e Tool Docs Website.txt.
 
 Requisitos: Windows 10/11 x64 com WebView2 Runtime (Notchtiva/
 WindowsNoBarHelper), Windows Media Foundation e Media Feature Pack para MP4.
@@ -175,6 +201,10 @@ Para auto-arranque usa a opcao Auto Run na UI (regista HKCU\\Software\\Microsoft
         add_file_to_zip(archive, TARGET_EXE, f"{prefix}/PaperPC.exe")
         add_file_to_zip(archive, TARGET_HOST_DLL, f"{prefix}/paperpc_hook_host.dll")
         add_file_to_zip(archive, setup_exe, f"{prefix}/PaperPC-Setup.exe")
+        add_file_to_zip(
+            archive, ROOT / UPDATE_FILE_NAME, f"{prefix}/{UPDATE_FILE_NAME}"
+        )
+        entries.append(UPDATE_FILE_NAME)
         write_bytes_to_zip(archive, f"{prefix}/LEIA-ME.txt", readme.encode("utf-8"))
         entries.append("LEIA-ME.txt")
         write_bytes_to_zip(
@@ -238,12 +268,20 @@ def repo_files() -> list[Path]:
 
 
 def create_source_zip(version: str, output: Path) -> int:
+    read_update_notes()
     prefix = f"PaperPC-{version}"
-    files = repo_files()
+    files = [
+        path
+        for path in repo_files()
+        if path.relative_to(ROOT).as_posix() != UPDATE_FILE_NAME
+    ]
     with zipfile.ZipFile(output, "w", allowZip64=True) as archive:
         for path in files:
             rel = path.relative_to(ROOT).as_posix()
             add_file_to_zip(archive, path, f"{prefix}/{rel}")
+        add_file_to_zip(
+            archive, ROOT / UPDATE_FILE_NAME, f"{prefix}/{UPDATE_FILE_NAME}"
+        )
         write_bytes_to_zip(
             archive,
             f"{prefix}/{TOOL_WEBSITE_TXT}",
@@ -255,7 +293,7 @@ def create_source_zip(version: str, output: Path) -> int:
             f"{prefix}/{TOOL_DOCS_WEBSITE_TXT}",
             docs_links.encode("utf-8"),
         )
-    total = len(files) + 2
+    total = len(files) + 3
     log(f"Pacote de codigo-fonte criado: {output.name} ({total} ficheiros)")
     return total
 
@@ -266,40 +304,27 @@ def create_release_notes(
     assets: list[dict[str, object]],
     output: Path,
 ) -> None:
+    update_notes = read_update_notes()
     asset_lines = "\n".join(
         f"- `{asset['name']}` ({asset['size']} bytes, SHA256 `{asset['sha256']}`)"
         for asset in assets
     )
-    text = f"""# PaperPC {version}
+    text = f"""{update_notes}
+
+## Build
+
+Versão: `{version}` · Python `{sys.version.split()[0]}`
 
 Branch: `{git.get('branch') or 'desconhecida'}` · commit `{git.get('short_commit') or '?'}`
 
-## Pacotes
+## Artefactos desta release
 {asset_lines}
 
-## Destaques
-- Host WebView2/Tauri unico no processo PaperPC para Notchtiva (Voice to Text) e WindowsNoBarHelper (borda, topmost, lixeira, captura).
-- Wallpaper GPU por monitor com BMP/PNG/JPEG e MP4 (Media Foundation) + audio opcional, placement fill/fit/stretch/center/span, FPS/qualidade/GPU/som e 20 efeitos WGSL proprios.
-- Aba **Wallpapers** com biblioteca local (Add wallpaper/Add folder, previews, pesquisa/ordem/filtro), GIF animado, conversao de projetos `.pkg` com RePKG, sites sugeridos e preview ampliado com badges de audio/shaders; opcoes Lua `wallpaper = {{ ... }}`.
-- Personalizacoes Lua por plugin/widget: varios `.lua` por extensao, apenas um equipado, template gerado/aberto e validado na VM Lua isolada.
-- Som do wallpaper silenciado/reativado em segundo plano pela bandeja ou UI; volume aplicado em tempo real.
-- Definicoes gerais (Auto Run, System Tray, Start Minimized, Hardware Acceleration, Auto Update, Language & Theme, Reset Settings).
-- Instalador PyWebView autonomo com escolha/memoria da pasta, preservacao das definicoes e actualizacoes confirmadas via GitHub Releases.
-- Bandeja corrigida (abrir/sair/clique), release sem consola e wallpaper mantem-se visivel em "Mostrar area de trabalho" (Win+D).
-- Wallpaper permanece por cima do desktop enquanto o desktop estiver em primeiro plano e volta para tras das janelas quando outra aplicacao e ativada.
-
-## Limitacoes conhecidas
-- Auto Update consulta releases estáveis de GitHub e pede confirmação antes de fechar/reiniciar; a release tem de incluir `latest.json` e `PaperPC-Setup.exe`.
-- Shaders `.dxs`/DXBC e runtime de cenas proprietarias do Wallpaper Engine continuam fora do suporte.
-- Traducao English e tema claro cobrem as superficies principais; restantes paginas herdadas e revisao visual completa ficam pendentes.
-- Sem sandbox de ficheiros/rede; RePKG e externo e opcional.
-
-## Verificacao
+## Build e verificacao
 - `cargo fmt --all -- --check`
 - `cargo test --workspace`
 - `cargo build --release -p paperpc`
 
-Versao gerada pelo `builder.py` com Python `{sys.version.split()[0]}`.
 """
     output.write_text(text, encoding="utf-8")
     log(f"Notas de release criadas: {output.name}")
@@ -395,6 +420,7 @@ def build_setup(version: str, output_dir: Path) -> Path:
 def build_packages(version: str, output_dir: Path, x64_dir: Path) -> None:
     output_dir = output_dir.resolve()
     x64_dir = x64_dir.resolve()
+    validate_update_version(version)
 
     for target in (output_dir, x64_dir):
         if target.exists():
@@ -409,6 +435,8 @@ def build_packages(version: str, output_dir: Path, x64_dir: Path) -> None:
 
     source = output_dir / f"PaperPC-{version}-source.zip"
     create_source_zip(version, source)
+    update_copy = output_dir / UPDATE_FILE_NAME
+    shutil.copy2(ROOT / UPDATE_FILE_NAME, update_copy)
 
     # Pasta x64: app normal + DLL do hooking, prontos a usar localmente
     raw_exe = x64_dir / "PaperPC.exe"
@@ -425,7 +453,7 @@ def build_packages(version: str, output_dir: Path, x64_dir: Path) -> None:
         rustc = "desconhecido"
 
     # Apenas o que vai para GitHub Releases (o exe/dll isolados ficam em dist/x64)
-    asset_paths = [portable, source, setup_exe]
+    asset_paths = [portable, source, setup_exe, update_copy]
     assets = [
         {
             "name": path.name,

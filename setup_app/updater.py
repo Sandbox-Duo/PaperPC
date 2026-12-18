@@ -41,11 +41,29 @@ class LatestRelease:
     setup_size: int
 
 
-def version_tuple(value: str) -> tuple[int, int, int]:
-    match = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", value.strip())
+def version_tuple(
+    value: str,
+) -> tuple[int, int, int, int, tuple[tuple[int, int | str], ...]]:
+    match = re.fullmatch(
+        r"v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?",
+        value.strip(),
+    )
     if match is None:
         raise UpdateError(f"Versão inválida no feed: {value!r}")
-    return tuple(int(part) for part in match.groups())
+    major, minor, patch = (int(part) for part in match.groups()[:3])
+    prerelease = match.group(4)
+    if prerelease is None:
+        return major, minor, patch, 1, ()
+
+    identifiers: list[tuple[int, int | str]] = []
+    for identifier in prerelease.split("."):
+        if identifier.isdigit():
+            if len(identifier) > 1 and identifier.startswith("0"):
+                raise UpdateError(f"Versão inválida no feed: {value!r}")
+            identifiers.append((0, int(identifier)))
+        else:
+            identifiers.append((1, identifier))
+    return major, minor, patch, 0, tuple(identifiers)
 
 
 def is_newer_version(candidate: str, current: str) -> bool:

@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 import zipfile
@@ -98,6 +99,7 @@ class BuilderTests(unittest.TestCase):
             )
             (root / "docs").mkdir()
             (root / "docs" / "index.html").write_text("<html></html>", encoding="utf-8")
+            (root / "UPDATE.md").write_text("# Release notes", encoding="utf-8")
             exe = root / "paperpc.exe"
             exe.write_bytes(b"exe")
             dll = root / "paperpc_hook_host.dll"
@@ -117,6 +119,7 @@ class BuilderTests(unittest.TestCase):
                 self.assertIn(f"{prefix}/examples/lua-templates/demo.lua", names)
                 self.assertIn(f"{prefix}/Tool Website.txt", names)
                 self.assertIn(f"{prefix}/Tool Docs Website.txt", names)
+                self.assertIn(f"{prefix}/UPDATE.md", names)
                 self.assertFalse(any("/docs/" in name for name in names))
                 website = archive.read(f"{prefix}/Tool Website.txt").decode("utf-8")
                 docs = archive.read(f"{prefix}/Tool Docs Website.txt").decode("utf-8")
@@ -129,20 +132,105 @@ class BuilderTests(unittest.TestCase):
             (root / "examples").mkdir()
             example = root / "examples" / "minimal.lua"
             example.write_text("return {}", encoding="utf-8")
+            (root / "UPDATE.md").write_text("# Release notes", encoding="utf-8")
             output = root / "source.zip"
             with (
                 mock.patch.object(builder, "ROOT", root),
                 mock.patch.object(builder, "repo_files", return_value=[example]),
             ):
                 count = builder.create_source_zip("1.2.3", output)
-            self.assertEqual(count, 3)
+            self.assertEqual(count, 4)
             prefix = "PaperPC-1.2.3"
             with zipfile.ZipFile(output) as archive:
                 names = archive.namelist()
                 self.assertIn(f"{prefix}/examples/minimal.lua", names)
                 self.assertIn(f"{prefix}/Tool Website.txt", names)
                 self.assertIn(f"{prefix}/Tool Docs Website.txt", names)
+                self.assertIn(f"{prefix}/UPDATE.md", names)
                 self.assertFalse(any("/docs/" in name for name in names))
+
+    def test_release_notes_use_update_file_and_validate_its_version(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            update = root / "UPDATE.md"
+            update.write_text(
+                "# PaperPC Beta 10\n\n**Versão:** `1.0.0-beta.10`\n\n"
+                "## Novidades\n- Notas editadas pela equipa.\n",
+                encoding="utf-8",
+            )
+            output = root / "release-notes.md"
+            with mock.patch.object(builder, "ROOT", root):
+                builder.validate_update_version("1.0.0-beta.10")
+                with self.assertRaises(SystemExit):
+                    builder.validate_update_version("1.0.0")
+                builder.create_release_notes(
+                    "1.0.0-beta.10",
+                    {"branch": "test", "short_commit": "abc123"},
+                    [{"name": "UPDATE.md", "size": 20, "sha256": "digest"}],
+                    output,
+                )
+            release_notes = output.read_text(encoding="utf-8")
+            self.assertIn("Notas editadas pela equipa.", release_notes)
+            self.assertIn("UPDATE.md", release_notes)
+
+    def test_build_packages_publishes_update_as_release_asset(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output = root / "dist" / "github"
+            x64 = root / "dist" / "x64"
+            update_text = (
+                "# PaperPC Beta 10\n\n**Versão:** `1.0.0-beta.10`\n"
+            )
+            (root / "UPDATE.md").write_text(update_text, encoding="utf-8")
+            executable = root / "paperpc.exe"
+            executable.write_bytes(b"app")
+            host_dll = root / "paperpc_hook_host.dll"
+            host_dll.write_bytes(b"host")
+
+            def create_setup(version: str, output_dir: Path) -> Path:
+                del version
+                setup = output_dir / "PaperPC-Setup.exe"
+                setup.write_bytes(b"setup")
+                return setup
+
+            with (
+                mock.patch.object(builder, "ROOT", root),
+                mock.patch.object(builder, "TARGET_EXE", executable),
+                mock.patch.object(builder, "TARGET_HOST_DLL", host_dll),
+                mock.patch.object(builder, "ensure_setup_requirements"),
+                mock.patch.object(builder, "build_setup", side_effect=create_setup),
+                mock.patch.object(builder, "repo_files", return_value=[]),
+                mock.patch.object(
+                    builder,
+                    "git_info",
+                    return_value={
+                        "branch": "test",
+                        "commit": "abc123",
+                        "short_commit": "abc123",
+                        "dirty": False,
+                        "remote": "https://github.com/Sandbox-Duo/PaperPC.git",
+                    },
+                ),
+                mock.patch.object(builder, "run", return_value="rustc test"),
+            ):
+                builder.build_packages("1.0.0-beta.10", output, x64)
+
+            self.assertEqual(
+                (output / "UPDATE.md").read_text(encoding="utf-8"), update_text
+            )
+            manifest = json.loads((output / "latest.json").read_text(encoding="utf-8"))
+            self.assertIn(
+                "UPDATE.md", [asset["name"] for asset in manifest["assets"]]
+            )
+            with zipfile.ZipFile(output / "PaperPC-1.0.0-beta.10-source.zip") as archive:
+                self.assertIn("PaperPC-1.0.0-beta.10/UPDATE.md", archive.namelist())
+            with zipfile.ZipFile(
+                output / "PaperPC-1.0.0-beta.10-windows-x64-portable.zip"
+            ) as archive:
+                self.assertIn(
+                    "PaperPC-1.0.0-beta.10-windows-x64/UPDATE.md",
+                    archive.namelist(),
+                )
 
 if __name__ == "__main__":
     unittest.main()

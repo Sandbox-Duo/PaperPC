@@ -1,10 +1,11 @@
 project: PaperPC
-version: 0.1.0
-current_turn: 84
+version: 1.0.0-beta.10
+current_turn: 85
 branch: liquid-glass-ui
 
 status:
   implemented:
+    - "Open Beta 1.0 Beta 10 usa SemVer `1.0.0-beta.10`; a versão estável planeada é `1.0.0`. `UPDATE.md` documenta correções, novidades, limitações e links, e o builder valida a versão e inclui o ficheiro nos artefactos da release e nos ZIPs. O atualizador compara prereleases com versões estáveis; as novas versões beta continuam a ser obtidas manualmente."
     - "CLI de configuração: validação Lua isolada, estado ativo, hot reload, diagnóstico, gestão declarativa de widgets/plugins; build release com subsistema GUI (sem consola) e `ui [--minimized]`."
     - "UI egui com barra superior/abas estilo Windhawk, tema sistema/claro/escuro, idioma pt/en nas superfícies principais (navegação, definições gerais, wallpaper/estados) e catálogo limpo com extensões reais (plugin `notchtiva` e widget `windows-no-bar-helper`)."
     - "Definições gerais da aplicação em `%APPDATA%\\PaperPC\\settings.json` e na página Configuração: Auto Run (`HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run` com `--minimized` quando Start Minimized), System Tray (fechar esconde ou sai), Start Minimized, Hardware Acceleration (fallback GPU ao desligar), Auto Update (GitHub Releases, SHA-256 e consentimento antes de fechar/actualizar/reiniciar), Language & Theme e Reset Settings (confirmação, remove auto-arranque, para wallpaper/host e repõe configuração mínima)."

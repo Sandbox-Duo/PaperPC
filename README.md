@@ -47,7 +47,7 @@ Iniciar minimizado na bandeja:
 .\target\release\paperpc.exe ui --minimized
 ```
 
-Para criar pacotes portáteis, o Setup, checksums e notas de release, executa `builder.bat`. Requer Python 3.14.
+Para criar pacotes portáteis, o Setup, checksums e notas de release, executa `builder.bat`. Requer Python 3.14. O builder inclui o `UPDATE.md` nas releases; atualiza esse ficheiro antes de cada release. A beta atual é `1.0.0-beta.10`; a versão estável será `1.0.0`.
 
 ## Configuração Lua
 
