@@ -90,8 +90,6 @@ h1 { margin: 22px 0 16px; font-size: clamp(54px, 7.4vw, 88px); font-weight: 680;
 h1 span { color: var(--accent); }
 .hero-copy > p { max-width: 490px; margin: 0; color: var(--muted); font-size: 16px; line-height: 1.8; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 29px; }
-.hero-note { display: flex; align-items: center; gap: 10px; margin-top: 34px; color: var(--faint); font-size: 11px; }
-.hero-note i { width: 3px; height: 3px; border-radius: 50%; background: #626d80; }
 .note-icon { display: grid; width: 27px; height: 27px; place-items: center; border: 1px solid #394154; border-radius: 8px; color: #abb9ff; font-size: 8px; font-weight: 800; letter-spacing: .05em; }
 
 .hero-art { position: relative; display: grid; min-height: 400px; place-items: center; isolation: isolate; }

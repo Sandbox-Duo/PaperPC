@@ -2,14 +2,19 @@
 """Builder completo do PaperPC para pacotes de release do GitHub.
 
 Executa validacao (`cargo fmt`/`cargo test`), compila em release e cria em
-`dist/github/`:
+`dist/`:
 
-- `PaperPC-<versao>-windows-x64-portable.zip` (executavel + README + exemplos + links)
-- `PaperPC-<versao>-source.zip` (codigo-fonte do repositorio + exemplos + links, sem docs)
-- `PaperPC.exe` (executavel isolado)
-- `SHA256SUMS.txt`
-- `PaperPC-<versao>-release-notes.md`
-- `latest.json` (metadados/manifest para atualizacoes futuras)
+- `dist/x64/` (uso direto local):
+  - `PaperPC.exe`
+  - `paperpc_hook_host.dll`
+
+- `dist/github/` (artefactos de release):
+  - `PaperPC-<versao>-windows-x64-portable.zip` (executavel + README + exemplos + links)
+  - `PaperPC-<versao>-source.zip` (codigo-fonte do repositorio + exemplos + links, sem docs)
+  - `PaperPC-Setup.exe` (instalador autonomo)
+  - `SHA256SUMS.txt`
+  - `PaperPC-<versao>-release-notes.md`
+  - `latest.json` (metadados/manifest para atualizacoes futuras)
 
 O `builder.bat` cria/usa `.venv` com Python 3.14; `builder.py` instala as
 dependências fixadas do Setup antes de empacotar o instalador.
@@ -43,7 +48,9 @@ except ModuleNotFoundError:  # pragma: no cover
 
 
 ROOT = Path(__file__).resolve().parent
-DIST_DIR = ROOT / "dist" / "github"
+DIST_DIR = ROOT / "dist"
+GITHUB_DIR = DIST_DIR / "github"
+X64_DIR = DIST_DIR / "x64"
 PAPERPC_DIR = ROOT / "apps" / "paperpc"
 CARGO_TOML = ROOT / "Cargo.toml"
 TARGET_EXE = ROOT / "target" / "release" / "paperpc.exe"
@@ -385,11 +392,14 @@ def build_setup(version: str, output_dir: Path) -> Path:
     return setup_exe
 
 
-def build_packages(version: str, output_dir: Path) -> None:
+def build_packages(version: str, output_dir: Path, x64_dir: Path) -> None:
     output_dir = output_dir.resolve()
-    if output_dir.exists():
-        shutil.rmtree(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
+    x64_dir = x64_dir.resolve()
+
+    for target in (output_dir, x64_dir):
+        if target.exists():
+            shutil.rmtree(target)
+        target.mkdir(parents=True, exist_ok=True)
 
     ensure_setup_requirements()
     setup_exe = build_setup(version, output_dir)
@@ -400,9 +410,10 @@ def build_packages(version: str, output_dir: Path) -> None:
     source = output_dir / f"PaperPC-{version}-source.zip"
     create_source_zip(version, source)
 
-    raw_exe = output_dir / "PaperPC.exe"
+    # Pasta x64: app normal + DLL do hooking, prontos a usar localmente
+    raw_exe = x64_dir / "PaperPC.exe"
     shutil.copy2(TARGET_EXE, raw_exe)
-    raw_host = output_dir / "paperpc_hook_host.dll"
+    raw_host = x64_dir / "paperpc_hook_host.dll"
     shutil.copy2(TARGET_HOST_DLL, raw_host)
 
     git = git_info()
@@ -413,7 +424,8 @@ def build_packages(version: str, output_dir: Path) -> None:
     except SystemExit:
         rustc = "desconhecido"
 
-    asset_paths = [portable, source, raw_exe, raw_host, setup_exe]
+    # Apenas o que vai para GitHub Releases (o exe/dll isolados ficam em dist/x64)
+    asset_paths = [portable, source, setup_exe]
     assets = [
         {
             "name": path.name,
@@ -438,14 +450,24 @@ def build_packages(version: str, output_dir: Path) -> None:
         "assets": assets,
     }
     manifest_path = output_dir / "latest.json"
-    manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    manifest_path.write_text(
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
     log(f"Manifest criado: {manifest_path.name}")
 
-    create_release_notes(version, git, assets, output_dir / f"PaperPC-{version}-release-notes.md")
+    create_release_notes(
+        version, git, assets, output_dir / f"PaperPC-{version}-release-notes.md"
+    )
     write_checksums(output_dir)
 
     log("Pacotes GitHub completos:")
     for path in sorted(output_dir.iterdir()):
+        if path.is_file():
+            display_path = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
+            log(f"  - {display_path} ({path.stat().st_size / 1024:.1f} KiB)")
+
+    log("Executaveis x64 prontos a usar:")
+    for path in sorted(x64_dir.iterdir()):
         if path.is_file():
             display_path = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
             log(f"  - {display_path} ({path.stat().st_size / 1024:.1f} KiB)")
@@ -461,7 +483,9 @@ def clean_project_python_caches() -> None:
         cache_directory = Path(current) / "__pycache__"
         if cache_directory.is_dir():
             shutil.rmtree(cache_directory)
-            directories[:] = [directory for directory in directories if directory != "__pycache__"]
+            directories[:] = [
+                directory for directory in directories if directory != "__pycache__"
+            ]
             removed += 1
         for filename in filenames:
             if filename.endswith(".pyc"):
@@ -474,19 +498,32 @@ def clean_project_python_caches() -> None:
 def _main() -> int:
     parser = argparse.ArgumentParser(description="Builder de pacotes GitHub do PaperPC")
     parser.add_argument("--skip-tests", action="store_true", help="nao correr cargo test")
-    parser.add_argument("--skip-build", action="store_true", help="nao compilar release (reutiliza exe)")
+    parser.add_argument(
+        "--skip-build", action="store_true", help="nao compilar release (reutiliza exe)"
+    )
     parser.add_argument("--skip-fmt", action="store_true", help="nao correr cargo fmt --check")
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=DIST_DIR,
-        help=f"pasta de saida (por omissao: {DIST_DIR})",
+        default=GITHUB_DIR,
+        help=f"pasta de saida GitHub (por omissao: {GITHUB_DIR})",
     )
-    parser.add_argument("--version", help="versao a usar no nome dos pacotes (por omissao: Cargo.toml)")
+    parser.add_argument(
+        "--x64-dir",
+        type=Path,
+        default=X64_DIR,
+        help=f"pasta de saida x64 (por omissao: {X64_DIR})",
+    )
+    parser.add_argument(
+        "--version",
+        help="versao a usar no nome dos pacotes (por omissao: Cargo.toml)",
+    )
     args = parser.parse_args()
 
     if sys.platform != "win32":
-        raise SystemExit("[builder] este builder gera pacotes Windows x64 e deve correr no Windows")
+        raise SystemExit(
+            "[builder] este builder gera pacotes Windows x64 e deve correr no Windows"
+        )
 
     log(f"Python: {sys.executable} ({sys.version.split()[0]})")
     log(f"Projeto: {ROOT}")
@@ -512,7 +549,7 @@ def _main() -> int:
             "Corre `cargo build --release -p paperpc -p paperpc-hook-host` ou remove --skip-build."
         )
 
-    build_packages(version, args.output_dir)
+    build_packages(version, args.output_dir, args.x64_dir)
     log("Concluido.")
     return 0
 
