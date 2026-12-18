@@ -15,6 +15,7 @@
 
 ## Novidades
 
+- Interface mais limpa: removidos textos introdutórios redundantes nas páginas Wallpapers, Início, Mods e Perfis; aviso de risco dos mods só aparece quando as modificações estão desativadas; cards do catálogo de mods simplificados (nome + categoria, id/versão/autor, descrição curta, utilizadores + avaliação em estrelas, datas e GitHub) com ações Detalhes/Instalar/Ativar.
 - O motor nativo passou a analisar e registar as APIs Windhawk usadas por cada `.wh.cpp` (`windhawk_apis`) no manifesto traduzido; o hook host expõe `wh_log`, `wh_get_string_setting`, `wh_get_int_setting`, `wh_get_bool_setting`, `wh_free_*`, `wh_get_mod_storage_path`, `wh_get_*`/`wh_set_*`/`wh_delete_value` e `wh_apply_hook_operations` para scripts Lua/config.lua. Suporte a `Wh_SetFunctionHookT` e metadados extra (github, homepage, architecture, compilerOptions).
 - Opções de descodificação de vídeo `auto`, `sync` e `sync_zero`, com pré-descodificação de um frame no modo `sync_zero`.
 - Opção `prescale` para redimensionar fontes grandes antes do upload para a GPU, quando aplicável.

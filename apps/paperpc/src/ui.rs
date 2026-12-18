@@ -490,7 +490,6 @@ struct SettingsApp {
     mods_catalog_license: Option<String>,
     mods_catalog_status: mod_catalog::CatalogStatus,
     mods_catalog_page: usize,
-    mods_catalog_expanded: Option<String>,
     mods_activate_confirm: Option<(u8, String, String)>,
     mods_detail_open: Option<String>,
     mods_detail_tab: ModDetailTab,
@@ -631,7 +630,6 @@ impl SettingsApp {
             mods_catalog_license: None,
             mods_catalog_status: mod_catalog::CatalogStatus::All,
             mods_catalog_page: 0,
-            mods_catalog_expanded: None,
             mods_activate_confirm: None,
             mods_detail_open: None,
             mods_detail_tab: ModDetailTab::Details,
@@ -2184,15 +2182,6 @@ impl SettingsApp {
                 .size(20.0)
                 .strong(),
         );
-        ui.label(
-            RichText::new(if en {
-                "Bring your own live wallpapers."
-            } else {
-                "Adiciona os teus wallpapers (imagens, vídeo, GIF, PKG ou projetos)."
-            })
-            .size(10.5)
-            .color(Color32::from_rgb(150, 156, 170)),
-        );
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             let search_w = (width * 0.42).clamp(130.0, 250.0);
@@ -2929,38 +2918,33 @@ impl SettingsApp {
     fn show_wallpapers(&mut self, ui: &mut egui::Ui) {
         let en = self.settings.is_english();
         let status = self.wallpaper_status.clone();
-        page_heading(
-            ui,
-            if en {
-                "DESKTOP"
-            } else {
-                "AMBIENTE DE TRABALHO"
-            },
-            "Wallpapers",
-            if en {
-                "Images, MP4 video, WGSL effects and display options."
-            } else {
-                "Imagens, vídeo MP4, efeitos WGSL e opções de monitor."
-            },
-            if status.active() {
-                if status.paused {
-                    if en {
-                        "PAUSED"
-                    } else {
-                        "PAUSADO"
-                    }
-                } else if en {
-                    "ACTIVE"
+        let status_label = if status.active() {
+            if status.paused {
+                if en {
+                    "PAUSED"
                 } else {
-                    "ATIVO"
+                    "PAUSADO"
                 }
             } else if en {
-                "STOPPED"
+                "ACTIVE"
             } else {
-                "PARADO"
-            },
-        );
-        ui.add_space(20.0);
+                "ATIVO"
+            }
+        } else if en {
+            "STOPPED"
+        } else {
+            "PARADO"
+        };
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("Wallpapers")
+                    .size(Typography::H1)
+                    .strong()
+                    .color(Palette::from_ui(ui).text_primary),
+            );
+            status_badge(ui, status_label);
+        });
+        ui.add_space(12.0);
         self.show_wallpaper_controls(ui);
     }
 
@@ -3385,16 +3369,10 @@ impl SettingsApp {
             });
         });
         ui.add_space(4.0);
-        ui.label(
-            RichText::new(self.tr(
-                "Pesquisa e instalação a partir da API pública do Windhawk (catálogo oficial + submissões externas) e temas nativos da barra de tarefas. Instalar descarrega o .wh.cpp e traduz para o pacote nativo; nunca ativa automaticamente.",
-                "Search and install from the public Windhawk API (official catalog + external submissions) and native taskbar themes. Installing downloads the .wh.cpp and translates it to a native package; it never activates automatically.",
-            ))
-            .size(10.5)
-            .color(Color32::from_rgb(151, 172, 197)),
-        );
-        ui.add_space(4.0);
-        egui::Frame::new()
+
+        if !self.settings.modifications_enabled {
+            ui.add_space(4.0);
+            egui::Frame::new()
             .fill(Color32::from_rgba_unmultiplied(245, 158, 11, 24))
             .stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(245, 158, 11, 110)))
             .corner_radius(CornerRadius::same(Radii::SM))
@@ -3409,6 +3387,7 @@ impl SettingsApp {
                     .color(Color32::from_rgb(245, 190, 120)),
                 );
             });
+        }
         if let Some(notice) = self.mods_catalog_notice.clone() {
             ui.add_space(4.0);
             ui.label(
@@ -3761,11 +3740,9 @@ impl SettingsApp {
             .iter()
             .map(|index| self.mods_catalog[*index].clone())
             .collect();
-        let expanded_id = self.mods_catalog_expanded.clone();
         let mut install_action: Option<mod_catalog::CatalogMod> = None;
         let mut native_action: Option<(bool, String, String)> = None;
         let mut detail_action: Option<mod_catalog::CatalogMod> = None;
-        let mut expand_toggle: Option<String> = None;
         ui.columns(3, |columns| {
             for (index, item) in page_items.iter().enumerate() {
                 let column = &mut columns[index % 3];
@@ -3778,8 +3755,14 @@ impl SettingsApp {
                 };
                 let active = native_active || active_id.as_deref() == Some(item.id.as_str());
                 card_frame(column.visuals().dark_mode, tint).show(column, |ui| {
+                    let palette = Palette::from_ui(ui);
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(item.name.as_str()).size(12.5).strong());
+                        ui.label(
+                            RichText::new(format!("{} ({})", item.name, item.category))
+                                .size(Typography::BODY)
+                                .strong()
+                                .color(palette.text_primary),
+                        );
                         if active {
                             status_badge(ui, self.tr("Ativo", "Active"));
                         } else if installed_version.is_some() {
@@ -3788,15 +3771,8 @@ impl SettingsApp {
                         if item.native_theme {
                             ui.label(
                                 RichText::new(self.tr("Tema nativo", "Native theme"))
-                                    .size(10.0)
-                                    .color(Color32::from_rgb(140, 220, 180)),
-                            );
-                        }
-                        if item.featured {
-                            ui.label(
-                                RichText::new(self.tr("Destaque", "Featured"))
-                                    .size(10.0)
-                                    .color(Color32::from_rgb(240, 200, 120)),
+                                    .size(Typography::MICRO)
+                                    .color(palette.success),
                             );
                         }
                         if item.external || item.submitted {
@@ -3806,35 +3782,22 @@ impl SettingsApp {
                                 } else {
                                     self.tr("Externo", "External")
                                 })
-                                .size(10.0)
+                                .size(Typography::MICRO)
                                 .color(Color32::from_rgb(190, 170, 240)),
                             );
                         }
                         if item.is_pre_release() {
                             ui.label(
                                 RichText::new(self.tr("Pré-lançamento", "Pre-release"))
-                                    .size(10.0)
-                                    .color(Color32::from_rgb(240, 190, 120)),
-                            );
-                        }
-                        if !item.nuked.is_empty() {
-                            ui.label(
-                                RichText::new(self.tr("Removido", "Nuked"))
-                                    .size(10.0)
-                                    .strong()
-                                    .color(Color32::from_rgb(255, 150, 130)),
+                                    .size(Typography::MICRO)
+                                    .color(palette.warning),
                             );
                         }
                     });
                     ui.label(
                         RichText::new(format!("{} · v{} · {}", item.id, item.version, item.author))
-                            .size(9.5)
-                            .color(Color32::from_rgb(151, 172, 197)),
-                    );
-                    ui.label(
-                        RichText::new(item.category.as_str())
-                            .size(9.5)
-                            .color(Color32::from_rgb(140, 180, 230)),
+                            .size(Typography::MICRO)
+                            .color(palette.text_secondary),
                     );
                     if let Some(update) = item.update_info(installed_version.as_deref()) {
                         ui.label(
@@ -3842,9 +3805,9 @@ impl SettingsApp {
                                 "{}: {update}",
                                 self.tr("Atualização", "Update")
                             ))
-                            .size(10.0)
+                            .size(Typography::MICRO)
                             .strong()
-                            .color(Color32::from_rgb(140, 220, 180)),
+                            .color(palette.success),
                         );
                     }
                     if !item.nuked.is_empty() {
@@ -3854,63 +3817,38 @@ impl SettingsApp {
                                 self.tr("Removido", "Nuked"),
                                 item.nuked
                             ))
-                            .size(9.5)
-                            .color(Color32::from_rgb(255, 150, 130)),
+                            .size(Typography::MICRO)
+                            .color(palette.danger),
                         );
                     }
                     if !item.description.is_empty() {
-                        let expanded = expanded_id.as_deref() == Some(item.id.as_str());
-                        if expanded {
-                            ui.label(
-                                RichText::new(item.description.as_str())
-                                    .size(10.5)
-                                    .color(Color32::from_rgb(186, 196, 210)),
-                            );
-                        } else {
-                            ui.label(
-                                RichText::new(truncate_with_ellipsis(&item.description, 110))
-                                    .size(10.5)
-                                    .color(Color32::from_rgb(186, 196, 210)),
-                            );
-                        }
-                        if item.description.chars().count() > 110 {
-                            let label = if expanded {
-                                self.tr("Ocultar descrição", "Hide description")
-                            } else {
-                                self.tr("Ver descrição", "View description")
-                            };
-                            if ui.small_button(label).clicked() {
-                                expand_toggle = Some(item.id.clone());
-                            }
-                        }
+                        ui.label(
+                            RichText::new(truncate_with_ellipsis(&item.description, 130))
+                                .size(Typography::BODY_SMALL)
+                                .color(palette.text_secondary),
+                        );
                     }
-                    let processes = item.processes().join(", ");
-                    let exclude = if item.exclude.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" · -{}", item.exclude.join(", "))
-                    };
-                    let license = if item.license.is_empty() {
-                        self.tr("sem licença", "no license").to_owned()
-                    } else {
-                        item.license.clone()
-                    };
-                    ui.label(
-                        RichText::new(format!(
-                            "{}: {processes}{exclude}\n{}: {} · {}: {}\n{}: {} · {}: {}/10",
-                            self.tr("processos", "processes"),
-                            self.tr("arquitetura", "architecture"),
-                            item.architectures().join(", "),
-                            self.tr("licença", "license"),
-                            license,
-                            self.tr("utilizadores", "users"),
-                            item.users,
-                            self.tr("avaliação", "rating"),
-                            item.rating,
-                        ))
-                        .size(9.5)
-                        .color(Color32::from_rgb(140, 160, 185)),
-                    );
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(format!(
+                                "{}: {} · {}:",
+                                self.tr("utilizadores", "users"),
+                                item.users,
+                                self.tr("avaliação", "rating"),
+                            ))
+                            .size(Typography::MICRO)
+                            .color(palette.text_muted),
+                        );
+                        ui.label(
+                            RichText::new(format!(
+                                "{} {}/10",
+                                rating_stars_text(item.rating),
+                                item.rating
+                            ))
+                            .size(Typography::MICRO)
+                            .color(Color32::from_rgb(250, 204, 21)),
+                        );
+                    });
                     if !item.native_theme {
                         ui.label(
                             RichText::new(format!(
@@ -3920,60 +3858,58 @@ impl SettingsApp {
                                 self.tr("atualizado", "updated"),
                                 mod_catalog::format_date_ms(item.updated),
                             ))
-                            .size(9.5)
-                            .color(Color32::from_rgb(140, 160, 185)),
+                            .size(Typography::MICRO)
+                            .color(palette.text_muted),
                         );
                         if !item.github.is_empty() {
                             ui.label(
-                                RichText::new(truncate_with_ellipsis(
-                                    &format!("GitHub: {}", item.github),
-                                    58,
-                                ))
-                                .size(9.5)
-                                .color(Color32::from_rgb(140, 160, 185)),
+                                RichText::new(format!("GitHub: {}", item.github))
+                                    .size(Typography::MICRO)
+                                    .color(palette.text_muted),
                             );
                         }
                     }
                     ui.add_space(4.0);
-                    if ui.small_button(self.tr("Detalhes", "Details")).clicked() {
-                        detail_action = Some(item.clone());
-                    }
-                    ui.add_space(2.0);
-                    if item.native_theme {
-                        if !busy {
-                            let label = if native_active {
-                                self.tr("Desativar", "Deactivate")
-                            } else {
-                                self.tr("Ativar", "Activate")
-                            };
-                            if action_button(ui, UiIcon::Star, label).clicked() {
-                                if native_active {
-                                    native_action =
-                                        Some((false, item.id.clone(), item.name.clone()));
+                    ui.horizontal(|ui| {
+                        if ui.small_button(self.tr("Detalhes", "Details")).clicked() {
+                            detail_action = Some(item.clone());
+                        }
+                        if item.native_theme {
+                            if !busy {
+                                let label = if native_active {
+                                    self.tr("Desativar", "Deactivate")
                                 } else {
-                                    self.mods_activate_confirm =
-                                        Some((1, item.id.clone(), item.name.clone()));
+                                    self.tr("Ativar", "Activate")
+                                };
+                                if ui.small_button(label).clicked() {
+                                    if native_active {
+                                        native_action =
+                                            Some((false, item.id.clone(), item.name.clone()));
+                                    } else {
+                                        self.mods_activate_confirm =
+                                            Some((1, item.id.clone(), item.name.clone()));
+                                    }
                                 }
                             }
-                        }
-                    } else {
-                        let can_install = !busy && item.nuked.is_empty();
-                        let up_to_date =
-                            installed_version.as_deref() == Some(item.version.as_str());
-                        let label = if installed_version.is_none() {
-                            self.tr("Instalar", "Install")
-                        } else if up_to_date {
-                            self.tr("Instalado", "Installed")
                         } else {
-                            self.tr("Atualizar", "Update")
-                        };
-                        if ui
-                            .add_enabled(can_install && !up_to_date, egui::Button::new(label))
-                            .clicked()
-                        {
-                            install_action = Some(item.clone());
+                            let can_install = !busy && item.nuked.is_empty();
+                            let up_to_date =
+                                installed_version.as_deref() == Some(item.version.as_str());
+                            let label = if installed_version.is_none() {
+                                self.tr("Instalar", "Install")
+                            } else if up_to_date {
+                                self.tr("Instalado", "Installed")
+                            } else {
+                                self.tr("Atualizar", "Update")
+                            };
+                            if ui
+                                .add_enabled(can_install && !up_to_date, egui::Button::new(label))
+                                .clicked()
+                            {
+                                install_action = Some(item.clone());
+                            }
                         }
-                    }
+                    });
                 });
                 column.add_space(6.0);
             }
@@ -3981,13 +3917,6 @@ impl SettingsApp {
 
         if let Some(item) = detail_action {
             self.open_mod_detail(&item);
-        }
-        if let Some(id) = expand_toggle {
-            if self.mods_catalog_expanded.as_deref() == Some(id.as_str()) {
-                self.mods_catalog_expanded = None;
-            } else {
-                self.mods_catalog_expanded = Some(id);
-            }
         }
         if let Some(item) = install_action {
             let store_path = self.store.path().to_path_buf();
@@ -5097,16 +5026,11 @@ impl SettingsApp {
         self.poll_mods_job();
         let busy = self.mods_job.is_some();
         let en = self.settings.is_english();
-        page_heading(
-            ui,
-            "PAPERPC",
-            if en { "PaperPC Mods" } else { "Mods PaperPC" },
-            if en {
-                "Native mods: declarative configuration or Lua/YAML run by PaperPC's own hooking/DLL injection engine. Windhawk .wh.cpp mods are translated to Lua/YAML on import."
-            } else {
-                "Mods nativos: configuração declarativa ou Lua/YAML executados pelo motor próprio de hooking/DLL injection da PaperPC. Mods Windhawk .wh.cpp são traduzidos para Lua/YAML na importação."
-            },
-            "MODS",
+        ui.label(
+            RichText::new(if en { "Mods" } else { "Mods" })
+                .size(Typography::H1)
+                .strong()
+                .color(Palette::from_ui(ui).text_primary),
         );
         let tint = self.material.tint;
         if let Some(notice) = self.mods_notice.clone() {
@@ -5496,16 +5420,11 @@ impl SettingsApp {
 
     fn show_profiles(&mut self, ui: &mut egui::Ui) {
         let en = self.settings.is_english();
-        page_heading(
-            ui,
-            if en { "PROFILES" } else { "PERFIS" },
-            if en { "Profiles" } else { "Perfis" },
-            if en {
-                "Save and switch between full configuration sets, or export/import a .ppc file."
-            } else {
-                "Guarda e alterna entre conjuntos completos de configuração, ou exporta/importa um ficheiro .ppc."
-            },
-            if en { "PROFILES" } else { "PERFIS" },
+        ui.label(
+            RichText::new(if en { "Profiles" } else { "Perfis" })
+                .size(Typography::H1)
+                .strong()
+                .color(Palette::from_ui(ui).text_primary),
         );
         self.show_profiles_section(ui);
     }
@@ -5514,32 +5433,8 @@ impl SettingsApp {
         let english = self.settings.is_english();
         let tr = |pt: &'static str, en: &'static str| if english { en } else { pt };
         let palette = Palette::from_ui(ui);
-        ui.add_space(22.0);
-        ui.separator();
         ui.add_space(12.0);
-        ui.label(
-            RichText::new(tr("PERFIS", "PROFILES"))
-                .size(10.0)
-                .strong()
-                .color(Color32::from_rgb(139, 165, 195)),
-        );
-        ui.add_space(8.0);
         card_frame(ui.visuals().dark_mode, self.material.tint).show(ui, |ui| {
-            section_title(
-                ui,
-                UiIcon::Users,
-                tr("Perfis de personalização", "Personalization profiles"),
-            );
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(tr(
-                    "Guarda e alterna entre conjuntos completos de configuração, ou exporta/importa um ficheiro .ppc.",
-                    "Save and switch between full configuration sets, or export/import a .ppc file.",
-                ))
-                .color(Color32::from_rgb(163, 181, 203)),
-            );
-            ui.add_space(12.0);
-
             // Criar perfil.
             ui.horizontal(|ui| {
                 ui.add(
@@ -6508,15 +6403,6 @@ impl SettingsApp {
                     .size(Typography::H1)
                     .strong()
                     .color(palette.text_primary),
-            );
-            ui.label(
-                RichText::new(if en {
-                    "Overview and quick actions"
-                } else {
-                    "Visão geral e ações rápidas"
-                })
-                .size(Typography::CAPTION)
-                .color(palette.text_muted),
             );
         });
         ui.add_space(8.0);
@@ -7956,6 +7842,12 @@ fn catalog_metadata(
 
 fn catalog_users(_id: &str) -> u32 {
     1
+}
+
+fn rating_stars_text(rating: u32) -> String {
+    let filled = ((rating.min(10) as f32) / 2.0).round() as usize;
+    let filled = filled.min(5);
+    format!("{}{}", "★".repeat(filled), "☆".repeat(5 - filled))
 }
 
 fn rating_stars(ui: &mut egui::Ui) {
