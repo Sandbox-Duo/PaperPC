@@ -563,10 +563,19 @@ pub fn capture_backdrop_behind(
     }
 }
 
+thread_local! {
+    static COM_INITIALIZED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 fn ensure_com() {
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-    }
+    COM_INITIALIZED.with(|initialized| {
+        if !initialized.get() {
+            let result = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+            if result.is_ok() {
+                initialized.set(true);
+            }
+        }
+    });
 }
 
 const FRAMELESS_SUBCLASS_ID: usize = 0x4154_4F4C;

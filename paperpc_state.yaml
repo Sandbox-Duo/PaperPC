@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 75
+current_turn: 76
 branch: liquid-glass-ui
 
 status:
@@ -15,7 +15,7 @@ status:
     - "Widget WindowsNoBarHelper em React: painel lateral configurável (lado, tamanho, fonte), lançadores/ícones configuráveis, `ShellExecuteW`, lixeira por arrastar com `SHFileOperationW`/`FOF_ALLOWUNDO`, abrir/esvaziar lixeira (`SHEmptyRecycleBinW` com confirmação) e última captura de ecrã."
     - "Wallpaper GPU persistente por monitor com imagens BMP/PNG/JPEG e vídeo MP4/M4V/MOV (Windows Media Foundation RGB32→RGBA em loop) e áudio de vídeo opcional via `Windows.Media.Playback.MediaPlayer` com volume; overlay não altera resolução nem wallpaper persistente do Windows."
     - "Aba **Wallpapers** dedicada na navegação (ícone próprio) com todos os controlos de wallpaper, efeitos WGSL e RePKG; página Configuração focada nas definições gerais, aparência e Material Lab."
-    - "Wallpaper GPU por monitor: janela top-level `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT` (sem layered/parent), input descartado e `HWND_BOTTOM` normal; quando o desktop fica em primeiro plano (Win+D/Mostrar área de trabalho) é colocado imediatamente atrás da taskbar do monitor via `keep_visible_on_desktop`, voltando a `HWND_BOTTOM` quando outra app fica ativa. Sem `HWND_TOPMOST`."
+    - "Wallpaper GPU por monitor: janela top-level `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT` sem parent/layered; input descartado; `desktop_is_shown` deteta Win+D tanto por foreground do shell como pela ausência de qualquer janela normal visível (`EnumWindows`), coloca o wallpaper atrás da taskbar (ou `HWND_TOP` se não houver taskbar) e repõe `HWND_BOTTOM` quando outra app fica ativa."
     - "Painel da bandeja apresenta controlos textuais em largura completa; a janela ampliada reproduz vídeo em loop num worker de Media Foundation; `settings.json` guarda e restaura a última aba selecionada."
     - "Builder `builder.bat` + `builder.py` com `.venv` Python 3.14 (via py -3.14/C:\\Python314): corre testes Python/Rust, fmt/build release e gera pacote portátil ZIP, source ZIP, PaperPC.exe, PaperPC-Setup.exe PyWebView/PyInstaller, notas de release, latest.json e SHA256SUMS em `dist/github/`; os intermediários do Setup são removidos em diretório temporário."
     - "Os ficheiros de documentação AI existentes e `PaperPC.md` são ignorados individualmente e retirados do índice, mantendo as cópias locais; `docs/.gitkeep` conserva a pasta e ficheiros futuros não são ignorados. ZIPs do builder excluem estes documentos."
@@ -44,6 +44,7 @@ status:
     - "Secção **Modificações** nas Definições com opt-in explícito: `modifications_acknowledged` + `modifications_enabled` (ambos false por omissão; ativar exige aceitar o aviso de risco; retirar o acknowledgement desliga a opção); desbloqueia o motor nativo de hooking/DLL injection da PaperPC."
     - "**config.lua por mod e editor integrado**: cada mod de hooks pode ter `config.lua` no mesmo diretório de `mod.lua`; o motor executa-o depois do script do mod com `settings`, `engine.log`, `engine.hook_function` e `engine.resolve_symbol`. A página Mods tem Editar Lua/Guardar com validação de sintaxe (`paperpc_mod_engine::check_lua_syntax`, mlua) e template gerado quando ainda não existe ficheiro."
     - "**Fallback em segundo plano reforçado**: segunda instância escreve pedidos em `%APPDATA%\PaperPC\control-requests` (`show`/`quit`) que a instância com a UI consome; se nem ativar a janela nem escrever o pedido funcionar, abre o diálogo Win32 nativo com Abrir interface / Terminar / Cancelar e checkboxes de componentes."
+    - "**Notchtiva áudio (causa provável do bug ao abrir a UI)**: `ensure_com` passou a inicializar COM MTA uma única vez por thread (`thread_local`), e o comando Tauri `get_audio_state` faz agora uma consulta fresca em `spawn_blocking` (com fallback para a cache) em vez de devolver apenas a cache do loop de fundo; assim a UI continua a ver o áudio mesmo se o loop falhar."
     - "**Correções de 18/12**: corrigida a lifetime do HSTRING em `service_running` (o Notchtiva detetava áudio uma vez e depois falhava); o diálogo Win32 de terminação passou a usar `AdjustWindowRectEx` (os botões ficavam cortados abaixo da área de cliente), fonte `DEFAULT_GUI_FONT` e três botões visíveis (Cancelar / Terminar componentes / Fechar aplicação); desativar/remover mods desliga os hooks (`MH_DisableHook` + `MH_Uninitialize`), limpa o estado Lua e tenta `FreeLibrary` remoto no processo alvo (com fallback elevado UAC)."
     - "**Notchtiva / áudio do Windows**: `get_audio_state` consulta agora os serviços Audiosrv e AudioEndpointBuilder com APIs do Service Control Manager (independentemente de WASAPI/COM), expõe `audioServiceRunning`/`audioServiceName` e usa o resultado como fallback para `micSupported`; a Voice to Text aborta com erro claro se o serviço de áudio não estiver a correr."
     - "**Diálogo de terminação com Fechar aplicação**: além de Cancelar e Terminar componentes, o diálogo nativo passou a ter o botão Fechar aplicação no fim das checkboxes; Terminar para só os assinalados e mantém a PaperPC aberta, Fechar aplicação para terminar os assinalados e sair."
@@ -125,18 +126,12 @@ known_issues:
   - "`.ppc` sem password/AES e sem diálogo de gravação nativo; gofile API e RICE/terminal continuam adiados."
   - "A PaperPC não executa C++ arbitrário de mods Windhawk; traduz apenas o subconjunto suportado para Lua/YAML (metadados, definições e guardas booleanas simples). A página Mods e o motor nativo não foram validados manualmente com processos reais do sistema (Explorer/taskbar); o smoke de injeção foi validado com um fixture próprio."
 last_change:
-  summary: "Corrigido o Notchtiva (lifetime do nome do serviço de áudio), wallpaper visível em Win+D sem parent (âncora na taskbar), diálogo de terminação com botões visíveis e Fechar aplicação, e desligamento/libertação dos hooks e da DLL do motor ao desativar/remover mods."
+  summary: "Wallpaper em Win+D: deteção robusta por janelas normais visíveis + âncora na taskbar; Notchtiva áudio: COM MTA por thread e comando get_audio_state com consulta fresca em spawn_blocking para não depender do loop de fundo após abrir a interface."
   files:
-    - "crates/notchtiva-embedded/src/platform/windows.rs"
     - "crates/paperpc-platform-windows/src/window.rs"
-    - "crates/paperpc-platform-windows/src/native_ui.rs"
-    - "crates/paperpc-hook-host/src/lib.rs"
-    - "crates/paperpc-hook-host/cpp/paperpc_wh_shim.cpp"
-    - "crates/paperpc-mod-engine/src/inject.rs"
-    - "crates/paperpc-mod-engine/src/runtime.rs"
-    - "apps/paperpc/src/main.rs"
-    - "apps/paperpc/src/ui.rs"
+    - "crates/notchtiva-embedded/src/platform/windows.rs"
+    - "crates/notchtiva-embedded/src/lib.rs"
     - "paperpc_state.yaml"
-  tests: "`cargo fmt --all -- --check`; `cargo test --workspace` verde (paperpc 78, platform-windows 38, mod-engine 11, notchtiva 5, etc.); smokes de injeção/hook e Taskbar Styler 2/2; Python 8/8."
-  limitations: "O `FreeLibrary` remoto é best-effort (se o COM do TAP ainda tiver referências a DLL fica inerte mas carregada); a visibilidade do wallpaper em Win+D, a deteção contínua de áudio e os botões do diálogo exigem confirmação manual."
-  next_prompt: "Confirmar na máquina: wallpaper visível em Win+D e ao minimizar tudo, Notchtiva a detetar áudio continuamente, e diálogo de terminação com Cancelar/Terminar componentes/Fechar aplicação; desativar um mod e confirmar que os hooks param."
+  tests: "`cargo fmt --all -- --check`; `cargo test --workspace` verde (paperpc 78, platform-windows 38, notchtiva 5, mod-engine 11, etc.)."
+  limitations: "O Win+D e a deteção contínua de áudio na UI real precisam de confirmação manual; a correção do wallpaper assenta em colocar a janela atrás da taskbar quando não há apps visíveis, o que pode cobrir temporariamente ícones durante o Win+D."
+  next_prompt: "Confirmar manualmente Win+D com o wallpaper a aparecer/continuar e a UI do Notchtiva a manter o áudio detetado após abrir a interface PaperPC."

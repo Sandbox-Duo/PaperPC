@@ -24,14 +24,15 @@ use windows_sys::Win32::UI::HiDpi::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, GetAncestor,
     GetClassNameW, GetClientRect, GetForegroundWindow, GetWindowLongPtrW, GetWindowLongW,
-    GetWindowRect, IsIconic, PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, CREATESTRUCTW, CS_HREDRAW,
-    CS_VREDRAW, CW_USEDEFAULT, GA_ROOT, GWLP_USERDATA, GWL_EXSTYLE, HTTRANSPARENT, HWND_BOTTOM,
-    PM_REMOVE, SC_MINIMIZE, SIZE_MINIMIZED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SWP_SHOWWINDOW, SW_SHOWNOACTIVATE, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_KEYFIRST,
-    WM_KEYLAST, WM_MOUSEFIRST, WM_MOUSELAST, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_QUIT,
-    WM_SETFOCUS, WM_SIZE, WM_SYSCOMMAND, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
+    GetWindowRect, IsIconic, IsWindowVisible, PeekMessageW, PostMessageW, PostQuitMessage,
+    RegisterClassExW, SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, CREATESTRUCTW,
+    CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, GA_ROOT, GWLP_USERDATA, GWL_EXSTYLE, HTTRANSPARENT,
+    HWND_BOTTOM, HWND_TOP, PM_REMOVE, SC_MINIMIZE, SIZE_MINIMIZED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_SHOWNOACTIVATE, WM_CLOSE, WM_DESTROY,
+    WM_DISPLAYCHANGE, WM_KEYFIRST, WM_KEYLAST, WM_MOUSEFIRST, WM_MOUSELAST, WM_NCCREATE,
+    WM_NCDESTROY, WM_NCHITTEST, WM_QUIT, WM_SETFOCUS, WM_SIZE, WM_SYSCOMMAND, WNDCLASSEXW,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW, WS_POPUP,
+    WS_VISIBLE,
 };
 
 use crate::image::{Fit, StaticImage};
@@ -272,6 +273,57 @@ fn is_wallpaper_window(hwnd: HWND) -> bool {
     let ex = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
     let mask = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
     ex & mask == mask
+}
+
+/// True quando nenhuma janela normal de aplicação está visível (por exemplo
+/// depois de Win+D / "Mostrar área de trabalho").
+fn has_visible_app_window() -> bool {
+    struct Search {
+        found: bool,
+    }
+    unsafe extern "system" fn enumerate(hwnd: HWND, data: LPARAM) -> windows_sys::core::BOOL {
+        let search = unsafe { &mut *(data as *mut Search) };
+        if search.found {
+            return 0;
+        }
+        if unsafe { IsWindowVisible(hwnd) } == 0 || unsafe { IsIconic(hwnd) } != 0 {
+            return 1;
+        }
+        let class = window_class_name(hwnd);
+        let class_name = class.as_deref().unwrap_or("");
+        if class_name == CLASS_NAME
+            || is_desktop_window(hwnd)
+            || is_taskbar_window_class(Some(class_name))
+        {
+            return 1;
+        }
+        let ex = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
+        if ex & (WS_EX_TOOLWINDOW as u32) != 0 {
+            return 1;
+        }
+        let mut rect = RECT::default();
+        if unsafe { GetWindowRect(hwnd, &mut rect) } != 0
+            && rect.right > rect.left
+            && rect.bottom > rect.top
+        {
+            search.found = true;
+            return 0;
+        }
+        1
+    }
+    let mut search = Search { found: false };
+    unsafe {
+        EnumWindows(Some(enumerate), &mut search as *mut _ as LPARAM);
+    }
+    search.found
+}
+
+fn desktop_is_shown() -> bool {
+    let foreground = unsafe { GetForegroundWindow() };
+    let foreground_is_shell = foreground.is_null()
+        || is_desktop_window(foreground)
+        || is_taskbar_window_class(window_class_name(foreground).as_deref());
+    foreground_is_shell || !has_visible_app_window()
 }
 
 fn geometry_flag(hwnd: HWND) -> Option<&'static AtomicBool> {
@@ -679,22 +731,16 @@ impl Window {
         if !self.is_wallpaper {
             return Ok(());
         }
-        let foreground = unsafe { GetForegroundWindow() };
-        let desktop_visible = is_desktop_window(foreground);
+        let desktop_visible = desktop_is_shown();
         let raised = self.wallpaper_raised.load(Ordering::Acquire);
         if desktop_visible {
-            let Some(taskbar) = taskbar_window_anchor(self.hwnd)? else {
-                if raised {
-                    self.place_at_bottom()?;
-                }
-                return Ok(());
-            };
-            let anchor = taskbar as isize;
+            let anchor_window = taskbar_window_anchor(self.hwnd)?.unwrap_or(HWND_TOP);
+            let anchor = anchor_window as isize;
             if !raised || self.wallpaper_anchor.load(Ordering::Acquire) != anchor {
                 if unsafe {
                     SetWindowPos(
                         self.hwnd,
-                        taskbar,
+                        anchor_window,
                         0,
                         0,
                         0,

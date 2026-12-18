@@ -123,13 +123,29 @@ async fn control_media(
 }
 
 #[tauri::command]
-fn get_audio_state(state: State<'_, AppState>) -> AudioState {
-    state
+async fn get_audio_state(state: State<'_, AppState>) -> Result<AudioState, String> {
+    // Consulta fresca num worker MTA: se o loop de fundo falhar ou ficar
+    // bloqueado, a UI (e a Voice to Text) continuam a detetar o áudio.
+    let audio_cache = state.cache.audio.clone();
+    let cached = state
         .cache
         .audio
         .lock()
         .map(|g| g.clone())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let fresh = tauri::async_runtime::spawn_blocking(move || {
+        platform::init_background_mta();
+        let audio = platform::get_audio_state();
+        if let Ok(mut g) = audio_cache.lock() {
+            *g = audio.clone();
+        }
+        audio
+    })
+    .await;
+    match fresh {
+        Ok(audio) => Ok(audio),
+        Err(_) => Ok(cached),
+    }
 }
 
 #[tauri::command]
