@@ -27,12 +27,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowRect, IsIconic, IsWindowVisible, PeekMessageW, PostMessageW, PostQuitMessage,
     RegisterClassExW, SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, CREATESTRUCTW,
     CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, GA_ROOT, GWLP_USERDATA, GWL_EXSTYLE, HTTRANSPARENT,
-    HWND_BOTTOM, HWND_TOP, PM_REMOVE, SC_MINIMIZE, SIZE_MINIMIZED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_SHOWNOACTIVATE, WM_CLOSE, WM_DESTROY,
-    WM_DISPLAYCHANGE, WM_KEYFIRST, WM_KEYLAST, WM_MOUSEFIRST, WM_MOUSELAST, WM_NCCREATE,
-    WM_NCDESTROY, WM_NCHITTEST, WM_QUIT, WM_SETFOCUS, WM_SIZE, WM_SYSCOMMAND, WNDCLASSEXW,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW, WS_POPUP,
-    WS_VISIBLE,
+    HWND_BOTTOM, PM_REMOVE, SC_MINIMIZE, SIZE_MINIMIZED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SWP_SHOWWINDOW, SW_SHOWNOACTIVATE, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE,
+    WM_KEYFIRST, WM_KEYLAST, WM_MOUSEFIRST, WM_MOUSELAST, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST,
+    WM_QUIT, WM_SETFOCUS, WM_SIZE, WM_SYSCOMMAND, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
 };
 
 use crate::image::{Fit, StaticImage};
@@ -734,7 +733,14 @@ impl Window {
         let desktop_visible = desktop_is_shown();
         let raised = self.wallpaper_raised.load(Ordering::Acquire);
         if desktop_visible {
-            let anchor_window = taskbar_window_anchor(self.hwnd)?.unwrap_or(HWND_TOP);
+            // Nunca usar HWND_TOP: sem taskbar encontrada o wallpaper fica em
+            // HWND_BOTTOM para jamais se sobrepor à barra de tarefas.
+            let Some(anchor_window) = taskbar_window_anchor(self.hwnd)? else {
+                if raised {
+                    self.place_at_bottom()?;
+                }
+                return Ok(());
+            };
             let anchor = anchor_window as isize;
             if !raised || self.wallpaper_anchor.load(Ordering::Acquire) != anchor {
                 if unsafe {

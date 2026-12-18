@@ -36,8 +36,9 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
-    eCapture, eConsole, eRender, AudioSessionStateActive, IAudioSessionControl2,
-    IAudioSessionManager2, IMMDeviceEnumerator, MMDeviceEnumerator,
+    eCapture, eConsole, eRender, waveOutGetNumDevs, waveOutGetVolume, waveOutSetVolume,
+    AudioSessionStateActive, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator,
+    MMDeviceEnumerator,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
@@ -1164,6 +1165,26 @@ unsafe fn endpoint_volume(
         .map_err(|e| e.to_string())
 }
 
+/// Fallback sem COM/WASAPI: waveOut legado para volume/mudo master e
+/// presença de dispositivos de som.
+fn wave_out_fallback(state: &mut AudioState) -> bool {
+    unsafe {
+        let devices = waveOutGetNumDevs();
+        if devices == 0 {
+            return false;
+        }
+        let mut raw: u32 = 0;
+        if waveOutGetVolume(None, &mut raw) == 0 {
+            let left = (raw & 0xFFFF) as f32 / 65535.0;
+            let right = ((raw >> 16) & 0xFFFF) as f32 / 65535.0;
+            state.master_volume = ((left + right) * 0.5).clamp(0.0, 1.0);
+            state.master_muted = raw == 0;
+        }
+        state.mic_supported = true;
+    }
+    true
+}
+
 pub fn get_audio_state() -> AudioState {
     ensure_com();
     let mut state = AudioState::default();
@@ -1177,13 +1198,19 @@ pub fn get_audio_state() -> AudioState {
         let Ok(enumerator) =
             CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
         else {
+            wave_out_fallback(&mut state);
             return state;
         };
+        let mut render_ok = false;
         if let Ok(render_dev) = enumerator.GetDefaultAudioEndpoint(eRender, eConsole) {
             if let Ok(render) = render_dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
                 state.master_volume = render.GetMasterVolumeLevelScalar().unwrap_or(0.5);
                 state.master_muted = render.GetMute().map(|b| b.as_bool()).unwrap_or(false);
+                render_ok = true;
             }
+        }
+        if !render_ok {
+            wave_out_fallback(&mut state);
         }
         if let Ok(capture_dev) = enumerator.GetDefaultAudioEndpoint(eCapture, eConsole) {
             if let Ok(capture) = capture_dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
@@ -1251,11 +1278,21 @@ pub fn get_audio_state() -> AudioState {
 }
 
 pub fn set_master_volume(level: f32) -> Result<(), String> {
+    let level = level.clamp(0.0, 1.0);
     unsafe {
-        let render = endpoint_volume(eRender)?;
-        render
-            .SetMasterVolumeLevelScalar(level.clamp(0.0, 1.0), std::ptr::null())
-            .map_err(|e| e.to_string())
+        match endpoint_volume(eRender) {
+            Ok(render) => render
+                .SetMasterVolumeLevelScalar(level, std::ptr::null())
+                .map_err(|e| e.to_string()),
+            Err(com_error) => {
+                let value = (level * 65535.0) as u32;
+                if waveOutSetVolume(None, value | (value << 16)) == 0 {
+                    Ok(())
+                } else {
+                    Err(com_error)
+                }
+            }
+        }
     }
 }
 
