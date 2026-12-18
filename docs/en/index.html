@@ -251,7 +251,7 @@
           </section>
           <section class="section-block">
             <h2 id="extension-scope">What is not an extension</h2>
-            <p>A Lua identifier does not install code. PaperPC does not load arbitrary plugins, expose a public API for creating new widgets or support hooks/injection into third-party processes.</p>
+            <p>A Lua identifier does not install code. PaperPC includes an opt-in native mod engine (Lua/YAML + its own MinHook DLL) for target processes, native taskbar themes, a public Windhawk catalog and a mod creator with a PaperPC/Windhawk template; enabling hooks requires Modifications enabled in Settings.</p>
           </section>
           <aside class="callout info"><span class="callout-label">INFO</span><p>Both extensions share an embedded WebView2 host; the host does not have its own process isolation.</p></aside>
         </article>
@@ -386,6 +386,7 @@
             <p>A Lua file changes recognized options; it does not install React/JavaScript code or create a new extension. IDs in <code>plugins</code> and <code>widgets</code> only enable extensions already built into PaperPC.</p>
             <p>For Lua wallpaper options—path, displays, placement, FPS, quality, GPU, sound and WGSL effects—see <a href="#lua">Lua configuration</a> and <a href="#wallpapers">Wallpapers</a>.</p>
           </section>
+            <p><strong>Create mods:</strong> on <strong>Mods → Create PaperPC mod</strong> choose ID, name, description, author and target process, edit the code in the built-in editor (template adapted from <code>windhawk-vscode</code> in <code>mod-creator/</code>), validate and import. The translator accepts <code>PaperPC_*</code>/<code>==PaperPCMod==</code> and <code>Wh_*</code>/<code>==WindhawkMod==</code>. Importing never activates automatically; the public Windhawk catalog can be searched with advanced filters.</p>
           <section class="section-block">
             <h2 id="creator-workflow">Create and equip a customization</h2>
             <ol class="steps">
@@ -476,7 +477,7 @@
           <section class="section-block">
             <h2 id="creator-windows">Windows taskbar, menus and colors</h2>
             <p>Lua cannot currently modify the Windows taskbar, Start menu, context menus or File Explorer. <code>bar_style</code> and <code>liquid-glass</code> change only the Notchtiva overlay; they are preset values, not an RGB/HEX color editor or a system-wide Liquid Glass effect. Material Lab is a local visual simulation.</p>
-            <p>There are no thousands of hidden settings: the schema has a finite option list and rejects unknown keys. It does not use hooks, DLL injection or intrusive changes to Windows processes.</p>
+            <p>The configuration schema has a finite option list and rejects unknown keys. Hooks/DLL injection only exist in the native mod engine, disabled by default and requiring explicit confirmation (Modifications + risk acknowledgement); no silent elevation or external tools such as Windhawk are used.</p>
           </section>
           <aside class="callout warning"><span class="callout-label">WARNING</span><p>Lua is declarative and limited to documented options. It does not run JavaScript, expose <code>require</code>/<code>io</code>/<code>os</code>, or turn a customization into a plugin.</p></aside>
         </article>
@@ -572,7 +573,7 @@ cargo build --release -p paperpc</code></pre>
             <ul>
               <li>Lua does not create plugins or widgets, execute JavaScript or control every application setting.</li>
               <li>The embedded WebView2 host does not have its own process isolation.</li>
-              <li>There is no DLL injection, hooks into other processes or silent elevation.</li>
+              <li>Mods with hooks use only PaperPC's native engine, require Modifications enabled/confirmation and never elevate silently; Windhawk C++ translation may be partial.</li>
               <li>Wallpaper Engine scenes, particles and DXBC shaders are not executed. Compatible projects may be converted into one renderable media file using external RePKG.</li>
             </ul>
           </section>

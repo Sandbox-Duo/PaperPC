@@ -1344,6 +1344,7 @@ pub fn fetch_mod_detail(item: &CatalogMod) -> Result<CatalogModDetail, String> {
         return Ok(detail);
     }
     let source = fetch_mod_source(item)?;
+    let normalized = paperpc_mod_engine::normalize_paperpc_source(&source);
     if let Some(readme) = extract_source_section(
         &source,
         "// ==WindhawkModReadme==",
@@ -1352,7 +1353,7 @@ pub fn fetch_mod_detail(item: &CatalogMod) -> Result<CatalogModDetail, String> {
         detail.readme_markdown = readme;
     }
     detail.settings_markdown_or_schema = extract_source_section(
-        &source,
+        &normalized,
         "// ==WindhawkModSettings==",
         "// ==/WindhawkModSettings==",
     );

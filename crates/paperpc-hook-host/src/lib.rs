@@ -516,6 +516,30 @@ fn install_engine_api(lua: &Lua) -> mlua::Result<()> {
         Ok(())
     })?;
     lua.globals().set("wh_delete_value", delete_value)?;
+    for wh_name in [
+        "wh_log",
+        "wh_free_string_setting",
+        "wh_free_url_content",
+        "wh_apply_hook_operations",
+        "wh_get_mod_storage_path",
+        "wh_get_string_setting",
+        "wh_get_int_setting",
+        "wh_get_bool_setting",
+        "wh_get_value",
+        "wh_get_string_value",
+        "wh_get_int_value",
+        "wh_set_value",
+        "wh_set_string_value",
+        "wh_set_int_value",
+        "wh_set_binary_value",
+        "wh_get_binary_value",
+        "wh_delete_value",
+    ] {
+        if let Ok(value) = lua.globals().get::<Value>(wh_name) {
+            let paperpc_name = wh_name.replacen("wh_", "paperpc_", 1);
+            lua.globals().set(paperpc_name, value)?;
+        }
+    }
     Ok(())
 }
 

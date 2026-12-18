@@ -503,6 +503,13 @@ struct SettingsApp {
     pending_detail_images: Vec<PendingModImage>,
     mods_detail_lightbox: Option<String>,
     mods_detail_confirm: bool,
+    mod_creator_id: String,
+    mod_creator_name: String,
+    mod_creator_description: String,
+    mod_creator_author: String,
+    mod_creator_include: String,
+    mod_creator_source: String,
+    mod_creator_notice: Option<String>,
     settings_saved_until: Option<Instant>,
     mods_catalog_attempted: bool,
     startup_profile_mods: Option<profiles::ProfileMods>,
@@ -642,6 +649,13 @@ impl SettingsApp {
             pending_detail_images: Vec::new(),
             mods_detail_lightbox: None,
             mods_detail_confirm: false,
+            mod_creator_id: crate::mod_creator::DEFAULT_ID.to_owned(),
+            mod_creator_name: crate::mod_creator::DEFAULT_NAME.to_owned(),
+            mod_creator_description: crate::mod_creator::DEFAULT_DESCRIPTION.to_owned(),
+            mod_creator_author: crate::mod_creator::DEFAULT_AUTHOR.to_owned(),
+            mod_creator_include: crate::mod_creator::DEFAULT_INCLUDE.to_owned(),
+            mod_creator_source: crate::mod_creator::default_template(),
+            mod_creator_notice: None,
             settings_saved_until: None,
             mods_catalog_attempted: false,
             startup_profile_mods,
@@ -5031,6 +5045,209 @@ impl SettingsApp {
         }
     }
 
+    fn show_mod_creator(&mut self, ui: &mut egui::Ui, tint: f32, en: bool, busy: bool) {
+        ui.add_space(18.0);
+        card_frame(ui.visuals().dark_mode, tint).show(ui, |ui| {
+            let palette = Palette::from_ui(ui);
+            section_title(
+                ui,
+                UiIcon::Code,
+                self.tr("Criar mod PaperPC", "Create PaperPC mod"),
+            );
+            ui.label(
+                RichText::new(self.tr(
+                    "Template adaptado do windhawk-vscode: usa PaperPC_* e blocos ==PaperPCMod==; os nomes Wh_* / ==WindhawkMod== continuam aceites. Importar nunca ativa o mod.",
+                    "Template adapted from windhawk-vscode: uses PaperPC_* and ==PaperPCMod== blocks; Wh_* / ==WindhawkMod== names remain accepted. Importing never activates the mod.",
+                ))
+                .size(Typography::CAPTION)
+                .color(palette.text_muted),
+            );
+            ui.add_space(Spacing::SM);
+            egui::Grid::new("paperpc-mod-creator-meta")
+                .num_columns(2)
+                .spacing([Spacing::SM, Spacing::XS])
+                .show(ui, |ui| {
+                    for (label_pt, label_en, value) in [
+                        ("ID", "ID", &mut self.mod_creator_id),
+                        ("Nome", "Name", &mut self.mod_creator_name),
+                        ("Descrição", "Description", &mut self.mod_creator_description),
+                        ("Autor", "Author", &mut self.mod_creator_author),
+                        ("Processo alvo (include)", "Target process (include)", &mut self.mod_creator_include),
+                    ] {
+                        ui.label(
+                            RichText::new(if en { label_en } else { label_pt })
+                                .size(Typography::BODY_SMALL),
+                        );
+                        ui.add(egui::TextEdit::singleline(value).desired_width(360.0));
+                        ui.end_row();
+                    }
+                });
+            ui.add_space(Spacing::SM);
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .button(self.tr(
+                        "Aplicar metadados ao template",
+                        "Apply metadata to template",
+                    ))
+                    .clicked()
+                {
+                    self.mod_creator_source = crate::mod_creator::render_template(
+                        &self.mod_creator_id,
+                        &self.mod_creator_name,
+                        &self.mod_creator_description,
+                        &self.mod_creator_author,
+                        &self.mod_creator_include,
+                    );
+                    self.mod_creator_notice = Some(
+                        self.tr(
+                            "Template atualizado com os metadados.",
+                            "Template updated with metadata.",
+                        )
+                        .to_owned(),
+                    );
+                }
+                if ui.button(self.tr("Repor template", "Reset template")).clicked() {
+                    self.mod_creator_source = crate::mod_creator::default_template();
+                    self.mod_creator_notice = Some(
+                        self.tr("Template original reposto.", "Original template restored.")
+                            .to_owned(),
+                    );
+                }
+                if ui.button(self.tr("Copiar código", "Copy code")).clicked() {
+                    ui.ctx().copy_text(self.mod_creator_source.clone());
+                }
+                if ui.button(self.tr("Validar", "Validate")).clicked() {
+                    match paperpc_mod_engine::translate_windhawk_source(&self.mod_creator_source) {
+                        Ok(translated) => {
+                            self.mod_creator_notice = Some(format!(
+                                "{}: {} · {} {} · {}: {}",
+                                self.tr("Válido", "Valid"),
+                                translated.name,
+                                translated.hooks.len(),
+                                self.tr("hook(s)", "hook(s)"),
+                                self.tr("tradução", "translation"),
+                                if translated.complete {
+                                    self.tr("completa", "complete")
+                                } else {
+                                    self.tr("parcial", "partial")
+                                }
+                            ));
+                        }
+                        Err(error) => {
+                            self.mod_creator_notice =
+                                Some(format!("{}: {error}", self.tr("Inválido", "Invalid")));
+                        }
+                    }
+                }
+                if ui
+                    .button(self.tr("Guardar .cpp", "Save .cpp"))
+                    .clicked()
+                {
+                    let id: String = self
+                        .mod_creator_id
+                        .chars()
+                        .filter(|ch| {
+                            ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_'
+                        })
+                        .collect();
+                    let id = if id.is_empty() {
+                        "paperpc-mod".to_owned()
+                    } else {
+                        id
+                    };
+                    let directory = self
+                        .settings_path
+                        .parent()
+                        .map(|parent| parent.join("mod-sources"))
+                        .unwrap_or_else(|| std::path::PathBuf::from("mod-sources"));
+                    let path = directory.join(format!("{id}.wh.cpp"));
+                    let result = std::fs::create_dir_all(&directory).and_then(|()| {
+                        std::fs::write(&path, self.mod_creator_source.as_bytes())
+                    });
+                    self.mod_creator_notice = Some(match result {
+                        Ok(()) => format!(
+                            "{}: {}",
+                            self.tr("Fonte guardada em", "Source saved to"),
+                            path.display()
+                        ),
+                        Err(error) => format!(
+                            "{}: {error}",
+                            self.tr("Não foi possível guardar", "Could not save")
+                        ),
+                    });
+                }
+                if ui
+                    .add_enabled(
+                        !busy,
+                        egui::Button::new(
+                            RichText::new(self.tr(
+                                "Importar mod para PaperPC",
+                                "Import mod into PaperPC",
+                            ))
+                            .strong(),
+                        )
+                        .fill(palette.accent),
+                    )
+                    .clicked()
+                {
+                    let temporary = std::env::temp_dir().join(format!(
+                        "paperpc-creator-{}.wh.cpp",
+                        std::process::id()
+                    ));
+                    let result = std::fs::write(&temporary, self.mod_creator_source.as_bytes())
+                        .map_err(|error| format!("não foi possível escrever o temporário: {error}"))
+                        .and_then(|()| paperpc_mods::import_file(&self.settings_path, &temporary));
+                    let _ = std::fs::remove_file(&temporary);
+                    self.mods_state = paperpc_mods::load(&self.settings_path);
+                    self.mods_preview = None;
+                    self.mod_creator_notice = Some(match result {
+                        Ok(entry) => format!(
+                            "{}: {} ({}; {}). {}",
+                            self.tr("Importado", "Imported"),
+                            entry.name,
+                            entry.id,
+                            entry.summary,
+                            self.tr(
+                                "Não foi ativado automaticamente.",
+                                "Not activated automatically."
+                            )
+                        ),
+                        Err(error) => format!("{}: {error}", self.tr("Rejeitado", "Rejected")),
+                    });
+                    self.mods_notice = self.mod_creator_notice.clone();
+                }
+            });
+            if let Some(notice) = self.mod_creator_notice.clone() {
+                ui.add_space(Spacing::XS);
+                ui.label(
+                    RichText::new(notice)
+                        .size(Typography::CAPTION)
+                        .color(palette.text_secondary),
+                );
+            }
+            ui.add_space(Spacing::SM);
+            ui.label(
+                RichText::new(self.tr(
+                    "Código-fonte do mod (.wh.cpp / Lua traduzido):",
+                    "Mod source code (.wh.cpp / translated Lua):",
+                ))
+                .size(Typography::CAPTION)
+                .color(palette.text_muted),
+            );
+            egui::ScrollArea::vertical()
+                .id_salt("paperpc-mod-creator-editor")
+                .max_height(280.0)
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut self.mod_creator_source)
+                            .font(egui::TextStyle::Monospace)
+                            .desired_width(f32::INFINITY)
+                            .desired_rows(14),
+                    );
+                });
+        });
+    }
+
     fn show_mods(&mut self, ui: &mut egui::Ui) {
         self.poll_mods_job();
         let busy = self.mods_job.is_some();
@@ -5408,6 +5625,8 @@ impl SettingsApp {
                 }
             }
         });
+
+        self.show_mod_creator(ui, tint, en, busy);
 
         ui.add_space(18.0);
         card_frame(ui.visuals().dark_mode, tint).show(ui, |ui| {

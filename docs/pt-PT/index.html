@@ -287,7 +287,7 @@
           </section>
           <section class="section-block">
             <h2 id="extension-scope">O que não é uma extensão</h2>
-            <p>Listar um identificador Lua não instala código. Não existe carregamento de plugins arbitrários, API pública para criar widgets novos ou suporte para hooks/injection em processos de terceiros.</p>
+            <p>Listar um identificador Lua não instala código. O PaperPC inclui um motor nativo opt-in de mods (Lua/YAML + DLL própria com MinHook) para processos alvo, temas nativos da barra de tarefas, catálogo público Windhawk e um criador de mods com template PaperPC/Windhawk; ativar hooks exige Modificações ligadas nas Definições.</p>
           </section>
           <aside class="callout info"><span class="callout-label">INFO</span><p>Ambas as extensões partilham um host WebView2 embutido; o host não tem isolamento de processo próprio.</p></aside>
         </article>
@@ -427,6 +427,7 @@
             <p>A aplicação inclui dois runtimes reais: o plugin <strong>Notchtiva</strong> e o widget <strong>WindowsNoBarHelper</strong>. Podes criar vários perfis Lua para cada um, mas só equipar um perfil por extensão de cada vez.</p>
             <p>Um ficheiro Lua personaliza opções reconhecidas; não instala código React/JavaScript nem cria uma extensão nova. Os identificadores em <code>plugins</code> e <code>widgets</code> apenas activam extensões que já foram integradas na build.</p>
             <p>Para personalizar wallpapers por Lua — caminho, ecrãs, posicionamento, FPS, qualidade, GPU, som e efeitos WGSL — consulta <a href="#lua">Configuração Lua</a> e <a href="#wallpapers">Wallpapers</a>.</p>
+            <p><strong>Criar mods:</strong> na página <strong>Mods → Criar mod PaperPC</strong> escolhe ID, nome, descrição, autor e processo alvo, edita o código no editor integrado (template adaptado do <code>windhawk-vscode</code> em <code>mod-creator/</code>), valida e importa. O tradutor aceita <code>PaperPC_*</code>/<code>==PaperPCMod==</code> e <code>Wh_*</code>/<code>==WindhawkMod==</code>. Importar nunca ativa automaticamente; o catálogo público Windhawk pode ser pesquisado com filtros avançados.</p>
           </section>
           <section class="section-block">
             <h2 id="creator-workflow">Criar e equipar uma personalização</h2>
@@ -513,12 +514,12 @@
               <li>Se a extensão tiver opções Lua, acrescenta uma lista explícita de chaves, tipos, limites e validação em <code>crates/paperpc-config/src/lib.rs</code>; ajusta a geração de templates em <code>apps/paperpc/src/customizations.rs</code>.</li>
               <li>Adiciona testes e um exemplo em <code>examples/lua-templates/</code>; valida com <code>cargo test --workspace</code> e compila com <code>cargo build --release -p paperpc</code>.</li>
             </ol>
-            <p>A API de importação de extensões de terceiros e um formato de pacote instalável ainda não existem. Os ficheiros em <code>examples/lua-templates/</code> são personalizações de opções, não plugins importáveis.</p>
+            <p>Extensões integradas usam Lua para personalizações; mods novos usam o motor nativo (declarativo JSON ou Lua/YAML traduzido de <code>.wh.cpp</code>) e podem ser criados na secção <strong>Criar mod PaperPC</strong>. Os ficheiros em <code>examples/lua-templates/</code> continuam a ser personalizações de opções.</p>
           </section>
           <section class="section-block">
             <h2 id="creator-windows">Barra de tarefas, menus e cores do Windows</h2>
             <p>A configuração Lua actual não altera a barra de tarefas do Windows, o menu Iniciar, menus de contexto ou o Explorador. A opção <code>bar_style</code> e o tema <code>liquid-glass</code> mudam apenas a apresentação do overlay Notchtiva; são valores predefinidos, não um editor de cores RGB/HEX nem um efeito Liquid Glass global. O Material Lab é uma simulação visual local.</p>
-            <p>Também não há milhares de propriedades ocultas: o schema tem uma lista finita de opções e rejeita chaves desconhecidas. Não são usados hooks, DLL injection ou alterações intrusivas a processos do Windows.</p>
+            <p>O schema de configuração tem uma lista finita de opções e rejeita chaves desconhecidas. Hooks/DLL injection só existem no motor nativo de mods, desligado por omissão e sujeito a confirmação explícita (Modificações + aceitação de risco); nunca é usada elevação silenciosa nem ferramentas externas como o Windhawk.</p>
           </section>
           <aside class="callout warning"><span class="callout-label">WARNING</span><p>Lua é declarativo e limitado às opções documentadas. Não executa JavaScript, não oferece <code>require</code>/<code>io</code>/<code>os</code> e não transforma uma personalização num plugin.</p></aside>
         </article>
@@ -626,7 +627,7 @@ cargo build --release -p paperpc</code></pre>
             <ul>
               <li>Lua não cria plugins/widgets, não executa JavaScript e não controla todas as definições da aplicação.</li>
               <li>O host WebView2 embutido não tem isolamento de processo próprio.</li>
-              <li>Não há DLL injection, hooks em processos alheios ou elevação silenciosa.</li>
+              <li>Mods com hooks usam apenas o motor nativo da PaperPC, exigem Modificações ligadas/confirmação e nunca elevam silenciosamente; a tradução de C++ Windhawk pode ser parcial.</li>
               <li>Não há execução de cenas, partículas ou shaders DXBC do Wallpaper Engine; projectos compatíveis podem ser convertidos para um único meio renderizável com RePKG externo.</li>
             </ul>
           </section>

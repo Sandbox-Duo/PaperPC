@@ -12,6 +12,7 @@ An open-source Windows desktop customization app for animated wallpapers, widget
 - Per-display controls for placement, FPS, quality, GPU, sound, volume and original WGSL effects; enlarged GIF and video preview.
 - Notchtiva plugin and WindowsNoBarHelper widget, both disabled until explicitly enabled.
 - Validated declarative Lua configuration and customization templates for supported extensions.
+- Mod creation on the Mods page with a template and syntax adapted from `windhawk-vscode` (`mod-creator/`), accepting both `PaperPC_*` and `Wh_*` names; importing never activates automatically.
 - System tray, startup preferences, confirmation-based updates, and preservation of settings/customizations.
 - Optional Discord Rich Presence, off by default and controlled in settings; no Discord server is required.
 - Optional local conversion of Wallpaper Engine projects using an external RePKG installation.

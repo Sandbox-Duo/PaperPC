@@ -30,6 +30,7 @@ mod extension_catalog;
 mod gif;
 mod library;
 mod mod_catalog;
+mod mod_creator;
 mod paperpc_mods;
 mod plugin;
 mod profiles;

@@ -181,7 +181,7 @@
           <p>O catálogo lista somente extensões com runtime implementado. Elas começam desativadas e só são iniciadas após ativação explícita.</p>
           <section class="section-block"><h2 id="extension-notchtiva">Plugin Notchtiva</h2><p>O Notchtiva roda no host Tauri/WebView2 compartilhado e inclui abas de música, web, notificações, widgets, clipboard, controles, lançador e voz. Voice to Text usa o reconhecimento de fala do Windows e depende de microfone e pacote de idioma de voz instalados.</p><p>As opções Lua incluem escala, alinhamento, offsets, abas visíveis e ordem, estilo da barra e tema. Os valores aceitos estão em <a href="#templates">Templates Lua</a>.</p></section>
           <section class="section-block"><h2 id="extension-nobar">Widget WindowsNoBarHelper</h2><p>Este widget oferece um painel lateral com lançadores, ícones e ações de arquivo suportadas pelo Windows, incluindo lixeira e última captura de tela. As opções incluem lado, dimensões, fonte, zona de ativação e entradas da lista de atalhos.</p></section>
-          <section class="section-block"><h2 id="extension-scope">O que não é uma extensão</h2><p>Um identificador Lua não instala código. O PaperPC não carrega plugins arbitrários, não oferece API pública para criar widgets nem permite hooks/injection em processos de terceiros.</p></section>
+          <section class="section-block"><h2 id="extension-scope">O que não é uma extensão</h2><p>Um identificador Lua não instala código. O PaperPC não carrega plugins arbitrários nem oferece API pública para criar widgets; hooks/injection só existem no motor nativo de mods, opt-in e com confirmação explícita.</p></section>
           <aside class="callout info"><span class="callout-label">INFO</span><p>As duas extensões compartilham um host WebView2 embutido; o host não possui isolamento de processo próprio.</p></aside>
         </article>
 
@@ -240,6 +240,7 @@
             <h2 id="creator-scope">O que é possível criar hoje</h2>
             <p>O PaperPC inclui dois runtimes reais: o plugin <strong>Notchtiva</strong> e o widget <strong>WindowsNoBarHelper</strong>. Você pode manter vários perfis Lua para cada extensão, mas só um perfil por vez pode ficar equipado.</p>
             <p>Um arquivo Lua altera opções reconhecidas; não instala código React/JavaScript nem cria uma extensão nova. IDs em <code>plugins</code> e <code>widgets</code> apenas ativam extensões já integradas ao PaperPC.</p>
+            <p><strong>Criar mods:</strong> o PaperPC tem motor nativo opt-in de mods (Lua/YAML + DLL própria com MinHook), catálogo público Windhawk e a seção <strong>Mods → Criar mod PaperPC</strong>, com template adaptado do <code>windhawk-vscode</code>. O tradutor aceita <code>PaperPC_*</code>/<code>==PaperPCMod==</code> e <code>Wh_*</code>/<code>==WindhawkMod==</code>; importar nunca ativa automaticamente e hooks exigem Modificações ligadas + confirmação.</p>
             <p>Para opções Lua de wallpapers — caminho, monitores, posicionamento, FPS, qualidade, GPU, som e efeitos WGSL — consulte <a href="#lua">Configuração Lua</a> e <a href="#wallpapers">Wallpapers</a>.</p>
           </section>
           <section class="section-block">
@@ -332,7 +333,7 @@
           <section class="section-block">
             <h2 id="creator-windows">Barra de tarefas, menus e cores do Windows</h2>
             <p>A configuração Lua atual não altera a barra de tarefas do Windows, o menu Iniciar, menus de contexto ou o Explorador de Arquivos. <code>bar_style</code> e <code>liquid-glass</code> alteram somente a aparência do overlay Notchtiva; são valores predefinidos, não um editor de cores RGB/HEX nem um efeito Liquid Glass global. O Material Lab é uma simulação visual local.</p>
-            <p>Não há milhares de opções ocultas: o schema tem uma lista finita de opções e rejeita chaves desconhecidas. Não são usados hooks, DLL injection ou alterações intrusivas em processos do Windows.</p>
+            <p>O schema tem uma lista finita de opções e rejeita chaves desconhecidas. Hooks/DLL injection só existem no motor nativo de mods, desligado por omissão e com confirmação explícita; sem elevação silenciosa nem ferramentas externas.</p>
           </section>
           <aside class="callout warning"><span class="callout-label">WARNING</span><p>Lua é declarativo e limitado às opções documentadas. Não executa JavaScript, não oferece <code>require</code>/<code>io</code>/<code>os</code> e não transforma uma personalização em plugin.</p></aside>
         </article>

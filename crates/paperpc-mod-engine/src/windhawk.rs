@@ -117,6 +117,26 @@ fn parse_metadata(source: &str) -> Result<Metadata, String> {
     Ok(meta)
 }
 
+/// Normaliza aliases PaperPC/Ppc para as APIs Windhawk (`Wh_*`) e os blocos
+/// `==PaperPCMod*==` para `==WindhawkMod*==`. O código criado com nomes
+/// PaperPC e o código Windhawk original são ambos aceites.
+pub fn normalize_paperpc_source(source: &str) -> String {
+    let mut normalized = source
+        .replace("==PaperPCModSettings==", "==WindhawkModSettings==")
+        .replace("==/PaperPCModSettings==", "==/WindhawkModSettings==")
+        .replace("==PaperPCModReadme==", "==WindhawkModReadme==")
+        .replace("==/PaperPCModReadme==", "==/WindhawkModReadme==")
+        .replace("==PaperPCMod==", "==WindhawkMod==")
+        .replace("==/PaperPCMod==", "==/WindhawkMod==");
+    if normalized.contains("PaperPC_") {
+        normalized = normalized.replace("PaperPC_", "Wh_");
+    }
+    if normalized.contains("Ppc_") {
+        normalized = normalized.replace("Ppc_", "Wh_");
+    }
+    normalized
+}
+
 /// Lista as APIs Windhawk (`Wh_*`) referenciadas pelo código-fonte.
 pub fn scan_windhawk_apis(source: &str) -> Vec<String> {
     let mut apis = std::collections::BTreeSet::new();
@@ -716,6 +736,8 @@ fn generate_lua(
 }
 
 pub fn translate_windhawk_source(source: &str) -> Result<TranslatedMod, String> {
+    let normalized = normalize_paperpc_source(source);
+    let source = normalized.as_str();
     let meta = parse_metadata(source)?;
     let settings = extract_settings_block(source)?.unwrap_or_else(|| Yaml::Map(Vec::new()));
 
