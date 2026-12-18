@@ -78,7 +78,7 @@ struct HookRecord {
     symbol: String,
 }
 
-static LUA: OnceLock<Mutex<Lua>> = OnceLock::new();
+static LUA: Mutex<Option<Lua>> = Mutex::new(None);
 static ENGINE_LUA_STARTED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 static HOOKS: OnceLock<Mutex<Vec<HookRecord>>> = OnceLock::new();
@@ -219,14 +219,13 @@ fn run_lua_callback(id: u64, a: usize, b: usize, c: usize, d: usize) -> LuaOutco
         }
     };
 
-    let lua_guard = match LUA.get() {
-        Some(lua) => match lua.lock() {
-            Ok(guard) => guard,
-            Err(_) => return LuaOutcome::Failed,
-        },
-        None => return LuaOutcome::Failed,
+    let lua_guard = match LUA.lock() {
+        Ok(guard) => guard,
+        Err(_) => return LuaOutcome::Failed,
     };
-    let lua = &*lua_guard;
+    let Some(lua) = lua_guard.as_ref() else {
+        return LuaOutcome::Failed;
+    };
     let function: Function = {
         let slot = match callback.lock() {
             Ok(slot) => slot,
@@ -468,25 +467,26 @@ fn run_engine(config_path: &str) -> Result<(), String> {
         .map_err(|error| format!("falha a definir settings: {error}"))?;
     install_engine_api(&lua).map_err(|error| format!("falha na API Lua: {error}"))?;
 
-    let _ = LUA.set(Mutex::new(lua));
+    match LUA.lock() {
+        Ok(mut slot) => *slot = Some(lua),
+        Err(_) => return Err("Lua indisponivel".to_owned()),
+    }
     let script_path = PathBuf::from(&config.script);
     let source = std::fs::read_to_string(&script_path)
         .map_err(|error| format!("nao foi possivel ler '{}': {error}", script_path.display()))?;
     let result: Result<(), String> = {
-        let guard = LUA
-            .get()
-            .and_then(|slot| slot.lock().ok())
+        let guard = LUA.lock().map_err(|_| "Lua indisponivel".to_owned())?;
+        let lua = guard
+            .as_ref()
             .ok_or_else(|| "Lua indisponivel".to_owned())?;
-        guard
-            .load(&source)
+        lua.load(&source)
             .set_name(config.script.as_str())
             .exec()
             .map_err(|error| format!("erro no script Lua: {error}"))?;
         if let Some(config_script) = config.config_script.as_deref() {
             let extra_source = std::fs::read_to_string(config_script)
                 .map_err(|error| format!("não foi possível ler '{config_script}': {error}"))?;
-            guard
-                .load(&extra_source)
+            lua.load(&extra_source)
                 .set_name(config_script)
                 .exec()
                 .map_err(|error| format!("erro no config.lua: {error}"))?;
@@ -550,6 +550,10 @@ fn shutdown_engine() {
     if let Ok(mut guard) = hooks().lock() {
         guard.clear();
     }
+    if let Ok(mut slot) = LUA.lock() {
+        *slot = None;
+    }
+    ENGINE_LUA_STARTED.store(false, std::sync::atomic::Ordering::SeqCst);
     engine_log("motor terminado");
 }
 

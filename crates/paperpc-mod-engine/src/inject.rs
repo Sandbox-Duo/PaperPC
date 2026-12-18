@@ -405,8 +405,47 @@ pub fn shutdown_host(pid: u32, host_dll: &Path, timeout_ms: u32) -> Result<(), S
             timeout_ms,
         )
         .map(|_| ());
+        if result.is_ok() {
+            // Depois de desligar hooks/Lua, tenta libertar a DLL do processo
+            // para não ficar presa (se o COM ainda a referenciar, fica apenas
+            // inerte até o processo terminar).
+            let kernel32 = GetModuleHandleW(wide_null("kernel32.dll").as_ptr());
+            let mut free_name = b"FreeLibrary\0".to_vec();
+            if let Some(free_library) = GetProcAddress(kernel32, free_name.as_mut_ptr()) {
+                let _ = run_remote_thread(
+                    process,
+                    free_library as usize,
+                    module_base as *const c_void,
+                    timeout_ms,
+                );
+            }
+        }
         CloseHandle(process);
         result
+    }
+}
+
+/// Desliga os hooks e tenta libertar a DLL do alvo, pedindo elevação (UAC).
+pub fn shutdown_host_elevated(pid: u32, host_dll: &Path, timeout_ms: u32) -> Result<(), String> {
+    let arguments = vec![
+        "--elevated-shutdown".to_owned(),
+        pid.to_string(),
+        host_dll.to_string_lossy().into_owned(),
+        timeout_ms.to_string(),
+    ];
+    match run_elevated_self(&arguments)? {
+        0 => Ok(()),
+        2 => {
+            let detail =
+                std::fs::read_to_string(host_dll.with_file_name("elevated-shutdown-error.txt"))
+                    .unwrap_or_default();
+            if detail.trim().is_empty() {
+                Err("o processo elevado nao conseguiu desligar o motor no processo alvo".to_owned())
+            } else {
+                Err(detail.trim().to_owned())
+            }
+        }
+        other => Err(format!("o helper elevado terminou com codigo {other}")),
     }
 }
 

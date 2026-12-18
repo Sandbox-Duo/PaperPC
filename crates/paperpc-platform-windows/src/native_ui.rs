@@ -7,16 +7,19 @@
 use std::ffi::c_void;
 
 use windows_sys::core::PCWSTR;
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows_sys::Win32::Graphics::Gdi::{GetSysColorBrush, COLOR_BTNFACE};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows_sys::Win32::Graphics::Gdi::{
+    GetStockObject, GetSysColorBrush, COLOR_BTNFACE, DEFAULT_GUI_FONT,
+};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetDlgItem, GetMessageW,
-    GetSystemMetrics, GetWindowLongPtrW, LoadCursorW, RegisterClassExW, SendMessageW,
-    SetForegroundWindow, SetWindowLongPtrW, ShowWindow, TranslateMessage, BM_GETCHECK, BM_SETCHECK,
-    BN_CLICKED, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CS_HREDRAW, CS_VREDRAW,
-    GWLP_USERDATA, IDC_ARROW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, WM_CLOSE, WM_COMMAND, WM_CREATE,
-    WM_NCDESTROY, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_OVERLAPPED, WS_SYSMENU, WS_VISIBLE,
+    AdjustWindowRectEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+    GetDlgItem, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, LoadCursorW, RegisterClassExW,
+    SendMessageW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, TranslateMessage,
+    BM_GETCHECK, BM_SETCHECK, BN_CLICKED, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_PUSHBUTTON,
+    CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA, IDC_ARROW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, WM_CLOSE,
+    WM_COMMAND, WM_CREATE, WM_NCDESTROY, WM_SETFONT, WNDCLASSEXW, WS_CAPTION, WS_CHILD,
+    WS_OVERLAPPED, WS_SYSMENU, WS_VISIBLE,
 };
 
 const CLASS_NAME: &str = "PaperPCNativeDialog";
@@ -63,7 +66,19 @@ fn state_ptr(hwnd: HWND) -> *mut DialogState {
 }
 
 fn dialog_height(item_count: usize) -> i32 {
-    112 + (item_count as i32) * 28 + 16
+    76 + (item_count as i32) * 28 + 14 + 30 + 18
+}
+
+fn apply_font(control: HWND) {
+    if control.is_null() {
+        return;
+    }
+    let font = unsafe { GetStockObject(DEFAULT_GUI_FONT) };
+    if !font.is_null() {
+        unsafe {
+            SendMessageW(control, WM_SETFONT, font as usize, 1);
+        }
+    }
 }
 
 unsafe extern "system" fn dialog_proc(
@@ -83,7 +98,7 @@ unsafe extern "system" fn dialog_proc(
                 let instance = unsafe { GetModuleHandleW(std::ptr::null()) };
 
                 let message_text = wide(&state.message);
-                unsafe {
+                let message_control = unsafe {
                     CreateWindowExW(
                         0,
                         wide("Static").as_ptr() as PCWSTR,
@@ -97,8 +112,9 @@ unsafe extern "system" fn dialog_proc(
                         std::ptr::null_mut(),
                         instance,
                         std::ptr::null(),
-                    );
-                }
+                    )
+                };
+                apply_font(message_control);
 
                 for (index, item) in state.items.iter().enumerate() {
                     let label = wide(&item.label);
@@ -118,6 +134,7 @@ unsafe extern "system" fn dialog_proc(
                             std::ptr::null(),
                         )
                     };
+                    apply_font(checkbox);
                     unsafe {
                         SendMessageW(
                             checkbox,
@@ -140,7 +157,7 @@ unsafe extern "system" fn dialog_proc(
                     } else {
                         WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON as u32
                     };
-                    unsafe {
+                    let button_control = unsafe {
                         CreateWindowExW(
                             0,
                             wide("Button").as_ptr() as PCWSTR,
@@ -154,8 +171,9 @@ unsafe extern "system" fn dialog_proc(
                             button.id as isize as *mut c_void,
                             instance,
                             std::ptr::null(),
-                        );
-                    }
+                        )
+                    };
+                    apply_font(button_control);
                 }
             }
             DefWindowProcW(hwnd, message, wparam, lparam)
@@ -261,8 +279,18 @@ pub fn show_dialog(
         }
     }
 
-    let width = 480;
-    let height = dialog_height(items.len());
+    let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
+    let mut frame = RECT {
+        left: 0,
+        top: 0,
+        right: 480,
+        bottom: dialog_height(items.len()),
+    };
+    unsafe {
+        AdjustWindowRectEx(&mut frame, style, 0, 0);
+    }
+    let window_width = frame.right - frame.left;
+    let window_height = frame.bottom - frame.top;
     let screen_x = unsafe { GetSystemMetrics(SM_CXSCREEN) };
     let screen_y = unsafe { GetSystemMetrics(SM_CYSCREEN) };
     let pointer = Box::into_raw(state);
@@ -271,11 +299,11 @@ pub fn show_dialog(
             0,
             class_ptr,
             title_wide.as_ptr() as PCWSTR,
-            WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
-            (screen_x - width) / 2,
-            (screen_y - height) / 2,
-            width,
-            height,
+            style,
+            (screen_x - window_width) / 2,
+            (screen_y - window_height) / 2,
+            window_width,
+            window_height,
             std::ptr::null_mut(),
             std::ptr::null_mut(),
             instance,

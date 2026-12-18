@@ -77,6 +77,11 @@ enum Command {
         config: PathBuf,
         timeout_ms: u32,
     },
+    ElevatedShutdown {
+        pid: u32,
+        dll: PathBuf,
+        timeout_ms: u32,
+    },
 }
 
 fn main() -> ExitCode {
@@ -177,6 +182,21 @@ fn main() -> ExitCode {
             let error_file = config.with_file_name("elevated-inject-error.txt");
             let _ = std::fs::remove_file(&error_file);
             match paperpc_mod_engine::inject::inject_host(pid, &dll, &config, timeout_ms) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    let _ = std::fs::write(&error_file, error);
+                    ExitCode::from(2)
+                }
+            }
+        }
+        Ok(Command::ElevatedShutdown {
+            pid,
+            dll,
+            timeout_ms,
+        }) => {
+            let error_file = dll.with_file_name("elevated-shutdown-error.txt");
+            let _ = std::fs::remove_file(&error_file);
+            match paperpc_mod_engine::inject::shutdown_host(pid, &dll, timeout_ms) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {
                     let _ = std::fs::write(&error_file, error);
@@ -1215,6 +1235,27 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> Result<Command, Stri
             Ok(Command::ApplyWorker {
                 file: PathBuf::from(file),
                 store: PathBuf::from(store),
+            })
+        }
+        Some("--elevated-shutdown") => {
+            let pid = args
+                .next()
+                .ok_or_else(|| "uso interno: --elevated-shutdown <pid> <dll> <timeout>".to_owned())?
+                .parse::<u32>()
+                .map_err(|_| "uso interno: pid inválido".to_owned())?;
+            let dll = args.next().ok_or_else(|| {
+                "uso interno: --elevated-shutdown <pid> <dll> <timeout>".to_owned()
+            })?;
+            let timeout_ms = args
+                .next()
+                .ok_or_else(|| "uso interno: --elevated-shutdown <pid> <dll> <timeout>".to_owned())?
+                .parse::<u32>()
+                .map_err(|_| "uso interno: timeout inválido".to_owned())?;
+            reject_extra(args)?;
+            Ok(Command::ElevatedShutdown {
+                pid,
+                dll: PathBuf::from(dll),
+                timeout_ms,
             })
         }
         Some("--elevated-inject") => {

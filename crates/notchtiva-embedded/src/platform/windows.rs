@@ -1114,7 +1114,9 @@ unsafe fn service_running(name: &str) -> bool {
         return false;
     };
     let service_name = HSTRING::from(name);
-    let name_ptr = PCWSTR(service_name.as_wide().as_ptr());
+    // A fatia devolvida por as_wide() é temporária; tem de viver até à chamada.
+    let service_wide = service_name.as_wide();
+    let name_ptr = PCWSTR(service_wide.as_ptr());
     let Ok(service) = OpenServiceW(manager, name_ptr, SERVICE_QUERY_STATUS) else {
         let _ = CloseServiceHandle(manager);
         return false;

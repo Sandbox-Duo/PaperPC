@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
-use crate::inject::{find_processes, inject_host_elevated, shutdown_host};
+use crate::inject::{find_processes, inject_host_elevated, shutdown_host, shutdown_host_elevated};
 use crate::windhawk::TranslatedMod;
 
 #[derive(Debug, Clone, Default)]
@@ -175,7 +175,9 @@ pub fn stop_hook_mod(targets: &[String], excluded: &[String]) -> LaunchReport {
             if process.pid == current_pid || matches_any(&process.name, excluded) {
                 continue;
             }
-            match shutdown_host(process.pid, &host_dll, 5_000) {
+            let outcome = shutdown_host(process.pid, &host_dll, 5_000)
+                .or_else(|_| shutdown_host_elevated(process.pid, &host_dll, 10_000));
+            match outcome {
                 Ok(()) => report.lines.push(format!(
                     "{} (pid {}): hooks desativados",
                     process.name, process.pid

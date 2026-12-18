@@ -22,6 +22,7 @@ int MH_Initialize();
 int MH_CreateHook(void* target, void* detour, void** original);
 int MH_EnableHook(void* target);
 int MH_DisableHook(void* target);
+int MH_Uninitialize();
 }
 
 BOOL Wh_ModInit();
@@ -375,6 +376,10 @@ extern "C" void paperpc_taskbar_shutdown() {
             MH_DisableHook(target);
         }
         g_hookTargets.clear();
+        if (g_mhInitialized) {
+            MH_Uninitialize();
+            g_mhInitialized = false;
+        }
         g_initialized = false;
     }
     AppendLog(L"PaperPC taskbar styler terminado");
