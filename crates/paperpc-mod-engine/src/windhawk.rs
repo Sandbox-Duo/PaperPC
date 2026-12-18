@@ -37,6 +37,7 @@ pub struct TranslatedMod {
     pub targets: Vec<String>,
     pub excluded: Vec<String>,
     pub settings: Yaml,
+    pub settings_schema: Yaml,
     pub hooks: Vec<TranslatedHook>,
     pub complete: bool,
     pub warnings: Vec<String>,
@@ -181,7 +182,7 @@ fn package_id(source_id: &str) -> String {
     out
 }
 
-fn extract_settings_block(source: &str) -> Result<Option<Yaml>, String> {
+fn extract_settings_yaml_text(source: &str) -> Result<Option<String>, String> {
     let Some(block) = extract_block(
         source,
         "// ==WindhawkModSettings==",
@@ -196,12 +197,26 @@ fn extract_settings_block(source: &str) -> Result<Option<Yaml>, String> {
     let Some(end) = after.find("*/") else {
         return Err("bloco WindhawkModSettings sem fecho */".to_owned());
     };
-    let yaml_text = &after[..end];
-    let parsed =
-        yaml::parse(yaml_text).map_err(|error| format!("definições YAML inválidas: {error}"))?;
-    Ok(Some(normalize_settings(&parsed)))
+    Ok(Some(after[..end].to_owned()))
 }
 
+/// Esquema original das definições (preserva `$name`, `$description`, `$options`).
+pub fn parse_settings_schema(source: &str) -> Result<Yaml, String> {
+    let source = normalize_paperpc_source(source);
+    let Some(text) = extract_settings_yaml_text(&source)? else {
+        return Ok(Yaml::Seq(Vec::new()));
+    };
+    yaml::parse(&text).map_err(|error| format!("definições YAML inválidas: {error}"))
+}
+
+fn extract_settings_block(source: &str) -> Result<Option<Yaml>, String> {
+    let Some(yaml_text) = extract_settings_yaml_text(source)? else {
+        return Ok(None);
+    };
+    let parsed =
+        yaml::parse(&yaml_text).map_err(|error| format!("definições YAML inválidas: {error}"))?;
+    Ok(Some(normalize_settings(&parsed)))
+}
 fn normalize_settings(value: &Yaml) -> Yaml {
     match value {
         Yaml::Map(entries) => Yaml::Map(
@@ -740,6 +755,7 @@ pub fn translate_windhawk_source(source: &str) -> Result<TranslatedMod, String> 
     let source = normalized.as_str();
     let meta = parse_metadata(source)?;
     let settings = extract_settings_block(source)?.unwrap_or_else(|| Yaml::Map(Vec::new()));
+    let settings_schema = parse_settings_schema(source)?;
 
     let mut hooks: Vec<TranslatedHook> = Vec::new();
     let mut hook_calls = find_call_arguments(source, "Wh_SetFunctionHookT");
@@ -878,6 +894,7 @@ pub fn translate_windhawk_source(source: &str) -> Result<TranslatedMod, String> 
         targets: meta.include,
         excluded: meta.exclude,
         settings,
+        settings_schema,
         hooks,
         complete,
         warnings,

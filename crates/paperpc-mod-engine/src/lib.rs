@@ -21,7 +21,7 @@ pub use runtime::{
 };
 pub use taskbar_themes::{find_theme as find_taskbar_theme, TaskbarTheme, TASKBAR_THEMES};
 pub use windhawk::{
-    normalize_paperpc_source, scan_windhawk_apis, translate_windhawk_source, TranslatedHook,
-    TranslatedMod,
+    normalize_paperpc_source, parse_settings_schema, scan_windhawk_apis, translate_windhawk_source,
+    TranslatedHook, TranslatedMod,
 };
 pub use yaml::Yaml;

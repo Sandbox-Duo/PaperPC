@@ -53,6 +53,74 @@ pub fn render_template(
         .replace(DEFAULT_INCLUDE, include)
 }
 
+fn section_markers(source: &str, kind: &str) -> Option<(String, String, usize, usize)> {
+    for prefix in ["PaperPC", "Windhawk"] {
+        let start_marker = format!("=={prefix}{kind}==");
+        let end_marker = format!("==/{prefix}{kind}==");
+        let Some(start) = source.find(&start_marker) else {
+            continue;
+        };
+        let body_start = source[start..]
+            .find("/*")
+            .map(|offset| start + offset + 2)?;
+        let body_end = source[body_start..]
+            .find("*/")
+            .map(|offset| body_start + offset)?;
+        let _ = end_marker;
+        return Some((
+            start_marker,
+            format!("==/{prefix}{kind}=="),
+            body_start,
+            body_end,
+        ));
+    }
+    None
+}
+
+/// Extrai o bloco README (Markdown) do código do mod.
+pub fn extract_readme(source: &str) -> String {
+    section_markers(source, "ModReadme")
+        .map(|(_, _, start, end)| source[start..end].trim().to_owned())
+        .unwrap_or_default()
+}
+
+/// Extrai o bloco de definições YAML do código do mod.
+pub fn extract_settings(source: &str) -> String {
+    section_markers(source, "ModSettings")
+        .map(|(_, _, start, end)| source[start..end].trim().to_owned())
+        .unwrap_or_default()
+}
+
+/// Substitui o conteúdo do bloco README mantendo o resto do código.
+pub fn replace_readme(source: &str, readme: &str) -> String {
+    if let Some((_, _, start, end)) = section_markers(source, "ModReadme") {
+        let mut out = String::with_capacity(source.len() + readme.len());
+        out.push_str(&source[..start]);
+        out.push('\n');
+        out.push_str(readme);
+        out.push('\n');
+        out.push_str(&source[end..]);
+        out
+    } else {
+        source.to_owned()
+    }
+}
+
+/// Substitui o conteúdo do bloco de definições YAML mantendo o resto do código.
+pub fn replace_settings(source: &str, settings: &str) -> String {
+    if let Some((_, _, start, end)) = section_markers(source, "ModSettings") {
+        let mut out = String::with_capacity(source.len() + settings.len());
+        out.push_str(&source[..start]);
+        out.push('\n');
+        out.push_str(settings);
+        out.push('\n');
+        out.push_str(&source[end..]);
+        out
+    } else {
+        source.to_owned()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,5 +151,18 @@ mod tests {
         let translated =
             paperpc_mod_engine::translate_windhawk_source(&legacy).expect("Windhawk válido");
         assert!(translated.targets.contains(&"explorer.exe".to_owned()));
+    }
+    #[test]
+    fn readme_and_settings_blocks_roundtrip() {
+        let template = default_template();
+        let readme = extract_readme(&template);
+        assert!(readme.contains("# PaperPC New Mod"));
+        let updated = replace_readme(&template, "# Novo README\n\nTexto");
+        assert_eq!(extract_readme(&updated), "# Novo README\n\nTexto");
+        assert!(updated.contains("PaperPC_SetFunctionHook"));
+        let settings = extract_settings(&template);
+        assert!(settings.contains("- enabled: true"));
+        let updated = replace_settings(&template, "- enabled: false");
+        assert_eq!(extract_settings(&updated), "- enabled: false");
     }
 }

@@ -226,6 +226,9 @@ pub struct PaperpcModEntry {
     pub excluded: Vec<String>,
     #[serde(default)]
     pub settings: serde_json::Value,
+    /// Esquema original das definições Windhawk/PaperPC (`$name`, `$options`, ...).
+    #[serde(default)]
+    pub settings_schema: Option<serde_json::Value>,
     #[serde(default)]
     pub translation: Option<String>,
     #[serde(default)]
@@ -709,6 +712,9 @@ pub fn import_file(settings_path: &Path, source: &Path) -> Result<PaperpcModEntr
             targets: translated.targets.clone(),
             excluded: translated.excluded.clone(),
             settings: paperpc_mod_engine::translated_settings_json(&translated),
+            settings_schema: Some(paperpc_mod_engine::settings_to_json(
+                &translated.settings_schema,
+            )),
             translation: Some(if translated.complete {
                 "complete".to_owned()
             } else {
@@ -765,6 +771,7 @@ pub fn import_file(settings_path: &Path, source: &Path) -> Result<PaperpcModEntr
         targets: Vec::new(),
         excluded: Vec::new(),
         settings: serde_json::Value::Null,
+        settings_schema: None,
         translation: None,
         warnings: Vec::new(),
     };
@@ -965,6 +972,25 @@ pub fn deactivate_builtin_theme(settings_path: &Path) -> Result<String, String> 
     state.active_builtin_theme = None;
     save(settings_path, &state)?;
     Ok(format!("tema nativo desativado. {}", report.summary()))
+}
+
+/// Guarda as definições JSON de um mod (editor Configurar).
+pub fn save_settings(
+    settings_path: &Path,
+    id: &str,
+    settings: serde_json::Value,
+) -> Result<(), String> {
+    if !settings.is_object() && !settings.is_null() {
+        return Err("as definições do mod têm de ser um objeto JSON".to_owned());
+    }
+    let mut state = load(settings_path);
+    let position = state
+        .entries
+        .iter()
+        .position(|entry| entry.id == id)
+        .ok_or_else(|| format!("mod não encontrado: '{id}'"))?;
+    state.entries[position].settings = settings;
+    save(settings_path, &state)
 }
 
 /// Guarda o `config.lua` de um mod depois de validar a sintaxe Lua. O script é

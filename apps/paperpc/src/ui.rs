@@ -510,6 +510,11 @@ struct SettingsApp {
     mod_creator_include: String,
     mod_creator_source: String,
     mod_creator_notice: Option<String>,
+    mod_creator_tab: u8,
+    mod_creator_readme: String,
+    mod_creator_settings: String,
+    mods_settings_edit_id: Option<String>,
+    mods_settings_edit: Option<serde_json::Value>,
     settings_saved_until: Option<Instant>,
     mods_catalog_attempted: bool,
     startup_profile_mods: Option<profiles::ProfileMods>,
@@ -656,6 +661,15 @@ impl SettingsApp {
             mod_creator_include: crate::mod_creator::DEFAULT_INCLUDE.to_owned(),
             mod_creator_source: crate::mod_creator::default_template(),
             mod_creator_notice: None,
+            mod_creator_tab: 0,
+            mod_creator_readme: crate::mod_creator::extract_readme(
+                &crate::mod_creator::default_template(),
+            ),
+            mod_creator_settings: crate::mod_creator::extract_settings(
+                &crate::mod_creator::default_template(),
+            ),
+            mods_settings_edit_id: None,
+            mods_settings_edit: None,
             settings_saved_until: None,
             mods_catalog_attempted: false,
             startup_profile_mods,
@@ -5056,63 +5070,198 @@ impl SettingsApp {
             );
             ui.label(
                 RichText::new(self.tr(
-                    "Template adaptado do windhawk-vscode: usa PaperPC_* e blocos ==PaperPCMod==; os nomes Wh_* / ==WindhawkMod== continuam aceites. Importar nunca ativa o mod.",
-                    "Template adapted from windhawk-vscode: uses PaperPC_* and ==PaperPCMod== blocks; Wh_* / ==WindhawkMod== names remain accepted. Importing never activates the mod.",
+                    "Interface adaptada do windhawk-vscode: editor de código, definições YAML e README separados; aceita PaperPC_* e Wh_*.",
+                    "Interface adapted from windhawk-vscode: separate code, YAML settings and README editors; accepts both PaperPC_* and Wh_*.",
                 ))
                 .size(Typography::CAPTION)
                 .color(palette.text_muted),
             );
             ui.add_space(Spacing::SM);
-            egui::Grid::new("paperpc-mod-creator-meta")
-                .num_columns(2)
-                .spacing([Spacing::SM, Spacing::XS])
-                .show(ui, |ui| {
-                    for (label_pt, label_en, value) in [
-                        ("ID", "ID", &mut self.mod_creator_id),
-                        ("Nome", "Name", &mut self.mod_creator_name),
-                        ("Descrição", "Description", &mut self.mod_creator_description),
-                        ("Autor", "Author", &mut self.mod_creator_author),
-                        ("Processo alvo (include)", "Target process (include)", &mut self.mod_creator_include),
-                    ] {
-                        ui.label(
-                            RichText::new(if en { label_en } else { label_pt })
-                                .size(Typography::BODY_SMALL),
+            ui.horizontal(|ui| {
+                for (tab, pt, en_label) in [
+                    (0u8, "Metadados", "Metadata"),
+                    (1u8, "Código", "Code"),
+                    (2u8, "Definições", "Settings"),
+                    (3u8, "README", "README"),
+                ] {
+                    let selected = self.mod_creator_tab == tab;
+                    let resp = ui.selectable_label(
+                        selected,
+                        RichText::new(if en { en_label } else { pt })
+                            .strong()
+                            .color(if selected {
+                                palette.accent_hover
+                            } else {
+                                palette.text_secondary
+                            }),
+                    );
+                    if selected {
+                        let line = egui::Rect::from_min_size(
+                            egui::pos2(resp.rect.left(), resp.rect.bottom()),
+                            Vec2::new(resp.rect.width(), 2.0),
                         );
-                        ui.add(egui::TextEdit::singleline(value).desired_width(360.0));
-                        ui.end_row();
+                        ui.painter().rect_filled(line, CornerRadius::same(1), palette.accent);
                     }
-                });
+                    if resp.clicked() && self.mod_creator_tab != tab {
+                        self.mod_creator_tab = tab;
+                        if tab == 2 || tab == 3 {
+                            self.mod_creator_readme =
+                                crate::mod_creator::extract_readme(&self.mod_creator_source);
+                            self.mod_creator_settings =
+                                crate::mod_creator::extract_settings(&self.mod_creator_source);
+                        }
+                    }
+                }
+            });
+            ui.add_space(Spacing::SM);
+            match self.mod_creator_tab {
+                0 => {
+                    egui::Grid::new("paperpc-mod-creator-meta")
+                        .num_columns(2)
+                        .spacing([Spacing::SM, Spacing::XS])
+                        .show(ui, |ui| {
+                            for (label_pt, label_en, value) in [
+                                ("ID", "ID", &mut self.mod_creator_id),
+                                ("Nome", "Name", &mut self.mod_creator_name),
+                                ("Descrição", "Description", &mut self.mod_creator_description),
+                                ("Autor", "Author", &mut self.mod_creator_author),
+                                (
+                                    "Processo alvo (include)",
+                                    "Target process (include)",
+                                    &mut self.mod_creator_include,
+                                ),
+                            ] {
+                                ui.label(
+                                    RichText::new(if en { label_en } else { label_pt })
+                                        .size(Typography::BODY_SMALL),
+                                );
+                                ui.add(egui::TextEdit::singleline(value).desired_width(380.0));
+                                ui.end_row();
+                            }
+                        });
+                    ui.add_space(Spacing::SM);
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .button(self.tr(
+                                "Aplicar metadados ao template",
+                                "Apply metadata to template",
+                            ))
+                            .clicked()
+                        {
+                            self.mod_creator_source = crate::mod_creator::render_template(
+                                &self.mod_creator_id,
+                                &self.mod_creator_name,
+                                &self.mod_creator_description,
+                                &self.mod_creator_author,
+                                &self.mod_creator_include,
+                            );
+                            self.mod_creator_readme =
+                                crate::mod_creator::extract_readme(&self.mod_creator_source);
+                            self.mod_creator_settings =
+                                crate::mod_creator::extract_settings(&self.mod_creator_source);
+                            self.mod_creator_notice = Some(
+                                self.tr(
+                                    "Template atualizado com os metadados.",
+                                    "Template updated with metadata.",
+                                )
+                                .to_owned(),
+                            );
+                        }
+                        if ui.button(self.tr("Repor template", "Reset template")).clicked() {
+                            self.mod_creator_source = crate::mod_creator::default_template();
+                            self.mod_creator_readme =
+                                crate::mod_creator::extract_readme(&self.mod_creator_source);
+                            self.mod_creator_settings =
+                                crate::mod_creator::extract_settings(&self.mod_creator_source);
+                            self.mod_creator_notice = Some(
+                                self.tr("Template original reposto.", "Original template restored.")
+                                    .to_owned(),
+                            );
+                        }
+                    });
+                }
+                1 => {
+                    ui.label(
+                        RichText::new(self.tr(
+                            "Código-fonte (.wh.cpp; Lua/YAML é gerado pelo tradutor):",
+                            "Source code (.wh.cpp; Lua/YAML is generated by the translator):",
+                        ))
+                        .size(Typography::CAPTION)
+                        .color(palette.text_muted),
+                    );
+                    egui::ScrollArea::vertical()
+                        .id_salt("paperpc-mod-creator-editor")
+                        .max_height(320.0)
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::TextEdit::multiline(&mut self.mod_creator_source)
+                                    .font(egui::TextStyle::Monospace)
+                                    .desired_width(f32::INFINITY)
+                                    .desired_rows(16),
+                            );
+                        });
+                }
+                2 => {
+                    ui.label(
+                        RichText::new(self.tr(
+                            "Definições (YAML entre ==PaperPCModSettings==):",
+                            "Settings (YAML inside ==PaperPCModSettings==):",
+                        ))
+                        .size(Typography::CAPTION)
+                        .color(palette.text_muted),
+                    );
+                    let changed = egui::ScrollArea::vertical()
+                        .id_salt("paperpc-mod-creator-settings")
+                        .max_height(320.0)
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::TextEdit::multiline(&mut self.mod_creator_settings)
+                                    .font(egui::TextStyle::Monospace)
+                                    .desired_width(f32::INFINITY)
+                                    .desired_rows(16),
+                            )
+                            .changed()
+                        })
+                        .inner;
+                    if changed {
+                        self.mod_creator_source = crate::mod_creator::replace_settings(
+                            &self.mod_creator_source,
+                            &self.mod_creator_settings,
+                        );
+                    }
+                }
+                _ => {
+                    ui.label(
+                        RichText::new(self.tr(
+                            "README (Markdown entre ==PaperPCModReadme==):",
+                            "README (Markdown inside ==PaperPCModReadme==):",
+                        ))
+                        .size(Typography::CAPTION)
+                        .color(palette.text_muted),
+                    );
+                    let changed = egui::ScrollArea::vertical()
+                        .id_salt("paperpc-mod-creator-readme")
+                        .max_height(320.0)
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::TextEdit::multiline(&mut self.mod_creator_readme)
+                                    .font(egui::TextStyle::Monospace)
+                                    .desired_width(f32::INFINITY)
+                                    .desired_rows(16),
+                            )
+                            .changed()
+                        })
+                        .inner;
+                    if changed {
+                        self.mod_creator_source = crate::mod_creator::replace_readme(
+                            &self.mod_creator_source,
+                            &self.mod_creator_readme,
+                        );
+                    }
+                }
+            }
             ui.add_space(Spacing::SM);
             ui.horizontal_wrapped(|ui| {
-                if ui
-                    .button(self.tr(
-                        "Aplicar metadados ao template",
-                        "Apply metadata to template",
-                    ))
-                    .clicked()
-                {
-                    self.mod_creator_source = crate::mod_creator::render_template(
-                        &self.mod_creator_id,
-                        &self.mod_creator_name,
-                        &self.mod_creator_description,
-                        &self.mod_creator_author,
-                        &self.mod_creator_include,
-                    );
-                    self.mod_creator_notice = Some(
-                        self.tr(
-                            "Template atualizado com os metadados.",
-                            "Template updated with metadata.",
-                        )
-                        .to_owned(),
-                    );
-                }
-                if ui.button(self.tr("Repor template", "Reset template")).clicked() {
-                    self.mod_creator_source = crate::mod_creator::default_template();
-                    self.mod_creator_notice = Some(
-                        self.tr("Template original reposto.", "Original template restored.")
-                            .to_owned(),
-                    );
-                }
                 if ui.button(self.tr("Copiar código", "Copy code")).clicked() {
                     ui.ctx().copy_text(self.mod_creator_source.clone());
                 }
@@ -5146,9 +5295,7 @@ impl SettingsApp {
                     let id: String = self
                         .mod_creator_id
                         .chars()
-                        .filter(|ch| {
-                            ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_'
-                        })
+                        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
                         .collect();
                     let id = if id.is_empty() {
                         "paperpc-mod".to_owned()
@@ -5161,9 +5308,8 @@ impl SettingsApp {
                         .map(|parent| parent.join("mod-sources"))
                         .unwrap_or_else(|| std::path::PathBuf::from("mod-sources"));
                     let path = directory.join(format!("{id}.wh.cpp"));
-                    let result = std::fs::create_dir_all(&directory).and_then(|()| {
-                        std::fs::write(&path, self.mod_creator_source.as_bytes())
-                    });
+                    let result = std::fs::create_dir_all(&directory)
+                        .and_then(|()| std::fs::write(&path, self.mod_creator_source.as_bytes()));
                     self.mod_creator_notice = Some(match result {
                         Ok(()) => format!(
                             "{}: {}",
@@ -5225,26 +5371,6 @@ impl SettingsApp {
                         .color(palette.text_secondary),
                 );
             }
-            ui.add_space(Spacing::SM);
-            ui.label(
-                RichText::new(self.tr(
-                    "Código-fonte do mod (.wh.cpp / Lua traduzido):",
-                    "Mod source code (.wh.cpp / translated Lua):",
-                ))
-                .size(Typography::CAPTION)
-                .color(palette.text_muted),
-            );
-            egui::ScrollArea::vertical()
-                .id_salt("paperpc-mod-creator-editor")
-                .max_height(280.0)
-                .show(ui, |ui| {
-                    ui.add(
-                        egui::TextEdit::multiline(&mut self.mod_creator_source)
-                            .font(egui::TextStyle::Monospace)
-                            .desired_width(f32::INFINITY)
-                            .desired_rows(14),
-                    );
-                });
         });
     }
 
@@ -5319,10 +5445,12 @@ impl SettingsApp {
 
         let mut mod_action: Option<(u8, String, String)> = None;
         let mut lua_action: Option<(u8, String)> = None;
+        let mut settings_action: Option<(u8, String)> = None;
         for entry in &entries {
             let active = active_mod.as_deref() == Some(entry.id.as_str());
             let previewing = self.mods_preview.as_deref() == Some(entry.id.as_str());
             let editing_lua = self.mods_lua_edit_id.as_deref() == Some(entry.id.as_str());
+            let editing_settings = self.mods_settings_edit_id.as_deref() == Some(entry.id.as_str());
             card_frame(ui.visuals().dark_mode, tint).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(entry.name.as_str()).size(15.0).strong());
@@ -5419,6 +5547,9 @@ impl SettingsApp {
                         } else {
                             self.tr("Editar Lua", "Edit Lua")
                         };
+                        if action_button(ui, UiIcon::Settings, self.tr("Configurar", "Configure")).clicked() {
+                            settings_action = Some((0, entry.id.clone()));
+                        }
                         if action_button(ui, UiIcon::Code, edit_label).clicked() {
                             lua_action = Some((0, entry.id.clone()));
                         }
@@ -5436,6 +5567,34 @@ impl SettingsApp {
                         }
                     }
                 });
+                if editing_settings && entry.kind == paperpc_mods::ModKind::Hook {
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(self.tr(
+                            "Definições do mod (aplicadas ao ativar; guarda e reativa para aplicar):",
+                            "Mod settings (applied on activation; save and re-activate to apply):",
+                        ))
+                        .size(Typography::CAPTION)
+                        .color(Palette::from_ui(ui).text_secondary),
+                    );
+                    if let Some(value) = self.mods_settings_edit.as_mut() {
+                        let schema = entry.settings_schema.as_ref();
+                        egui::ScrollArea::vertical()
+                            .id_salt(format!("mod-settings-{}", entry.id))
+                            .max_height(260.0)
+                            .show(ui, |ui| {
+                                render_mod_settings_editor(ui, value, schema, en);
+                            });
+                    }
+                    ui.horizontal(|ui| {
+                        if action_button(ui, UiIcon::Star, self.tr("Guardar definições", "Save settings")).clicked() {
+                            settings_action = Some((1, entry.id.clone()));
+                        }
+                        if action_button(ui, UiIcon::Trash, self.tr("Cancelar", "Cancel")).clicked() {
+                            settings_action = Some((2, entry.id.clone()));
+                        }
+                    });
+                }
                 if editing_lua && entry.kind == paperpc_mods::ModKind::Hook {
                     ui.add_space(6.0);
                     ui.label(
@@ -5508,6 +5667,51 @@ impl SettingsApp {
                 }
             });
             ui.add_space(8.0);
+        }
+
+        if let Some((action, id)) = settings_action {
+            match action {
+                0 => {
+                    if let Some(entry) = self.mods_state.entries.iter().find(|e| e.id == id) {
+                        let value = if entry.settings.is_object() {
+                            entry.settings.clone()
+                        } else {
+                            serde_json::json!({})
+                        };
+                        self.mods_settings_edit = Some(value);
+                        self.mods_settings_edit_id = Some(id);
+                        self.mods_lua_edit_id = None;
+                        self.mods_preview = None;
+                    }
+                }
+                1 => {
+                    let value = self
+                        .mods_settings_edit
+                        .clone()
+                        .unwrap_or_else(|| serde_json::json!({}));
+                    match paperpc_mods::save_settings(&self.settings_path, &id, value) {
+                        Ok(()) => {
+                            self.mods_state = paperpc_mods::load(&self.settings_path);
+                            self.mods_settings_edit_id = None;
+                            self.mods_settings_edit = None;
+                            self.mods_notice = Some(
+                                self.tr(
+                                    "Definições guardadas. Reativa o mod para aplicar.",
+                                    "Settings saved. Re-activate the mod to apply.",
+                                )
+                                .to_owned(),
+                            );
+                        }
+                        Err(error) => {
+                            self.mods_notice = Some(format!("Definições: {error}"));
+                        }
+                    }
+                }
+                _ => {
+                    self.mods_settings_edit_id = None;
+                    self.mods_settings_edit = None;
+                }
+            }
         }
 
         if let Some((action, id)) = lua_action {
@@ -7567,6 +7771,176 @@ fn catalog_notice(ui: &mut egui::Ui, message: &str) {
             ui.label(RichText::new(message).color(Color32::from_rgb(196, 216, 240)));
         });
     ui.add_space(12.0);
+}
+
+fn schema_entry<'a>(
+    schema: Option<&'a serde_json::Value>,
+    key: &str,
+) -> Option<&'a serde_json::Value> {
+    match schema? {
+        serde_json::Value::Array(items) => items.iter().find(|item| item.get(key).is_some()),
+        serde_json::Value::Object(map) => map.get(key),
+        _ => None,
+    }
+}
+
+fn schema_options(entry: Option<&serde_json::Value>) -> Vec<(String, String)> {
+    let Some(options) = entry.and_then(|entry| entry.get("$options")) else {
+        return Vec::new();
+    };
+    match options {
+        serde_json::Value::Array(items) => items
+            .iter()
+            .filter_map(|item| {
+                let map = item.as_object()?;
+                let (key, value) = map.iter().find(|(key, _)| !key.starts_with('$'))?;
+                Some((key.clone(), value.as_str().unwrap_or(key).to_owned()))
+            })
+            .collect(),
+        serde_json::Value::Object(map) => map
+            .iter()
+            .map(|(key, value)| (key.clone(), value.as_str().unwrap_or(key).to_owned()))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn render_mod_settings_editor(
+    ui: &mut egui::Ui,
+    value: &mut serde_json::Value,
+    schema: Option<&serde_json::Value>,
+    en: bool,
+) {
+    let serde_json::Value::Object(map) = value else {
+        ui.label(
+            RichText::new(if en {
+                "This mod has no editable key/value settings."
+            } else {
+                "Este mod não tem definições chave/valor editáveis."
+            })
+            .size(Typography::CAPTION),
+        );
+        return;
+    };
+    for (key, child) in map.iter_mut() {
+        let entry = schema_entry(schema, key);
+        let label = entry
+            .and_then(|entry| entry.get("$name"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(key.as_str())
+            .to_owned();
+        let description = entry
+            .and_then(|entry| entry.get("$description"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        let child_schema = entry.and_then(|entry| entry.get(key));
+        match child {
+            serde_json::Value::Bool(flag) => {
+                let resp = ui.checkbox(flag, label);
+                if let Some(description) = description {
+                    resp.on_hover_text(description);
+                }
+            }
+            serde_json::Value::Number(number) => {
+                ui.horizontal(|ui| {
+                    ui.label(label);
+                    if let Some(mut int) = number.as_i64() {
+                        if ui.add(egui::DragValue::new(&mut int)).changed() {
+                            *number = serde_json::Number::from(int);
+                        }
+                    } else if let Some(mut float) = number.as_f64() {
+                        if ui
+                            .add(egui::DragValue::new(&mut float).speed(0.1))
+                            .changed()
+                        {
+                            *number = serde_json::Number::from_f64(float)
+                                .unwrap_or_else(|| serde_json::Number::from(0));
+                        }
+                    }
+                });
+            }
+            serde_json::Value::String(text) => {
+                let options = schema_options(entry);
+                ui.horizontal(|ui| {
+                    ui.label(label);
+                    if !options.is_empty() {
+                        let selected_label = options
+                            .iter()
+                            .find(|(value, _)| value == text)
+                            .map(|(_, label)| label.clone())
+                            .unwrap_or_else(|| text.clone());
+                        egui::ComboBox::from_id_salt(format!("mod-setting-{key}"))
+                            .selected_text(selected_label)
+                            .show_ui(ui, |ui| {
+                                for (value, label) in &options {
+                                    ui.selectable_value(text, value.clone(), label);
+                                }
+                            });
+                    } else {
+                        ui.add(egui::TextEdit::singleline(text).desired_width(260.0));
+                    }
+                });
+            }
+            serde_json::Value::Array(items) if items.iter().all(|item| item.is_string()) => {
+                ui.label(label);
+                let mut text = items
+                    .iter()
+                    .filter_map(|item| item.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                if ui
+                    .add(
+                        egui::TextEdit::multiline(&mut text)
+                            .desired_rows(3)
+                            .hint_text(if en {
+                                "One value per line"
+                            } else {
+                                "Um valor por linha"
+                            }),
+                    )
+                    .changed()
+                {
+                    *items = if text.trim().is_empty() {
+                        Vec::new()
+                    } else {
+                        text.lines().map(|line| serde_json::json!(line)).collect()
+                    };
+                }
+            }
+            serde_json::Value::Object(nested) => {
+                ui.label(RichText::new(label).strong());
+                if let Some(description) = description {
+                    ui.label(
+                        RichText::new(description)
+                            .size(Typography::MICRO)
+                            .color(Color32::from_rgb(151, 172, 197)),
+                    );
+                }
+                ui.indent(format!("mod-setting-nested-{key}"), |ui| {
+                    let mut temp = serde_json::Value::Object(std::mem::take(nested));
+                    render_mod_settings_editor(ui, &mut temp, child_schema, en);
+                    if let serde_json::Value::Object(updated) = temp {
+                        *nested = updated;
+                    }
+                });
+            }
+            other => {
+                ui.label(format!(
+                    "{}: {}",
+                    label,
+                    serde_json::to_string_pretty(other).unwrap_or_default()
+                ));
+                ui.label(
+                    RichText::new(if en {
+                        "Edit complex value via Lua."
+                    } else {
+                        "Edita o valor complexo via Lua."
+                    })
+                    .size(Typography::MICRO),
+                );
+            }
+        }
+    }
 }
 
 fn render_markdown_inline(
