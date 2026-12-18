@@ -408,6 +408,114 @@ fn install_engine_api(lua: &Lua) -> mlua::Result<()> {
     engine.set("resolve_symbol", resolve)?;
 
     lua.globals().set("engine", engine)?;
+
+    // API compativel com as funcoes Wh_* mais usadas pelos mods Windhawk.
+    let storage = lua.create_table()?;
+    lua.globals().set("wh_storage", storage)?;
+    let wh_log = lua.create_function(|_, message: Value| {
+        let text = match message {
+            Value::String(text) => text.to_string_lossy().to_string(),
+            other => format!("{other:?}"),
+        };
+        engine_log(&text);
+        Ok(())
+    })?;
+    lua.globals().set("wh_log", wh_log)?;
+    let wh_free = lua.create_function(|_, _: Value| Ok(()))?;
+    lua.globals()
+        .set("wh_free_string_setting", wh_free.clone())?;
+    lua.globals().set("wh_free_url_content", wh_free.clone())?;
+    let wh_apply = lua.create_function(|_, ()| Ok(()))?;
+    lua.globals().set("wh_apply_hook_operations", wh_apply)?;
+    let storage_path = lua.create_function(|lua, ()| {
+        let path = std::env::temp_dir().join("paperpc-mod-storage");
+        Ok(lua.create_string(path.to_string_lossy().as_bytes())?)
+    })?;
+    lua.globals().set("wh_get_mod_storage_path", storage_path)?;
+
+    let get_string = lua.create_function(|lua, (key, default): (String, Option<Value>)| {
+        let settings: Table = match lua.globals().get("settings") {
+            Ok(table) => table,
+            Err(_) => lua.create_table()?,
+        };
+        match settings.get::<Value>(key.as_str()).unwrap_or(Value::Nil) {
+            Value::String(text) => Ok(Value::String(text)),
+            Value::Integer(number) => Ok(Value::String(lua.create_string(number.to_string())?)),
+            Value::Number(number) => Ok(Value::String(lua.create_string(number.to_string())?)),
+            Value::Boolean(flag) => Ok(Value::String(lua.create_string(if flag {
+                "1"
+            } else {
+                "0"
+            })?)),
+            _ => Ok(default.unwrap_or(Value::Nil)),
+        }
+    })?;
+    lua.globals().set("wh_get_string_setting", get_string)?;
+
+    let get_int = lua.create_function(|lua, (key, default): (String, Option<i64>)| {
+        let settings: Table = match lua.globals().get("settings") {
+            Ok(table) => table,
+            Err(_) => lua.create_table()?,
+        };
+        match settings.get::<Value>(key.as_str()).unwrap_or(Value::Nil) {
+            Value::Integer(number) => Ok(number),
+            Value::Number(number) => Ok(number as i64),
+            Value::Boolean(flag) => Ok(i64::from(flag)),
+            Value::String(text) => Ok(text.to_string_lossy().trim().parse::<i64>().unwrap_or(0)),
+            _ => Ok(default.unwrap_or(0)),
+        }
+    })?;
+    lua.globals().set("wh_get_int_setting", get_int)?;
+
+    let get_bool = lua.create_function(|lua, (key, default): (String, Option<bool>)| {
+        let settings: Table = match lua.globals().get("settings") {
+            Ok(table) => table,
+            Err(_) => lua.create_table()?,
+        };
+        Ok(
+            match settings.get::<Value>(key.as_str()).unwrap_or(Value::Nil) {
+                Value::Boolean(flag) => flag,
+                Value::Integer(number) => number != 0,
+                Value::String(text) => {
+                    let text = text.to_string_lossy().to_ascii_lowercase();
+                    text == "1" || text == "true"
+                }
+                _ => default.unwrap_or(false),
+            },
+        )
+    })?;
+    lua.globals().set("wh_get_bool_setting", get_bool)?;
+
+    let get_value = lua.create_function(|lua, key: String| {
+        let storage: Table = lua.globals().get("wh_storage")?;
+        storage.get::<Value>(key)
+    })?;
+    lua.globals().set("wh_get_value", get_value.clone())?;
+    lua.globals()
+        .set("wh_get_string_value", get_value.clone())?;
+    lua.globals().set("wh_get_int_value", get_value)?;
+
+    let set_value = lua.create_function(|lua, (key, value): (String, Value)| {
+        let storage: Table = lua.globals().get("wh_storage")?;
+        storage.set(key, value)?;
+        Ok(())
+    })?;
+    lua.globals().set("wh_set_value", set_value.clone())?;
+    lua.globals()
+        .set("wh_set_string_value", set_value.clone())?;
+    lua.globals().set("wh_set_int_value", set_value.clone())?;
+    lua.globals().set("wh_set_binary_value", set_value)?;
+    let get_binary = lua.create_function(|lua, key: String| {
+        let storage: Table = lua.globals().get("wh_storage")?;
+        storage.get::<Value>(key)
+    })?;
+    lua.globals().set("wh_get_binary_value", get_binary)?;
+    let delete_value = lua.create_function(|lua, key: String| {
+        let storage: Table = lua.globals().get("wh_storage")?;
+        storage.set(key, Value::Nil)?;
+        Ok(())
+    })?;
+    lua.globals().set("wh_delete_value", delete_value)?;
     Ok(())
 }
 

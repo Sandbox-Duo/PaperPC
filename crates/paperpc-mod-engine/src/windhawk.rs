@@ -42,6 +42,7 @@ pub struct TranslatedMod {
     pub warnings: Vec<String>,
     pub lua_script: String,
     pub yaml_manifest: String,
+    pub windhawk_apis: Vec<String>,
 }
 
 #[derive(Debug, Default)]
@@ -54,6 +55,10 @@ struct Metadata {
     license: String,
     include: Vec<String>,
     exclude: Vec<String>,
+    github: String,
+    homepage: String,
+    architecture: Vec<String>,
+    compiler_options: String,
 }
 
 fn extract_block<'a>(source: &'a str, start: &str, end: &str) -> Option<&'a str> {
@@ -93,6 +98,10 @@ fn parse_metadata(source: &str) -> Result<Metadata, String> {
             "license" => meta.license = value,
             "include" if !value.is_empty() => meta.include.push(value),
             "exclude" if !value.is_empty() => meta.exclude.push(value),
+            "github" => meta.github = value,
+            "homepage" => meta.homepage = value,
+            "architecture" if !value.is_empty() => meta.architecture.push(value),
+            "compilerOptions" => meta.compiler_options = value,
             _ => {}
         }
     }
@@ -106,6 +115,31 @@ fn parse_metadata(source: &str) -> Result<Metadata, String> {
         meta.version = "0.0.0".to_owned();
     }
     Ok(meta)
+}
+
+/// Lista as APIs Windhawk (`Wh_*`) referenciadas pelo código-fonte.
+pub fn scan_windhawk_apis(source: &str) -> Vec<String> {
+    let mut apis = std::collections::BTreeSet::new();
+    let bytes = source.as_bytes();
+    let mut index = 0usize;
+    while index + 3 <= bytes.len() {
+        if &bytes[index..index + 3] == b"Wh_" {
+            let start = index;
+            let mut end = index + 3;
+            while end < bytes.len() && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_') {
+                end += 1;
+            }
+            if end > start + 3 {
+                if let Ok(text) = std::str::from_utf8(&bytes[start..end]) {
+                    apis.insert(text.to_owned());
+                }
+            }
+            index = end;
+        } else {
+            index += 1;
+        }
+    }
+    apis.into_iter().collect()
 }
 
 fn package_id(source_id: &str) -> String {
@@ -686,7 +720,9 @@ pub fn translate_windhawk_source(source: &str) -> Result<TranslatedMod, String> 
     let settings = extract_settings_block(source)?.unwrap_or_else(|| Yaml::Map(Vec::new()));
 
     let mut hooks: Vec<TranslatedHook> = Vec::new();
-    for args_text in find_call_arguments(source, "Wh_SetFunctionHook") {
+    let mut hook_calls = find_call_arguments(source, "Wh_SetFunctionHookT");
+    hook_calls.extend(find_call_arguments(source, "Wh_SetFunctionHook"));
+    for args_text in hook_calls {
         let args = split_top_level_args(args_text);
         if args.len() < 2 {
             continue;
@@ -712,6 +748,45 @@ pub fn translate_windhawk_source(source: &str) -> Result<TranslatedMod, String> 
             "nenhuma chamada Wh_SetFunctionHook encontrada; mod traduzido apenas como metadados/definições"
                 .to_owned(),
         );
+    }
+    let windhawk_apis = scan_windhawk_apis(source);
+    let supported_apis = [
+        "Wh_Log",
+        "Wh_ModInit",
+        "Wh_ModUninit",
+        "Wh_ModAfterInit",
+        "Wh_ModBeforeUninit",
+        "Wh_ModSettingsChanged",
+        "Wh_SetFunctionHook",
+        "Wh_SetFunctionHookT",
+        "Wh_ApplyHookOperations",
+        "Wh_GetStringSetting",
+        "Wh_GetIntSetting",
+        "Wh_GetBoolSetting",
+        "Wh_FreeStringSetting",
+        "Wh_GetModStoragePath",
+        "Wh_GetValue",
+        "Wh_SetValue",
+        "Wh_GetStringValue",
+        "Wh_SetStringValue",
+        "Wh_GetIntValue",
+        "Wh_SetIntValue",
+        "Wh_DeleteValue",
+        "Wh_GetBinaryValue",
+        "Wh_SetBinaryValue",
+        "Wh_GetUrlContent",
+        "Wh_FreeUrlContent",
+    ];
+    let unsupported: Vec<String> = windhawk_apis
+        .iter()
+        .filter(|api| !supported_apis.contains(&api.as_str()))
+        .cloned()
+        .collect();
+    if !unsupported.is_empty() {
+        warnings.push(format!(
+            "APIs Windhawk não suportadas diretamente pelo motor Lua: {}",
+            unsupported.join(", ")
+        ));
     }
     let complete =
         !hooks.is_empty() && warnings.is_empty() && hooks.iter().all(|h| h.translated_fully);
@@ -752,6 +827,20 @@ pub fn translate_windhawk_source(source: &str) -> Result<TranslatedMod, String> 
             "warnings".to_owned(),
             Yaml::Seq(warnings.iter().cloned().map(Yaml::Str).collect()),
         ),
+        (
+            "windhawk_apis".to_owned(),
+            Yaml::Seq(windhawk_apis.iter().cloned().map(Yaml::Str).collect()),
+        ),
+        ("github".to_owned(), Yaml::Str(meta.github.clone())),
+        ("homepage".to_owned(), Yaml::Str(meta.homepage.clone())),
+        (
+            "architecture".to_owned(),
+            Yaml::Seq(meta.architecture.iter().cloned().map(Yaml::Str).collect()),
+        ),
+        (
+            "compiler_options".to_owned(),
+            Yaml::Str(meta.compiler_options.clone()),
+        ),
         ("lua".to_owned(), Yaml::Str("mod.lua".to_owned())),
     ]);
     let yaml_manifest = yaml::emit(&manifest);
@@ -772,6 +861,7 @@ pub fn translate_windhawk_source(source: &str) -> Result<TranslatedMod, String> 
         warnings,
         lua_script,
         yaml_manifest,
+        windhawk_apis,
     })
 }
 
@@ -870,5 +960,44 @@ void Init() {
     #[test]
     fn rejects_source_without_metadata_block() {
         assert!(translate_windhawk_source("int main() { return 0; }").is_err());
+    }
+    #[test]
+    fn parses_windhawk_settings_with_block_scalars_nested_lists_and_scans_apis() {
+        let source = r#"// ==WindhawkMod==
+// @id              nested-settings
+// @name            Nested Settings
+// @include         SystemSettings.exe
+// @include         explorer.exe
+// @exclude         helper.exe
+// @architecture    x86-64
+// ==/WindhawkMod==
+// ==WindhawkModSettings==
+/*
+- theme: ""
+  $name: Theme
+  $description: >-
+    First line
+    second line
+  $options:
+  - "": None
+  - Densy: Densy
+- list: [""]
+- nested:
+  - - target: ""
+      $name: Target
+    - styles: [""]
+  $name: Nested
+*/
+// ==/WindhawkModSettings==
+void Hook() { Wh_Log(L"x"); Wh_SetFunctionHookT((void*)A, (void*)B, (void**)&C); }
+"#;
+        let result = translate_windhawk_source(source).expect("tradução");
+        assert_eq!(result.targets, vec!["SystemSettings.exe", "explorer.exe"]);
+        assert_eq!(result.excluded, vec!["helper.exe"]);
+        assert_eq!(result.windhawk_apis, vec!["Wh_Log", "Wh_SetFunctionHookT"]);
+        let json = crate::runtime::translated_settings_json(&result).to_string();
+        assert!(json.contains("\"theme\""), "{json}");
+        assert!(json.contains("\"nested\""), "{json}");
+        assert!(json.contains("\"styles\""), "{json}");
     }
 }

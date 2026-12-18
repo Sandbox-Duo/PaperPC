@@ -6,6 +6,7 @@
 
 ## Corrigido
 
+- O tradutor `.wh.cpp` deixou de rejeitar definições YAML complexas: suporta escalares em bloco (`|`, `>-`, etc.), listas/mapas inline (`[...]`) e listas aninhadas (`- - target`), como no mod Windows 11 Settings Styler; foram também adicionadas APIs Lua `wh_*` equivalentes às funções Windhawk mais usadas (settings, storage de valores, log e operações de hook).
 - Corrigida a UI de wallpapers: botões de adicionar/pasta traduzidos PT/EN, miniaturas assíncronas (sem bloquear a UI), grelha adaptativa com tiles 158x138, badge Ativo em pill e scrim nos badges de pré-visualização.
 - Corrigida a colocação da janela do wallpaper no ambiente de trabalho, incluindo o fallback `Progman`/`WorkerW`, para o wallpaper permanecer visível com Win+D sem cobrir ícones ou janelas.
 - Corrigida a deteção de visibilidade para não pausar o wallpaper indevidamente ao mostrar o ambiente de trabalho; a pausa continua a aplicar-se a ecrã oculto e aplicações que cobrem quase todo o monitor.
@@ -14,6 +15,7 @@
 
 ## Novidades
 
+- O motor nativo passou a analisar e registar as APIs Windhawk usadas por cada `.wh.cpp` (`windhawk_apis`) no manifesto traduzido; o hook host expõe `wh_log`, `wh_get_string_setting`, `wh_get_int_setting`, `wh_get_bool_setting`, `wh_free_*`, `wh_get_mod_storage_path`, `wh_get_*`/`wh_set_*`/`wh_delete_value` e `wh_apply_hook_operations` para scripts Lua/config.lua. Suporte a `Wh_SetFunctionHookT` e metadados extra (github, homepage, architecture, compilerOptions).
 - Opções de descodificação de vídeo `auto`, `sync` e `sync_zero`, com pré-descodificação de um frame no modo `sync_zero`.
 - Opção `prescale` para redimensionar fontes grandes antes do upload para a GPU, quando aplicável.
 - O builder inclui estas notas de atualização nos artefactos da release e nos ZIPs portátil e de código-fonte, e verifica que a versão documentada coincide com a versão compilada.
@@ -25,6 +27,7 @@
 
 ## Limitações e possíveis problemas
 
+- O motor PaperPC continua a ser Lua/MinHook nativo: não compila C++ arbitrário, WinRT/XAML, VisualTreeWatcher ou COM do Windhawk; mods que dependem de lógica C++/XAML extensa (ex.: Windows 11 Settings Styler) são importados com tradução parcial e hooks sem corpo C++ traduzido. A análise dos 837 mods de referência mostra que as APIs mais usadas são Wh_Log, Wh_GetIntSetting, Wh_ModInit, Wh_ModUninit, Wh_GetStringSetting, Wh_FreeStringSetting, Wh_SetFunctionHook, Wh_ModSettingsChanged, Wh_Set/GetIntValue e Wh_ModAfterInit.
 - A vista de Detalhes depende da API pública do Windhawk para README/código-fonte/versões; sem rede mostra o fallback local. Imagens de README são carregadas apenas por HTTPS e o cache de detalhes é em memória (por sessão). A tradução PT/EN de algumas páginas herdadas (Definições/Perfis/Mods) continua a ser consolidada.
 - Esta é uma versão beta: podem existir erros ainda não detetados. A validação visual em diferentes configurações multi-monitor, resoluções 4K e codecs continua dependente do Windows e do hardware.
 - O atualizador automático consulta releases estáveis; as versões beta têm de ser obtidas manualmente na página de releases. A versão estável `1.0.0` pode ser reconhecida como atualização da beta.

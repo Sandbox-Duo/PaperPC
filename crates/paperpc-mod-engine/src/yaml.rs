@@ -195,6 +195,53 @@ fn parse_scalar(text: &str) -> Result<Yaml, String> {
             return Ok(Yaml::Str(inner.replace("''", "'")));
         }
     }
+    if let Some(inner) = text.strip_prefix('[').and_then(|t| t.strip_suffix(']')) {
+        let inner = inner.trim();
+        if inner.is_empty() {
+            return Ok(Yaml::Seq(Vec::new()));
+        }
+        let mut items = Vec::new();
+        let mut current = String::new();
+        let mut quote: Option<char> = None;
+        let mut escaped = false;
+        let mut depth = 0i32;
+        for ch in inner.chars() {
+            if let Some(active) = quote {
+                current.push(ch);
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' && active == '"' {
+                    escaped = true;
+                } else if ch == active {
+                    quote = None;
+                }
+                continue;
+            }
+            match ch {
+                '"' | '\'' => {
+                    quote = Some(ch);
+                    current.push(ch);
+                }
+                '[' | '{' => {
+                    depth += 1;
+                    current.push(ch);
+                }
+                ']' | '}' => {
+                    depth -= 1;
+                    current.push(ch);
+                }
+                ',' if depth == 0 => {
+                    items.push(parse_scalar(current.trim())?);
+                    current.clear();
+                }
+                _ => current.push(ch),
+            }
+        }
+        if !current.trim().is_empty() {
+            items.push(parse_scalar(current.trim())?);
+        }
+        return Ok(Yaml::Seq(items));
+    }
     if text == "null" || text == "~" {
         return Ok(Yaml::Null);
     }
@@ -237,12 +284,42 @@ impl Parser {
         }
     }
 
+    fn parse_block_scalar(
+        &mut self,
+        mut index: usize,
+        key_indent: usize,
+        indicator: &str,
+    ) -> Result<(Yaml, usize), String> {
+        let folded = indicator.starts_with('>');
+        let strip = indicator.ends_with('-');
+        let mut pieces: Vec<String> = Vec::new();
+        while let Some(line) = self.lines.get(index) {
+            if line.indent <= key_indent {
+                break;
+            }
+            pieces.push(line.text.clone());
+            index += 1;
+        }
+        let mut text = if folded {
+            pieces.join(" ")
+        } else {
+            pieces.join("\n")
+        };
+        if !strip && !text.is_empty() {
+            text.push('\n');
+        }
+        Ok((Yaml::Str(text), index))
+    }
+
     fn parse_value_after_key(
         &mut self,
         index: usize,
         key_indent: usize,
         inline: &str,
     ) -> Result<(Yaml, usize), String> {
+        if matches!(inline, "|" | "|-" | "|+" | ">" | ">-" | ">+") {
+            return self.parse_block_scalar(index, key_indent, inline);
+        }
         if !inline.is_empty() {
             return Ok((parse_scalar(inline)?, index));
         }
@@ -281,6 +358,19 @@ impl Parser {
                     }
                 }
                 items.push(Yaml::Null);
+                continue;
+            }
+            if rest == "-" || rest.starts_with("- ") {
+                let synthetic_indent = indent + 2;
+                let saved = self.lines[index].clone();
+                self.lines[index] = Line {
+                    indent: synthetic_indent,
+                    text: rest.to_owned(),
+                };
+                let (value, next_index) = self.parse_seq(index, synthetic_indent)?;
+                self.lines[index] = saved;
+                items.push(value);
+                index = next_index;
                 continue;
             }
             if let Some((key, inline)) = split_key_value(rest) {
