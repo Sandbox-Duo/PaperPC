@@ -40,3 +40,8 @@ O proprietário do repositório é a organização **Sandbox-Duo**:
 - [Seguir o perfil proprietário/organização Sandbox-Duo](https://github.com/Sandbox-Duo)
 - [Perfis dos contribuidores do PaperPC](https://github.com/Sandbox-Duo/PaperPC/graphs/contributors)
 
+**Full Changelog**: https://github.com/Sandbox-Duo/PaperPC/commits/beta-v1.0.x
+
+# Proximos Objetivos
+- `Otimização` interface do aplicativo e melhoria de interpretação a nível de `design` e `intuição` no projeto.
+- Porte para `Linux` (Provavelmente: `CachyOS`, `Fedora`, `Debian`) e `MacOS` (O que vai acontecer é que vai demorar muito para isso pois acabar a ferramenta e depois adptar para linux apos fazer as versões todas para linux o projeto pode avançar para o MacOS)
