@@ -72,6 +72,36 @@ pub(crate) fn plan_monitor_change(
     }
 }
 
+/// Tamanho dos blocos de redesenho parcial (imagem estática) em píxeis.
+const REDRAW_CHUNK_SIZE: u32 = 96;
+/// Máximo de blocos progressivos redesenhados por frame.
+const REDRAW_CHUNKS_PER_FRAME: usize = 16;
+
+fn enqueue_redraw_chunks(
+    queue: &mut std::collections::VecDeque<(u32, u32, u32, u32)>,
+    region: Rect,
+    monitor: Rect,
+) {
+    let base_x = (region.left - monitor.left).max(0) as u32;
+    let base_y = (region.top - monitor.top).max(0) as u32;
+    let width = (region.right - region.left).max(0) as u32;
+    let height = (region.bottom - region.top).max(0) as u32;
+    let mut y = 0;
+    while y < height {
+        let h = (height - y).min(REDRAW_CHUNK_SIZE);
+        let mut x = 0;
+        while x < width {
+            let w = (width - x).min(REDRAW_CHUNK_SIZE);
+            let tile = (base_x + x, base_y + y, w, h);
+            if !queue.contains(&tile) {
+                queue.push_back(tile);
+            }
+            x += REDRAW_CHUNK_SIZE;
+        }
+        y += REDRAW_CHUNK_SIZE;
+    }
+}
+
 /// Opções completas de um wallpaper, partilhadas entre Lua e a UI.
 #[derive(Debug, Clone)]
 pub struct WallpaperOptions {
@@ -562,7 +592,7 @@ fn run_wallpaper_monitor(
     let is_video = is_video_path(&options.path);
     let is_static_image = !is_video && !is_gif_path(&options.path);
     let frame_interval = if is_static_image {
-        Duration::from_millis(100)
+        Duration::from_millis(33)
     } else {
         options.frame_interval(is_video)
     };
@@ -686,6 +716,9 @@ fn run_wallpaper_monitor(
                     .unwrap_or_else(Instant::now),
             );
             let last_visible = std::cell::RefCell::new(vec![current_rect]);
+            let dirty_chunks =
+                std::cell::RefCell::new(std::collections::VecDeque::<(u32, u32, u32, u32)>::new());
+            let full_redraw = std::cell::Cell::new(true);
             let mut was_paused = true;
             let mut prepare = |audio: &mut Option<VideoAudio>| -> Result<bool, String> {
                 let user_paused = paused.load(Ordering::Acquire);
@@ -720,6 +753,8 @@ fn run_wallpaper_monitor(
                         window.fit_to_monitor(rect)?;
                         current_rect_cell.set(rect);
                         *last_visible.borrow_mut() = vec![rect];
+                        dirty_chunks.borrow_mut().clear();
+                        full_redraw.set(true);
                         last_cover_check.set(
                             Instant::now()
                                 .checked_sub(Duration::from_millis(200))
@@ -747,8 +782,21 @@ fn run_wallpaper_monitor(
                             *previous != visible
                         };
                         if changed {
+                            let previous = last_visible.borrow().clone();
+                            let mut newly = visible.clone();
+                            for old_rect in &previous {
+                                newly =
+                                    paperpc_platform_windows::coverage::subtract(&newly, *old_rect);
+                            }
+                            if !newly.is_empty() {
+                                let mut queue = dirty_chunks.borrow_mut();
+                                for region in newly {
+                                    enqueue_redraw_chunks(&mut queue, region, monitor);
+                                }
+                                full_redraw.set(false);
+                                image_dirty.set(true);
+                            }
                             *last_visible.borrow_mut() = visible;
-                            image_dirty.set(true);
                         }
                         last_cover_check.set(Instant::now());
                     }
@@ -831,7 +879,7 @@ fn run_wallpaper_monitor(
                     union,
                 )?;
                 let monitor = current_rect_cell.get();
-                let regions: Vec<(u32, u32, u32, u32)> = last_visible
+                let visible_regions: Vec<(u32, u32, u32, u32)> = last_visible
                     .borrow()
                     .iter()
                     .filter_map(|region| {
@@ -842,15 +890,36 @@ fn run_wallpaper_monitor(
                         (width > 0 && height > 0).then_some((x, y, width, height))
                     })
                     .collect();
+                let has_pending_chunks = !dirty_chunks.borrow().is_empty();
+                let regions: Vec<(u32, u32, u32, u32)> =
+                    if static_image && !full_redraw.get() && has_pending_chunks {
+                        let mut queue = dirty_chunks.borrow_mut();
+                        let take = REDRAW_CHUNKS_PER_FRAME.min(queue.len());
+                        let mut batch = Vec::with_capacity(take);
+                        for _ in 0..take {
+                            if let Some(tile) = queue.pop_front() {
+                                batch.push(tile);
+                            }
+                        }
+                        batch
+                    } else {
+                        if static_image {
+                            dirty_chunks.borrow_mut().clear();
+                            full_redraw.set(false);
+                        }
+                        visible_regions
+                    };
                 let result = if regions.is_empty() {
                     Ok(())
                 } else {
                     renderer.render_regions(transform, started.elapsed().as_secs_f32(), &regions)
                 };
                 if static_image && result.is_ok() {
-                    image_dirty.set(false);
-                    last_image_size.set((current_width, current_height));
-                    last_image_draw.set(Some(Instant::now()));
+                    if dirty_chunks.borrow().is_empty() {
+                        image_dirty.set(false);
+                        last_image_size.set((current_width, current_height));
+                        last_image_draw.set(Some(Instant::now()));
+                    }
                 }
                 result
             };

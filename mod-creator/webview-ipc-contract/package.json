@@ -1,0 +1,19 @@
+{
+  "name": "@paperpc/webview-ipc-contract",
+  "description": "Single-source contract for the PaperPC webview postMessage IPC protocol.",
+  "private": true,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "fixtures",
+    "contract-version.json"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepare": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.3"
+  }
+}

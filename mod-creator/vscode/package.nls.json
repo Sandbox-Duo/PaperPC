@@ -1,0 +1,7 @@
+{
+	"extensionName": "PaperPC Mod Creator",
+	"commands.category": "PaperPC",
+	"commands.start.title": "Open PaperPC Mod Creator",
+	"commands.generatePch.title": "Generate PaperPC PCH",
+	"commands.deletePch.title": "Delete PaperPC PCH"
+}

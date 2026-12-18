@@ -1,7 +1,9 @@
 # PaperPC Mod Creator
 
-Template e realce de sintaxe adaptados do `windhawk-vscode` (GPL-3.0) para a
-criação de mods PaperPC.
+Interface (extensão VS Code) e template adaptados do `windhawk-vscode`
+(GPL-3.0), renomeados para PaperPC: `vscode/` contém a extensão completa com
+comandos, views, configurações e textos `paperpc.*`/PaperPC, e
+`webview-ipc-contract/` o contrato IPC renomeado para `@paperpc/webview-ipc-contract`.
 
 ## Conteúdo
 
@@ -33,3 +35,27 @@ ligada. Traduções C++ parciais são assinaladas.
 Copia `vscode/syntaxes/cpp.injection.json` para uma extensão/gramática local ou
 usa-o como referência para realçar `.wh.cpp`; o editor integrado do PaperPC não
 depende do VS Code.
+
+## Extensão VS Code (`mod-creator/vscode`)
+
+A pasta `vscode/` é a cópia adaptada da extensão original:
+
+- `name`: `paperpc-mod-creator`, `displayName`: `PaperPC Mod Creator`;
+- comandos/views/configurações `paperpc.*`, língua `paperpc-compiler-output`,
+  gramática `source.cpp.paperpc`;
+- `files/mod_template.wh.cpp` usa `==PaperPCMod==` e funções `PaperPC_*`
+  (o realce aceita também `WindhawkMod`);
+- `src/coreClient` espera `paperpc-core.dll` / `paperpc-core-bridge.node`
+  (nomes renomeados do core Windhawk); o motor nativo do PaperPC continua a
+  traduzir `.wh.cpp`/`.cpp` com ambos os prefixos.
+
+Para compilar a extensão (Node.js/npm necessários):
+
+```powershell
+cd mod-creator/vscode
+npm install
+npm run webpack
+```
+
+O editor integrado do PaperPC (`Mods → Criar mod PaperPC`) não depende do VS
+Code nem de npm.

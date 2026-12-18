@@ -15,8 +15,8 @@
     "repository": {
         "mod-info-wrapper": {
             "name": "text.paperpc-mod-info-wrapper",
-            "begin": "^//[ \t]+==(?:Windhawk|PaperPC)Mod==[ \t]*$",
-            "end": "^//[ \t]+==/(?:Windhawk|PaperPC)Mod==[ \t]*$",
+            "begin": "^//[ \t]+==(?:PaperPC|Windhawk)Mod==[ \t]*$",
+            "end": "^//[ \t]+==/(?:PaperPC|Windhawk)Mod==[ \t]*$",
             "beginCaptures": {
                 "0": {
                     "name": "comment.line.double-slash.cpp"
@@ -47,8 +47,8 @@
         },
         "yaml-settings-wrapper": {
             "name": "text.yaml.paperpc-settings-wrapper",
-            "begin": "^//[ \t]+==(?:Windhawk|PaperPC)ModSettings==[ \t]*$",
-            "end": "^//[ \t]+==/(?:Windhawk|PaperPC)ModSettings==[ \t]*$",
+            "begin": "^//[ \t]+==(?:PaperPC|Windhawk)ModSettings==[ \t]*$",
+            "end": "^//[ \t]+==/(?:PaperPC|Windhawk)ModSettings==[ \t]*$",
             "beginCaptures": {
                 "0": {
                     "name": "comment.line.double-slash.cpp"
@@ -106,8 +106,8 @@
         },
         "markdown-readme-wrapper": {
             "name": "text.markdown.paperpc-readme-wrapper",
-            "begin": "^//[ \t]+==(?:Windhawk|PaperPC)ModReadme==[ \t]*$",
-            "end": "^//[ \t]+==/(?:Windhawk|PaperPC)ModReadme==[ \t]*$",
+            "begin": "^//[ \t]+==(?:PaperPC|Windhawk)ModReadme==[ \t]*$",
+            "end": "^//[ \t]+==/(?:PaperPC|Windhawk)ModReadme==[ \t]*$",
             "beginCaptures": {
                 "0": {
                     "name": "comment.line.double-slash.cpp"

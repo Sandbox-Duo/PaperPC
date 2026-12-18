@@ -1,6 +1,6 @@
 project: PaperPC
 version: 1.0.0-beta.10
-current_turn: 90
+current_turn: 91
 branch: liquid-glass-ui
 
 status:
@@ -45,6 +45,7 @@ status:
     - "Secção **Modificações** nas Definições com opt-in explícito: `modifications_acknowledged` + `modifications_enabled` (ambos false por omissão; ativar exige aceitar o aviso de risco; retirar o acknowledgement desliga a opção); desbloqueia o motor nativo de hooking/DLL injection da PaperPC."
     - "**config.lua por mod e editor integrado**: cada mod de hooks pode ter `config.lua` no mesmo diretório de `mod.lua`; o motor executa-o depois do script do mod com `settings`, `engine.log`, `engine.hook_function` e `engine.resolve_symbol`. A página Mods tem Editar Lua/Guardar com validação de sintaxe (`paperpc_mod_engine::check_lua_syntax`, mlua) e template gerado quando ainda não existe ficheiro."
     - "**Fallback em segundo plano reforçado**: segunda instância escreve pedidos em `%APPDATA%\PaperPC\control-requests` (`show`/`quit`) que a instância com a UI consome; se nem ativar a janela nem escrever o pedido funcionar, abre o diálogo Win32 nativo com Abrir interface / Terminar / Cancelar e checkboxes de componentes."
+    - "**Mod Creator VS Code integrado + chunks pequenos**: `mod-creator/vscode` é a extensão completa adaptada de `windhawk-vscode` renomeada para PaperPC (`paperpc-mod-creator`, comandos/views/config `paperpc.*`, template `PaperPC_*`/`PaperPCMod`, contrato `@paperpc/webview-ipc-contract`); `mod-creator/webview-ipc-contract` incluído. Wallpaper: redesenho parcial de imagens estáticas em blocos de 96×96 px, até 16 blocos por frame (33 ms), com fila de chunks para áreas recém-expostas (arrastar janelas mostra preenchimento progressivo)."
     - "**Configurar mods + criador com abas**: `PaperpcModEntry.settings_schema` guarda o esquema original (`$name`/`$description`/`$options`) extraído pelo tradutor (`parse_settings_schema`); a UI tem botão **Configurar** por mod com editor recursivo de definições e `paperpc_mods::save_settings`, mantendo **Editar Lua**; o criador de mods ganhou abas Metadados/Código/Definições/README com edição dos blocos YAML/Markdown sincronizada com o código."
     - "**Criador de mods + dual naming + docs**: secção **Criar mod PaperPC** na página Mods (metadados, editor de código, validar, guardar `.cpp` em `%APPDATA%/PaperPC/mod-sources`, importar sem ativar); template `mod-creator/templates/paperpc-mod.cpp` e realce `mod-creator/vscode/syntaxes/cpp.injection.json` adaptados do `windhawk-vscode`; tradutor aceita `PaperPC_*`/`Ppc_*` e `==PaperPCMod*==` a par de `Wh_*`/`==WindhawkMod*==`, e o hook host expõe aliases `paperpc_*` em Lua. Documentação atualizada em `docs/{pt-PT,en,pt-BR,zh-CN}`, README e `UPDATE.md`."
     - "**Cobertura parcial + benchmark + fix hooking**: `coverage.rs` com `subtract`/`visible_regions`/`area`/`covering_rects` (Win32 DWM, ignora WS_EX_LAYERED/TOOLWINDOW/cloaked/minimizadas e o próprio wallpaper); worker recalcula cobertura a cada 100 ms, pausa total se vazia, redesena regiões recém-expostas; `GpuRenderer::render_regions` com textura persistente + scissor + copy para superfície (fallback sem COPY_DST); `WallpaperConfig/Lua/estado/WallpaperOptions.taskbar_transparent` e checkbox UI; `benchmark.rs` com `DecodeMode`, `BenchResult::score`, `best_mode`, cache key SHA-256 e testes. Corrigido hooking: ativar mod com hooking sem processo alvo em execução já não falha; `LaunchReport.pids`, watcher de 2 s injeta em processos novos via `launch_hook_mod_skip` e pára ao desativar/remover/stop_all."
@@ -148,14 +149,14 @@ known_issues:
   - "A PaperPC não executa C++ arbitrário de mods Windhawk; traduz apenas o subconjunto suportado para Lua/YAML (metadados, definições e guardas booleanas simples). A página Mods e o motor nativo não foram validados manualmente com processos reais do sistema (Explorer/taskbar); o smoke de injeção foi validado com um fixture próprio."
   - "BACKLOG próximo update (UI/CPU): quando a interface principal é fechada/escondida, o consumo de CPU sobe cerca de 3-5%; otimizar a UI da ferramenta (repaints/animações/loops de fundo) e validar com medição antes/depois."
 last_change:
-  summary: "Adicionado botão Configurar com formulário de definições dos mods e editor do criador em abas (Metadados/Código/Definições/README)."
+  summary: "Integrada a extensão VS Code completa renomeada para PaperPC Mod Creator e adicionados chunks progressivos de 96 px para redesenho parcial de wallpapers estáticos."
   files:
-    - "crates/paperpc-mod-engine/src/windhawk.rs"
-    - "apps/paperpc/src/paperpc_mods.rs"
-    - "apps/paperpc/src/mod_creator.rs"
-    - "apps/paperpc/src/ui.rs"
+    - "mod-creator/vscode/**"
+    - "mod-creator/webview-ipc-contract/**"
+    - "mod-creator/README.md"
+    - "apps/paperpc/src/wallpaper.rs"
     - "UPDATE.md"
     - "paperpc_state.yaml"
-  tests: "`cargo fmt --all -- --check`; `cargo test --workspace` verde (inclui roundtrip README/definições do template, esquema de definições e aliases PaperPC_/Wh_)."
-  limitations: "Definições complexas (arrays de objetos) ficam editáveis via Lua; guardar definições de um mod ativo requer reativação para aplicar; validação visual do formulário pendente."
-  next_prompt: "Validar na UI o botão Configurar num mod importado (ex.: template/Windows 11 Settings Styler) e o criador em abas; testar guardar definições e reativar."
+  tests: "`cargo fmt --all -- --check`; `cargo test --workspace` verde."
+  limitations: "A extensão VS Code precisa de Node/npm para gerar o bundle e espera o bridge paperpc-core renomeado; o editor integrado do PaperPC continua independente. Chunks progressivos aplicam-se a imagens estáticas; vídeo/GIF mantêm redesenho completo das regiões visíveis."
+  next_prompt: "Validar visualmente o arrastar de janelas sobre wallpaper estático com cobertura parcial e testar a extensão PaperPC Mod Creator em VS Code; confirmar nomes paperpc.* e template."
