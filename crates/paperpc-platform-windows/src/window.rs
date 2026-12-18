@@ -399,10 +399,27 @@ fn desktop_wallpaper_parent() -> Option<HWND> {
         Some(worker)
     }
 
+    fn visible_worker_child(top: HWND) -> Option<HWND> {
+        let worker = unsafe {
+            FindWindowExW(
+                top,
+                std::ptr::null_mut(),
+                wide("WorkerW").as_ptr() as PCWSTR,
+                std::ptr::null(),
+            )
+        };
+        if worker.is_null() || unsafe { IsWindowVisible(worker) } == 0 {
+            return None;
+        }
+        Some(worker)
+    }
+
     // Reutiliza o WorkerW de fundo já existente sem voltar a pedir ao Progman
     // para o recriar (evita piscar/travar o shell ao aplicar wallpapers).
+    // No Windows 11 recente o WorkerW de fundo é filho do Progman (por baixo
+    // do SHELLDLL_DefView); nas versões anteriores é top-level atrás dele.
     let top = find_defview_top()?;
-    if let Some(worker) = worker_after(top) {
+    if let Some(worker) = visible_worker_child(top).or_else(|| worker_after(top)) {
         return Some(worker);
     }
     unsafe {
@@ -413,7 +430,11 @@ fn desktop_wallpaper_parent() -> Option<HWND> {
         }
     }
     let top = find_defview_top()?;
-    Some(worker_after(top).unwrap_or(top))
+    Some(
+        visible_worker_child(top)
+            .or_else(|| worker_after(top))
+            .unwrap_or(top),
+    )
 }
 
 struct WindowFlags {

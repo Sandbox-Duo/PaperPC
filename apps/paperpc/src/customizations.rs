@@ -467,6 +467,113 @@ pub fn remove(settings_path: &Path, extension_id: &str, file_name: &str) -> Resu
     Ok(was_equipped)
 }
 
+/// Snapshot dos ficheiros Lua e das escolhas equipadas para guardar em perfis.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomizationSnapshot {
+    #[serde(default)]
+    pub files: BTreeMap<String, BTreeMap<String, String>>,
+    #[serde(default)]
+    pub equipped: BTreeMap<String, String>,
+}
+
+impl CustomizationSnapshot {
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty() && self.equipped.is_empty()
+    }
+}
+
+const MAX_SNAPSHOT_LUA_BYTES: usize = 1_000_000;
+
+/// Recolhe todos os ficheiros Lua de personalização e o estado equipado.
+pub fn snapshot(settings_path: &Path) -> CustomizationSnapshot {
+    let root = customizations_root(settings_path);
+    let mut files: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    if let Ok(entries) = fs::read_dir(&root) {
+        for entry in entries.flatten() {
+            let Some(id) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if !valid_extension_id(&id) || !entry.path().is_dir() {
+                continue;
+            }
+            let mut per_extension = BTreeMap::new();
+            if let Ok(children) = fs::read_dir(entry.path()) {
+                for child in children.flatten() {
+                    let Some(name) = child.file_name().to_str().map(str::to_owned) else {
+                        continue;
+                    };
+                    if !valid_file_name(&name) || !child.path().is_file() {
+                        continue;
+                    }
+                    if let Ok(text) = fs::read_to_string(child.path()) {
+                        if text.len() <= MAX_SNAPSHOT_LUA_BYTES {
+                            per_extension.insert(name, text);
+                        }
+                    }
+                }
+            }
+            if !per_extension.is_empty() {
+                files.insert(id, per_extension);
+            }
+        }
+    }
+    let mut equipped = load_state(settings_path).equipped;
+    equipped.retain(|id, file| {
+        files
+            .get(id)
+            .is_some_and(|per_extension| per_extension.contains_key(file))
+    });
+    CustomizationSnapshot { files, equipped }
+}
+
+/// Restaura os ficheiros Lua e as escolhas equipadas de um snapshot.
+pub fn restore_snapshot(
+    settings_path: &Path,
+    snapshot: &CustomizationSnapshot,
+) -> Result<(), String> {
+    let root = customizations_root(settings_path);
+    let mut restored: BTreeMap<String, BTreeMap<String, ()>> = BTreeMap::new();
+    for (id, files) in &snapshot.files {
+        if !valid_extension_id(id) {
+            return Err(format!(
+                "identificador de extensão inválido no perfil: '{id}'"
+            ));
+        }
+        let directory = root.join(id);
+        fs::create_dir_all(&directory).map_err(|error| {
+            format!("não foi possível criar '{}': {error}", directory.display())
+        })?;
+        let mut names = BTreeMap::new();
+        for (name, source) in files {
+            if !valid_file_name(name) {
+                return Err(format!("nome de personalização inválido: '{name}'"));
+            }
+            if source.len() > MAX_SNAPSHOT_LUA_BYTES {
+                return Err(format!("personalização demasiado grande: '{name}'"));
+            }
+            fs::write(directory.join(name), source.as_bytes()).map_err(|error| {
+                format!(
+                    "não foi possível restaurar '{}': {error}",
+                    directory.join(name).display()
+                )
+            })?;
+            names.insert(name.clone(), ());
+        }
+        restored.insert(id.clone(), names);
+    }
+    let mut state = load_state(settings_path);
+    state.equipped.clear();
+    for (id, file) in &snapshot.equipped {
+        if restored
+            .get(id)
+            .is_some_and(|names| names.contains_key(file))
+        {
+            state.equipped.insert(id.clone(), file.clone());
+        }
+    }
+    save_state(settings_path, &state)
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -607,5 +714,38 @@ mod tests {
         assert_eq!(config, original);
         let parent = settings.parent().unwrap().to_path_buf();
         let _ = fs::remove_dir_all(parent);
+    }
+    #[test]
+    fn snapshot_and_restore_lua_customizations() {
+        let dir =
+            std::env::temp_dir().join(format!("paperpc-custom-snapshot-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let settings = dir.join("settings.json");
+        let body = "return { widget_options = { notchtiva = { search_text = '#abc' } } }";
+        let ext_dir = customizations_root(&settings).join("notchtiva");
+        fs::create_dir_all(&ext_dir).unwrap();
+        fs::write(ext_dir.join("custom-01.lua"), body).unwrap();
+        set_equipped(&settings, "notchtiva", Some("custom-01.lua")).unwrap();
+        let snapshot = snapshot(&settings);
+        assert_eq!(
+            snapshot.equipped.get("notchtiva").map(String::as_str),
+            Some("custom-01.lua")
+        );
+        assert_eq!(snapshot.files["notchtiva"]["custom-01.lua"], body);
+
+        let other = dir.join("other").join("settings.json");
+        fs::create_dir_all(other.parent().unwrap()).unwrap();
+        restore_snapshot(&other, &snapshot).unwrap();
+        assert_eq!(
+            fs::read_to_string(customizations_root(&other).join("notchtiva/custom-01.lua"))
+                .unwrap(),
+            body
+        );
+        assert_eq!(
+            equipped(&other, "notchtiva").as_deref(),
+            Some("custom-01.lua")
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 }

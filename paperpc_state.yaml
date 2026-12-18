@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 83
+current_turn: 84
 branch: liquid-glass-ui
 
 status:
@@ -44,6 +44,9 @@ status:
     - "Secção **Modificações** nas Definições com opt-in explícito: `modifications_acknowledged` + `modifications_enabled` (ambos false por omissão; ativar exige aceitar o aviso de risco; retirar o acknowledgement desliga a opção); desbloqueia o motor nativo de hooking/DLL injection da PaperPC."
     - "**config.lua por mod e editor integrado**: cada mod de hooks pode ter `config.lua` no mesmo diretório de `mod.lua`; o motor executa-o depois do script do mod com `settings`, `engine.log`, `engine.hook_function` e `engine.resolve_symbol`. A página Mods tem Editar Lua/Guardar com validação de sintaxe (`paperpc_mod_engine::check_lua_syntax`, mlua) e template gerado quando ainda não existe ficheiro."
     - "**Fallback em segundo plano reforçado**: segunda instância escreve pedidos em `%APPDATA%\PaperPC\control-requests` (`show`/`quit`) que a instância com a UI consome; se nem ativar a janela nem escrever o pedido funcionar, abre o diálogo Win32 nativo com Abrir interface / Terminar / Cancelar e checkboxes de componentes."
+    - "**Wallpaper visível (WorkerW filho do Progman)**: em Windows 11 recente o WorkerW de fundo é filho do `Progman` (por baixo do `SHELLDLL_DefView`); `desktop_wallpaper_parent` passa a preferi-lo antes do WorkerW top-level/fallback, corrigindo o wallpaper que não aparecia nem em Set wallpaper nem no arranque de perfil (validado com captura de ecrã em Win+D)."
+    - "**Perfis guardam Lua**: `ProfileMods` inclui `lua: ProfileLua` com snapshot de `customizations/` + `customizations.json` (plugins/widgets) e scripts/config.lua dos mods (`mods/`), restaurado ao ativar perfil, ao importar `.ppc` e no arranque do perfil ativo antes de aplicar mods/widgets/plugins; `ProfileData`/`.ppc` continuam a guardar configuração completa e perfil com mods ativos mantém relançamento elevado (UAC) no arranque."
+    - "**UI Wallpaper**: adicionados botões de descodificação `auto`, `sync` e `sync 0ms` no painel de opções do wallpaper."
     - "**Win+D / pausa do wallpaper**: `collect_visibility_with_pause` passou a usar regras puras testáveis (`is_shell_overlay_class`, `foreground_covers_monitor`, `wallpaper_hidden`): ignora foreground de shell overlay (`Progman`, `WorkerW`, `SHELLDLL_DefView`, `SysListView32`, `XamlExplorerHostIslandWindow`, `Windows.UI.Core.CoreWindow`, `MultitaskingViewFrame`), janelas invisíveis ou minimizadas; presença do wallpaper exige `IsWindowVisible(hwnd)` e, se filho, parent válido e visível, recriando a janela via `desktop_wallpaper_parent()` quando o parent desaparece. Otimizações: `place_at_bottom` só em criação/eventos de z-order + verificação lenta de 1 s e sem `SWP_SHOWWINDOW`, pausa dorme 300 ms sem `prepare`/`place_at_bottom` por tick, cache de energia de 1 s, removido `ShowWindow` forçado em `WM_SIZE`/`SIZE_MINIMIZED`, imagens estáticas com dirty flag/500 ms e `render_at` ignora frames repetidos."
     - "**Repositório e website**: `docs/index.html` atualizado com o novo texto do hero; `AGENTS.md`, `TODOS_PRINCIPIOS.md`, `docs/decisions/*` e `docs/branches/*` deixaram de estar versionados no GitHub (removidos do índice com `git rm --cached`, mantendo as cópias locais e ignorados no `.gitignore`). Builder corrigido: os ZIPs source e portable deixam de incluir `docs/` e passam a conter apenas `examples/` mais os ficheiros `Tool Website.txt` e `Tool Docs Website.txt` com os links do site e da documentação."
     - "**Wallpaper invisível corrigido**: a janela do wallpaper passa a ser criada com `WS_CHILD` diretamente no parent do desktop (em vez de `WS_POPUP` + `SetParent`, que só mudava o owner e a deixava top-level atrás do shell); o parent `WorkerW` só é aceite se estiver visível (ignora os muitos `WorkerW` ocultos de outras apps) e, em Windows 11 24H2 sem `WorkerW` de fundo, usa `Progman` como fallback, continuando atrás de ícones/taskbar/widgets/plugins e visível em Win+D, com input bloqueado. O `0x052C` só é enviado ao `Progman` quando não existe WorkerW visível (evita piscar/travar o shell)."
@@ -138,12 +141,14 @@ known_issues:
   - "A PaperPC não executa C++ arbitrário de mods Windhawk; traduz apenas o subconjunto suportado para Lua/YAML (metadados, definições e guardas booleanas simples). A página Mods e o motor nativo não foram validados manualmente com processos reais do sistema (Explorer/taskbar); o smoke de injeção foi validado com um fixture próprio."
   - "BACKLOG próximo update (UI/CPU): quando a interface principal é fechada/escondida, o consumo de CPU sobe cerca de 3-5%; otimizar a UI da ferramenta (repaints/animações/loops de fundo) e validar com medição antes/depois."
 last_change:
-  summary: "Corrigida a pausa/retoma do wallpaper em Win+D (deteção de shell overlays, visibilidade do parent e recriação) e aplicadas otimizações de loop (z-order, pausa 300 ms, cache de energia, imagens estáticas com dirty flag, render_at sem frames repetidos)."
+  summary: "Corrigido wallpaper invisível (WorkerW filho do Progman), perfis passam a guardar e restaurar alterações Lua de plugins/widgets/mods (e no .ppc), e adicionados botões decode auto/sync/sync 0ms na UI."
   files:
     - "crates/paperpc-platform-windows/src/window.rs"
-    - "apps/paperpc/src/wallpaper.rs"
-    - "crates/paperpc-renderer-gpu/src/gpu.rs"
+    - "apps/paperpc/src/ui.rs"
+    - "apps/paperpc/src/customizations.rs"
+    - "apps/paperpc/src/paperpc_mods.rs"
+    - "apps/paperpc/src/profiles.rs"
     - "paperpc_state.yaml"
-  tests: "`cargo fmt --all -- --check`; `cargo test --workspace` verde (paperpc 89, platform-windows 42, mod-engine 11, notchtiva 9, etc.). Novos testes: shell overlay não pausa, fullscreen real pausa, parent invisível/ausente marca Hidden."
-  limitations: "A validação visual manual (Win+D, voltar ao desktop, Win+D de novo, Alt+Tab, maximizada/minimizada) fica para confirmação na máquina; no ambiente de diagnóstico o Win+D pôs `Progman` em primeiro plano e não ocorreu Fullscreen."
-  next_prompt: "Confirmar manualmente Win+D/Alt+Tab/maximizada/minimizada e que o wallpaper retoma sem interação; manter o backlog de otimização de CPU da UI quando a janela principal está fechada."
+  tests: "`cargo fmt --all -- --check`; `cargo test --workspace` verde (paperpc 92, platform-windows 42, etc.); validado com captura de ecrã que o wallpaper (magenta) aparece em Win+D."
+  limitations: "Confirmar manualmente o perfil equipa com wallpaper/vídeo+som e mods ativos após UAC; perfis antigos sem snapshot Lua têm de ser recriados uma vez para guardar os ficheiros Lua atuais."
+  next_prompt: "Validar perfil equipa no arranque (wallpaper + vídeo/som + UAC + mods/widgets/plugins), alterações Lua guardadas/restauradas ao trocar de perfil e botões auto/sync/sync 0ms."

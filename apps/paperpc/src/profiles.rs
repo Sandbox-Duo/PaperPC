@@ -16,6 +16,7 @@
 //! `zip` está ligada apenas com a feature `deflate` (sem `aes-crypto`), pelo
 //! que o `.ppc` é exportado **sem** encriptação. Não bloqueia a entrega.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Cursor, Read, Seek, Write};
 
@@ -26,6 +27,8 @@ use paperpc_config::Config;
 use serde::{Deserialize, Serialize};
 
 use crate::app_settings::AppSettings;
+use crate::customizations::{self, CustomizationSnapshot};
+use crate::paperpc_mods;
 use crate::wallpaper_library::WallpaperLibrary;
 
 pub const PROFILE_SCHEMA: u32 = 1;
@@ -144,12 +147,52 @@ impl Default for ProfileIndex {
     }
 }
 
+/// Alterações Lua guardadas num perfil: personalizações de plugins/widgets
+/// (`customizations/`) e scripts/config.lua dos mods (`mods/`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileLua {
+    #[serde(default)]
+    pub customizations: Option<CustomizationSnapshot>,
+    #[serde(default)]
+    pub mod_scripts: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+impl ProfileLua {
+    /// Recolhe o estado Lua atual da aplicação.
+    pub fn capture(settings_path: &Path) -> Self {
+        let snapshot = customizations::snapshot(settings_path);
+        let mod_scripts = paperpc_mods::snapshot_lua_scripts(settings_path);
+        Self {
+            customizations: (!snapshot.is_empty()).then_some(snapshot),
+            mod_scripts,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.customizations
+            .as_ref()
+            .is_none_or(CustomizationSnapshot::is_empty)
+            && self.mod_scripts.is_empty()
+    }
+
+    /// Restaura os ficheiros Lua e as escolhas equipadas.
+    pub fn restore(&self, settings_path: &Path) -> Result<(), String> {
+        if let Some(snapshot) = &self.customizations {
+            customizations::restore_snapshot(settings_path, snapshot)?;
+        }
+        paperpc_mods::restore_lua_scripts(settings_path, &self.mod_scripts)?;
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProfileMods {
     #[serde(default)]
     pub active_builtin_theme: Option<String>,
     #[serde(default)]
     pub active_mod: Option<String>,
+    #[serde(default)]
+    pub lua: Option<ProfileLua>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1223,6 +1266,7 @@ mod tests {
             mods: Some(ProfileMods {
                 active_builtin_theme: Some("FluentGlass".to_owned()),
                 active_mod: None,
+                lua: None,
             }),
         }
     }
@@ -1583,5 +1627,54 @@ mod tests {
     fn default_export_path_is_sanitized() {
         assert!(default_export_path("Casa").ends_with("Casa.ppc"));
         assert!(default_export_path("../evil").ends_with("paperpc-profile.ppc"));
+    }
+    #[test]
+    fn profile_roundtrips_lua_customizations_and_mod_scripts() {
+        let settings = temp_settings_path("lua-profile").join("settings.json");
+        let dir = settings.parent().unwrap();
+        fs::create_dir_all(dir.join("customizations/notchtiva")).unwrap();
+        fs::write(
+            dir.join("customizations/notchtiva/custom-01.lua"),
+            "return { widget_options = { notchtiva = { scale_percent = 130 } } }",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("customizations.json"),
+            r#"{"schema":1,"equipped":{"notchtiva":"custom-01.lua"}}"#,
+        )
+        .unwrap();
+        fs::create_dir_all(dir.join("mods/demo")).unwrap();
+        fs::write(dir.join("mods/demo/config.lua"), "settings.demo = true\n").unwrap();
+
+        let lua = ProfileLua::capture(&settings);
+        assert!(lua.customizations.is_some());
+        assert!(lua.mod_scripts.contains_key("demo"));
+        let mut data = sample_data();
+        data.mods = Some(ProfileMods {
+            active_builtin_theme: None,
+            active_mod: None,
+            lua: Some(lua),
+        });
+        create(&settings, "Com Lua", &data).unwrap();
+        let loaded = load(&settings, "Com Lua").unwrap();
+        let lua = loaded.mods.unwrap().lua.unwrap();
+        assert!(lua
+            .customizations
+            .as_ref()
+            .unwrap()
+            .equipped
+            .get("notchtiva")
+            .is_some_and(|file| file == "custom-01.lua"));
+
+        let target = temp_settings_path("lua-profile-target").join("settings.json");
+        lua.restore(&target).unwrap();
+        let target_dir = target.parent().unwrap();
+        assert!(target_dir
+            .join("customizations/notchtiva/custom-01.lua")
+            .is_file());
+        assert!(target_dir.join("mods/demo/config.lua").is_file());
+        assert!(fs::read_to_string(target_dir.join("customizations.json"))
+            .unwrap()
+            .contains("custom-01.lua"));
     }
 }

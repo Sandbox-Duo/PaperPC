@@ -11,6 +11,7 @@
 //! `modifications_enabled` e injeta o motor apenas nos processos alvo em
 //! execução.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -943,6 +944,102 @@ pub fn read_manifest(entry: &PaperpcModEntry) -> Result<String, String> {
         .map_err(|error| format!("não foi possível ler '{}': {error}", path.display()))
 }
 
+/// Recolhe os ficheiros Lua de cada mod instalado (ex.: `config.lua`).
+pub fn snapshot_lua_scripts(settings_path: &Path) -> BTreeMap<String, BTreeMap<String, String>> {
+    let root = mods_root(settings_path);
+    let mut result: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    let Ok(entries) = fs::read_dir(&root) else {
+        return result;
+    };
+    for entry in entries.flatten() {
+        let Some(id) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        if validate_id(&id).is_err() || !entry.path().is_dir() {
+            continue;
+        }
+        let mut scripts = BTreeMap::new();
+        collect_lua_scripts(&entry.path(), &entry.path(), &mut scripts);
+        if !scripts.is_empty() {
+            result.insert(id, scripts);
+        }
+    }
+    result
+}
+
+fn collect_lua_scripts(root: &Path, directory: &Path, out: &mut BTreeMap<String, String>) {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if path.is_dir() {
+            if name.starts_with('.') {
+                continue;
+            }
+            collect_lua_scripts(root, &path, out);
+        } else if path.is_file() && name.to_ascii_lowercase().ends_with(".lua") {
+            let Ok(relative) = path.strip_prefix(root) else {
+                continue;
+            };
+            let relative = relative.to_string_lossy().replace('\\', "/");
+            if relative.contains("..") || relative.starts_with('/') {
+                continue;
+            }
+            if let Ok(text) = fs::read_to_string(&path) {
+                if text.len() <= 2 * 1024 * 1024 {
+                    out.insert(relative, text);
+                }
+            }
+        }
+    }
+}
+
+/// Restaura os ficheiros Lua dos mods guardados num perfil.
+pub fn restore_lua_scripts(
+    settings_path: &Path,
+    scripts: &BTreeMap<String, BTreeMap<String, String>>,
+) -> Result<usize, String> {
+    let root = mods_root(settings_path);
+    let mut restored = 0usize;
+    let mut state = load(settings_path);
+    for (id, files) in scripts {
+        validate_id(id)?;
+        let directory = root.join(id);
+        for (relative, source) in files {
+            if relative.contains("..")
+                || relative.contains('\\')
+                || relative.starts_with('/')
+                || !relative.to_ascii_lowercase().ends_with(".lua")
+            {
+                return Err(format!("script Lua inválido no perfil: '{relative}'"));
+            }
+            let target = directory.join(relative);
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent).map_err(|error| {
+                    format!("não foi possível criar '{}': {error}", parent.display())
+                })?;
+            }
+            fs::write(&target, source.as_bytes()).map_err(|error| {
+                format!("não foi possível restaurar '{}': {error}", target.display())
+            })?;
+            if relative == "config.lua" {
+                if let Some(entry) = state.entries.iter_mut().find(|entry| entry.id == *id) {
+                    entry.config_lua_path = Some(target.clone());
+                }
+            }
+            restored += 1;
+        }
+    }
+    if restored > 0 {
+        save(settings_path, &state)?;
+    }
+    Ok(restored)
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -1177,5 +1274,32 @@ BOOL Wh_ModInit() {
         let yaml = temp.write("theme.yaml", b"foo: bar\n");
         let error = import_file(&temp.settings(), &yaml).unwrap_err();
         assert!(error.contains("não suportado"));
+    }
+    #[test]
+    fn snapshot_and_restore_mod_lua_scripts() {
+        let temp = TempDir::new("mod-lua-snapshot");
+        let path = temp.write("block-open.wh.cpp", WH_CPP.as_bytes());
+        import_file(&temp.settings(), &path).unwrap();
+        save_config_lua(&temp.settings(), "wh-block-open", "settings.x = 7\n").unwrap();
+        let snapshot = snapshot_lua_scripts(&temp.settings());
+        let scripts = snapshot.get("wh-block-open").expect("scripts do mod");
+        assert!(scripts.values().any(|text| text.contains("settings.x = 7")));
+
+        let other = TempDir::new("mod-lua-restore");
+        let path = other.write("block-open.wh.cpp", WH_CPP.as_bytes());
+        import_file(&other.settings(), &path).unwrap();
+        let restored = restore_lua_scripts(&other.settings(), &snapshot).unwrap();
+        assert!(restored >= 1);
+        let state = load(&other.settings());
+        let entry = state
+            .entries
+            .iter()
+            .find(|entry| entry.id == "wh-block-open")
+            .unwrap();
+        assert!(entry
+            .config_lua_path
+            .as_ref()
+            .is_some_and(|path| path.is_file()));
+        assert!(read_or_template_config_lua(entry).contains("settings.x = 7"));
     }
 }

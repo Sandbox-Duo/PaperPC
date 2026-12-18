@@ -26,8 +26,8 @@ use crate::wallpaper_library::{
 use eframe::egui::{self, Align, Color32, CornerRadius, Layout, RichText, Stroke, Vec2, Visuals};
 use paperpc_config::{
     store::{ConfigStore, ExtensionKind},
-    ActiveList, Config, ImageConfig, ImageFit, Theme, ThemeMode, WallpaperConfig, WallpaperGpu,
-    WallpaperPlacement, WallpaperQuality, WALLPAPER_EFFECTS,
+    ActiveList, Config, ImageConfig, ImageFit, Theme, ThemeMode, WallpaperConfig, WallpaperDecode,
+    WallpaperGpu, WallpaperPlacement, WallpaperQuality, WALLPAPER_EFFECTS,
 };
 use paperpc_platform_windows::video::Mp4Decoder;
 use paperpc_platform_windows::window::monitors;
@@ -828,6 +828,12 @@ impl SettingsApp {
             }
             1 => {
                 if let Some(mods) = self.startup_profile_mods.clone() {
+                    if let Some(lua) = mods.lua.as_ref() {
+                        if let Err(error) = lua.restore(&self.settings_path) {
+                            self.notice = Some(format!("Lua do perfil: {error}"));
+                        }
+                        self.mods_state = paperpc_mods::load(&self.settings_path);
+                    }
                     self.start_profile_mods_job(mods);
                 }
             }
@@ -2600,6 +2606,41 @@ impl SettingsApp {
                     });
                 }
             }
+            ui.add_space(4.0);
+            ui.label(if en { "Decode" } else { "Descodificação" });
+            ui.horizontal(|ui| {
+                for decode in [
+                    WallpaperDecode::Auto,
+                    WallpaperDecode::Sync,
+                    WallpaperDecode::SyncZero,
+                ] {
+                    let hint = match decode {
+                        WallpaperDecode::Auto => {
+                            if en {
+                                "Decodes ahead and keeps frames buffered."
+                            } else {
+                                "Descodifica com antecedência e mantém frames em buffer."
+                            }
+                        }
+                        WallpaperDecode::Sync => {
+                            if en {
+                                "Decodes on demand; small delay, saves RAM."
+                            } else {
+                                "Descodifica a pedido; pequeno atraso, poupa RAM."
+                            }
+                        }
+                        WallpaperDecode::SyncZero => {
+                            if en {
+                                "Pre-decodes the next frame (one-frame cache, 0 ms extra)."
+                            } else {
+                                "Pré-descodifica o frame seguinte (cache de 1 frame, 0 ms extra)."
+                            }
+                        }
+                    };
+                    ui.selectable_value(&mut wp.decode, decode, decode_label(decode))
+                        .on_hover_text(hint);
+                }
+            });
             ui.add_space(4.0);
             ui.label(if en {
                 "Shader effect"
@@ -4592,6 +4633,7 @@ impl SettingsApp {
             mods: Some(profiles::ProfileMods {
                 active_builtin_theme: self.mods_state.active_builtin_theme.clone(),
                 active_mod: self.mods_state.active_mod.clone(),
+                lua: Some(profiles::ProfileLua::capture(&self.settings_path)),
             }),
         };
         match profiles::create(&self.settings_path, &name, &data) {
@@ -4611,6 +4653,13 @@ impl SettingsApp {
                 return;
             }
         };
+        if let Some(lua) = data.mods.as_ref().and_then(|mods| mods.lua.as_ref()) {
+            if let Err(error) = lua.restore(&self.settings_path) {
+                self.notice = Some(format!("Lua do perfil: {error}"));
+                return;
+            }
+            self.mods_state = paperpc_mods::load(&self.settings_path);
+        }
         if let Some(config) = data.config {
             self.apply_config(config, "");
         }
@@ -4731,6 +4780,7 @@ impl SettingsApp {
         let mods = profiles::ProfileMods {
             active_builtin_theme: self.mods_state.active_builtin_theme.clone(),
             active_mod: self.mods_state.active_mod.clone(),
+            lua: Some(profiles::ProfileLua::capture(&self.settings_path)),
         };
         let config = self.current_config();
         match profiles::export_ppc_with_options(
@@ -4812,6 +4862,12 @@ impl SettingsApp {
             self.save_wallpaper_library();
         }
         if let Some(mods) = archive.mods.clone() {
+            if let Some(lua) = mods.lua.as_ref() {
+                if let Err(error) = lua.restore(&self.settings_path) {
+                    self.notice = Some(format!("Lua do perfil: {error}"));
+                }
+                self.mods_state = paperpc_mods::load(&self.settings_path);
+            }
             self.apply_profile_mods(&mods, true);
         }
         self.notice = Some(format!(
@@ -6928,6 +6984,14 @@ fn display_label(display: &str, monitor_count: usize, en: bool) -> String {
         format!("Display {display}")
     } else {
         format!("Ecrã {display}")
+    }
+}
+
+fn decode_label(decode: WallpaperDecode) -> &'static str {
+    match decode {
+        WallpaperDecode::Auto => "auto",
+        WallpaperDecode::Sync => "sync",
+        WallpaperDecode::SyncZero => "sync 0ms",
     }
 }
 
