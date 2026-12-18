@@ -21,6 +21,8 @@ use paperpc_renderer::uv;
 use paperpc_renderer_gpu::GpuRenderer;
 
 mod app_settings;
+#[allow(dead_code)]
+mod benchmark;
 mod control_request;
 mod customizations;
 mod discord_rpc;

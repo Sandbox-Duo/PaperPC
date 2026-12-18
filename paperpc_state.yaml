@@ -1,6 +1,6 @@
 project: PaperPC
 version: 1.0.0-beta.10
-current_turn: 87
+current_turn: 88
 branch: liquid-glass-ui
 
 status:
@@ -45,6 +45,7 @@ status:
     - "Secção **Modificações** nas Definições com opt-in explícito: `modifications_acknowledged` + `modifications_enabled` (ambos false por omissão; ativar exige aceitar o aviso de risco; retirar o acknowledgement desliga a opção); desbloqueia o motor nativo de hooking/DLL injection da PaperPC."
     - "**config.lua por mod e editor integrado**: cada mod de hooks pode ter `config.lua` no mesmo diretório de `mod.lua`; o motor executa-o depois do script do mod com `settings`, `engine.log`, `engine.hook_function` e `engine.resolve_symbol`. A página Mods tem Editar Lua/Guardar com validação de sintaxe (`paperpc_mod_engine::check_lua_syntax`, mlua) e template gerado quando ainda não existe ficheiro."
     - "**Fallback em segundo plano reforçado**: segunda instância escreve pedidos em `%APPDATA%\PaperPC\control-requests` (`show`/`quit`) que a instância com a UI consome; se nem ativar a janela nem escrever o pedido funcionar, abre o diálogo Win32 nativo com Abrir interface / Terminar / Cancelar e checkboxes de componentes."
+    - "**Cobertura parcial + benchmark + fix hooking**: `coverage.rs` com `subtract`/`visible_regions`/`area`/`covering_rects` (Win32 DWM, ignora WS_EX_LAYERED/TOOLWINDOW/cloaked/minimizadas e o próprio wallpaper); worker recalcula cobertura a cada 100 ms, pausa total se vazia, redesena regiões recém-expostas; `GpuRenderer::render_regions` com textura persistente + scissor + copy para superfície (fallback sem COPY_DST); `WallpaperConfig/Lua/estado/WallpaperOptions.taskbar_transparent` e checkbox UI; `benchmark.rs` com `DecodeMode`, `BenchResult::score`, `best_mode`, cache key SHA-256 e testes. Corrigido hooking: ativar mod com hooking sem processo alvo em execução já não falha; `LaunchReport.pids`, watcher de 2 s injeta em processos novos via `launch_hook_mod_skip` e pára ao desativar/remover/stop_all."
     - "**UI limpa + cards de mods compactos**: removidos cabeçalhos/subtítulos redundantes em Wallpapers, Início, Mods e Perfis (incluindo o separador/título pequeno de Perfis); aviso de risco de mods só aparece com modificações desativadas; cards do catálogo mostram nome (categoria), id/versão/autor, descrição curta, utilizadores + avaliação em estrelas, datas e GitHub, com botões Detalhes/Instalar/Ativar (restantes metadados nos Detalhes)."
     - "**Motor expandido para mods Windhawk**: YAML de definições com block scalars (`|`/`>-`), flow lists (`[...]`), listas aninhadas (`- - target`); tradutor aceita `Wh_SetFunctionHookT`, metadados github/homepage/architecture/compilerOptions, regista `windhawk_apis` no manifesto e avisa APIs não suportadas; hook host expõe `wh_*` em Lua (settings string/int/bool, storage get/set/delete, log, storage path, apply hook operations). O exemplo `exemplo_mod.txt` (Windows 11 Settings Styler) passou a ser traduzido: 4 hooks, `SystemSettings.exe`, definições `theme/controlStyles/styleConstants/themeResourceVariables`, tradução parcial. Análise dos 837 `.wh.cpp` de referência concluída (top APIs: Wh_Log, Wh_GetIntSetting, Wh_ModInit/Uninit, Wh_GetStringSetting, Wh_FreeStringSetting, Wh_SetFunctionHook, Wh_ModSettingsChanged, Wh_Set/GetIntValue, Wh_ModAfterInit)."
     - "**Rework UI/UX + Detalhes de Mods**: design system centralizado (`Palette` dark/light, `Typography`, `Radii`, `Spacing`), remoção de `UI_DARK`, navegação com tabs medidas por galley/underline accent, dashboard na Home, wallpapers com thumbnails assíncronas (`PendingPreview` + worker), grelha adaptativa 158x138, scrim/badges e i18n; Mods com aviso de risco, filtros avançados colapsados e confirmação explícita; Perfis com cards e password condicional; Configuração com feedback Guardado. Nova vista de Detalhes do mod (`CatalogModDetail`, `ModDetailTab`, cache em memória, fetch assíncrono do `.wh.cpp`/README/definições/versões, markdown egui, imagens HTTPS assíncronas com lightbox, fallback offline/retry, CTA com confirmação e aviso de tradução parcial). `net.rs` ganhou `https_request_bytes`; `UPDATE.md` atualizado."
@@ -145,11 +146,23 @@ known_issues:
   - "A PaperPC não executa C++ arbitrário de mods Windhawk; traduz apenas o subconjunto suportado para Lua/YAML (metadados, definições e guardas booleanas simples). A página Mods e o motor nativo não foram validados manualmente com processos reais do sistema (Explorer/taskbar); o smoke de injeção foi validado com um fixture próprio."
   - "BACKLOG próximo update (UI/CPU): quando a interface principal é fechada/escondida, o consumo de CPU sobe cerca de 3-5%; otimizar a UI da ferramenta (repaints/animações/loops de fundo) e validar com medição antes/depois."
 last_change:
-  summary: "Removidos textos redundantes das páginas Wallpapers/Início/Mods/Perfis, aviso de risco condicional e cards de mods simplificados com avaliação em estrelas."
+  summary: "Cobertura parcial do wallpaper (regiões visíveis + scissor/textura persistente), opção taskbar_transparent, benchmark de modos e correção da ativação/watcher de mods com hooking."
   files:
+    - "crates/paperpc-platform-windows/src/coverage.rs"
+    - "crates/paperpc-platform-windows/src/lib.rs"
+    - "crates/paperpc-platform-windows/Cargo.toml"
+    - "crates/paperpc-renderer-gpu/src/gpu.rs"
+    - "crates/paperpc-config/src/lib.rs"
+    - "crates/paperpc-config/src/store.rs"
+    - "crates/paperpc-mod-engine/src/runtime.rs"
+    - "crates/paperpc-mod-engine/src/lib.rs"
+    - "apps/paperpc/src/wallpaper.rs"
     - "apps/paperpc/src/ui.rs"
+    - "apps/paperpc/src/benchmark.rs"
+    - "apps/paperpc/src/main.rs"
+    - "apps/paperpc/src/paperpc_mods.rs"
     - "UPDATE.md"
     - "paperpc_state.yaml"
-  tests: "`cargo fmt --all -- --check`; `cargo test --workspace` verde."
-  limitations: "Validação visual manual dos cards em 3 colunas (estrelas, GitHub e botões) pendente; restantes metadados ficam na vista de Detalhes."
-  next_prompt: "Validar visualmente os cards de mods e remoções de texto em PT/EN; continuar polimento de UI."
+  tests: "`cargo fmt --all -- --check`; `cargo test --workspace` verde (paperpc 97, platform-windows 50 com testes de coverage, benchmark 4, etc.)."
+  limitations: "Benchmark real em ficheiros H.264/HEVC não foi executado (sem amostras); coverage ignora WS_EX_LAYERED e usa fallback de desenho completo se a superfície não suportar COPY_DST; vídeo continua a descodificar o frame completo."
+  next_prompt: "Validar manualmente Win+D, janela a cobrir metade do ecrã, maximizada, barra transparente e benchmark com vídeos H.264/HEVC reais."

@@ -110,6 +110,7 @@ pub struct GpuRenderer<'window> {
     fallback_bind_group: BindGroup,
     config: SurfaceConfiguration,
     last_render: Option<(UvTransform, f32)>,
+    persistent: Option<Texture>,
 }
 
 impl<'window> GpuRenderer<'window> {
@@ -163,8 +164,18 @@ impl<'window> GpuRenderer<'window> {
         let mut config = surface
             .get_default_config(&adapter, width.max(1), height.max(1))
             .ok_or_else(|| "superfície incompatível com o adaptador".to_owned())?;
-        config.usage = TextureUsages::RENDER_ATTACHMENT;
+        let capabilities = surface.get_capabilities(&adapter);
+        let copy_dst_supported = capabilities.usages.contains(TextureUsages::COPY_DST);
+        config.usage = TextureUsages::RENDER_ATTACHMENT
+            | if copy_dst_supported {
+                TextureUsages::COPY_DST
+            } else {
+                TextureUsages::empty()
+            };
         surface.configure(&device, &config);
+        let persistent = copy_dst_supported.then(|| {
+            create_persistent_texture(&device, config.width, config.height, config.format)
+        });
 
         let shader = device.create_shader_module(ShaderModuleDescriptor {
             label: Some("paperpc-wallpaper.wgsl"),
@@ -296,6 +307,7 @@ impl<'window> GpuRenderer<'window> {
             fallback_bind_group,
             config,
             last_render: None,
+            persistent,
         })
     }
 
@@ -320,6 +332,15 @@ impl<'window> GpuRenderer<'window> {
         self.config.width = width;
         self.config.height = height;
         self.surface.configure(&self.device, &self.config);
+        if self.persistent.is_some() {
+            self.persistent = Some(create_persistent_texture(
+                &self.device,
+                width,
+                height,
+                self.config.format,
+            ));
+        }
+        self.last_render = None;
     }
 
     /// Carrega a imagem para uma textura RGBA8 e cria o `bind_group`.
@@ -413,19 +434,30 @@ impl<'window> GpuRenderer<'window> {
     }
 
     /// Desenha um frame com a transformação UV escolhida.
-    ///
-    /// `Lost`/`Outdated` reconfigura a superfície e tenta apresentar de novo
-    /// no mesmo frame; se a segunda tentativa falhar, o erro é devolvido e
-    /// registado pelo ciclo. Sem textura carregada o fallback é apresentado
-    /// apenas como indicador visível, mas a chamada devolve erro para que uma
-    /// falha de carregamento nunca conte como sucesso.
     pub fn render(&mut self, transform: UvTransform) -> Result<(), String> {
         self.render_at(transform, 0.0)
     }
 
     /// Desenha um frame com tempo (segundos) para efeitos animados WGSL.
     pub fn render_at(&mut self, transform: UvTransform, time: f32) -> Result<(), String> {
+        let full = [(0, 0, self.config.width.max(1), self.config.height.max(1))];
+        self.render_regions(transform, time, &full)
+    }
+
+    /// Desenha apenas as regiões visíveis indicadas `(x, y, largura, altura)`
+    /// numa textura persistente e copia o resultado para a superfície. As
+    /// partes tapadas mantêm o último conteúdo; sem `COPY_DST` na superfície
+    /// faz fallback para o desenho completo.
+    pub fn render_regions(
+        &mut self,
+        transform: UvTransform,
+        time: f32,
+        regions: &[(u32, u32, u32, u32)],
+    ) -> Result<(), String> {
         if self.bind_group.is_some() && self.last_render == Some((transform, time)) {
+            return Ok(());
+        }
+        if regions.is_empty() {
             return Ok(());
         }
         let aspect = if self.config.height > 0 {
@@ -471,13 +503,57 @@ impl<'window> GpuRenderer<'window> {
             }
         };
         let loaded = self.bind_group.is_some();
-        let view = frame.texture.create_view(&TextureViewDescriptor::default());
         let mut encoder = self
             .device
             .create_command_encoder(&CommandEncoderDescriptor {
                 label: Some("paperpc-frame"),
             });
-        {
+        let (pipeline, bind_group) = match &self.bind_group {
+            Some(bind_group) => (&self.pipeline, bind_group),
+            None => (&self.fallback_pipeline, &self.fallback_bind_group),
+        };
+        if let Some(persistent) = &self.persistent {
+            let view = persistent.create_view(&TextureViewDescriptor::default());
+            {
+                let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                    label: Some("paperpc-partial"),
+                    color_attachments: &[Some(RenderPassColorAttachment {
+                        view: &view,
+                        resolve_target: None,
+                        depth_slice: None,
+                        ops: Operations {
+                            load: LoadOp::Load,
+                            store: StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, bind_group, &[]);
+                let max_w = self.config.width.max(1);
+                let max_h = self.config.height.max(1);
+                for &(x, y, w, h) in regions {
+                    let x = x.min(max_w - 1);
+                    let y = y.min(max_h - 1);
+                    let width = w.min(max_w - x).max(1);
+                    let height = h.min(max_h - y).max(1);
+                    pass.set_scissor_rect(x, y, width, height);
+                    pass.draw(0..3, 0..1);
+                }
+            }
+            encoder.copy_texture_to_texture(
+                persistent.as_image_copy(),
+                frame.texture.as_image_copy(),
+                Extent3d {
+                    width: self.config.width.max(1),
+                    height: self.config.height.max(1),
+                    depth_or_array_layers: 1,
+                },
+            );
+        } else {
+            let view = frame.texture.create_view(&TextureViewDescriptor::default());
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 label: Some("paperpc-pass"),
                 color_attachments: &[Some(RenderPassColorAttachment {
@@ -493,12 +569,6 @@ impl<'window> GpuRenderer<'window> {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            // Sem textura, o shader de gradiente mantém a superfície visível
-            // como indicador de erro; o resultado abaixo continua a ser erro.
-            let (pipeline, bind_group) = match &self.bind_group {
-                Some(bind_group) => (&self.pipeline, bind_group),
-                None => (&self.fallback_pipeline, &self.fallback_bind_group),
-            };
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, bind_group, &[]);
             pass.draw(0..3, 0..1);
@@ -512,6 +582,31 @@ impl<'window> GpuRenderer<'window> {
             Err("wallpaper não carregado: textura ausente; fallback apresentado".to_owned())
         }
     }
+}
+
+fn create_persistent_texture(
+    device: &Device,
+    width: u32,
+    height: u32,
+    format: TextureFormat,
+) -> Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("paperpc-persistent"),
+        size: Extent3d {
+            width: width.max(1),
+            height: height.max(1),
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format,
+        usage: TextureUsages::RENDER_ATTACHMENT
+            | TextureUsages::COPY_SRC
+            | TextureUsages::COPY_DST
+            | TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

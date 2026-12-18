@@ -154,7 +154,7 @@ impl ConfigStore {
             .map_err(|error| StoreError::new(format!("opções de wallpaper inválidas: {error}")))?;
 
         let mut text = format!(
-            "schema_version={}\ntheme.mode={}\nimage.fit={}\nwallpaper.display={}\nwallpaper.placement={}\nwallpaper.fps={}\nwallpaper.quality={}\nwallpaper.gpu={}\nwallpaper.sound={}\nwallpaper.volume={}\nwallpaper.effect={}\nwallpaper.decode={}\nwallpaper.prescale={}\n",
+            "schema_version={}\ntheme.mode={}\nimage.fit={}\nwallpaper.display={}\nwallpaper.placement={}\nwallpaper.fps={}\nwallpaper.quality={}\nwallpaper.gpu={}\nwallpaper.sound={}\nwallpaper.volume={}\nwallpaper.effect={}\nwallpaper.decode={}\nwallpaper.prescale={}\nwallpaper.taskbar_transparent={}\n",
             config.schema_version,
             config.theme.mode.as_str(),
             config.image.fit.as_str(),
@@ -167,7 +167,8 @@ impl ConfigStore {
             config.wallpaper.volume,
             config.wallpaper.effect,
             config.wallpaper.decode.as_str(),
-            config.wallpaper.prescale
+            config.wallpaper.prescale,
+            config.wallpaper.taskbar_transparent
         );
         if let Some(path) = &config.wallpaper.path {
             text.push_str("wallpaper.path=");
@@ -269,6 +270,7 @@ fn parse_snapshot(text: &str) -> Result<Config, StoreError> {
     let mut wallpaper_effect_seen = false;
     let mut wallpaper_decode_seen = false;
     let mut wallpaper_prescale_seen = false;
+    let mut wallpaper_taskbar_transparent_seen = false;
     let mut widgets: Vec<String> = Vec::new();
     let mut widget_options = WidgetOptions::new();
     let mut plugins: Vec<String> = Vec::new();
@@ -433,6 +435,19 @@ fn parse_snapshot(text: &str) -> Result<Config, StoreError> {
                 wallpaper.prescale = value.parse::<bool>().map_err(|_| {
                     StoreError::new(format!(
                         "wallpaper.prescale inválido no estado ativo: '{value}'"
+                    ))
+                })?;
+            }
+            "wallpaper.taskbar_transparent" => {
+                if wallpaper_taskbar_transparent_seen {
+                    return Err(StoreError::new(
+                        "wallpaper.taskbar_transparent duplicado no estado ativo",
+                    ));
+                }
+                wallpaper_taskbar_transparent_seen = true;
+                wallpaper.taskbar_transparent = value.parse::<bool>().map_err(|_| {
+                    StoreError::new(format!(
+                        "wallpaper.taskbar_transparent inválido no estado ativo: '{value}'"
                     ))
                 })?;
             }
@@ -626,6 +641,7 @@ mod tests {
                 effect: "vhs".to_owned(),
                 decode: WallpaperDecode::SyncZero,
                 prescale: true,
+                taskbar_transparent: true,
             },
             ..config(ThemeMode::Dark)
         };

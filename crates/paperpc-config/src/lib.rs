@@ -279,6 +279,9 @@ pub struct WallpaperConfig {
     /// Redimensiona frames/imagem para a resolução do monitor antes do upload
     /// (poupa GPU/VRAM em fontes 4K), sem alterar a resolução do Windows.
     pub prescale: bool,
+    /// Barra de tarefas transparente (mods): a faixa nunca conta como cobertura.
+    #[serde(default)]
+    pub taskbar_transparent: bool,
 }
 
 impl Default for WallpaperConfig {
@@ -295,6 +298,7 @@ impl Default for WallpaperConfig {
             effect: "none".to_owned(),
             decode: WallpaperDecode::Auto,
             prescale: false,
+            taskbar_transparent: false,
         }
     }
 }
@@ -755,6 +759,7 @@ fn parse_wallpaper_config(table: &mlua::Table) -> Result<WallpaperConfig, Config
             "effect",
             "decode",
             "prescale",
+            "taskbar_transparent",
         ],
     )?;
 
@@ -989,6 +994,20 @@ fn parse_wallpaper_config(table: &mlua::Table) -> Result<WallpaperConfig, Config
         other => {
             return Err(ConfigError::new(format!(
                 "wallpaper.prescale deve ser booleano (recebido {})",
+                type_name(&other)
+            )))
+        }
+    }
+
+    let taskbar_value = wallpaper_table
+        .get::<Value>("taskbar_transparent")
+        .map_err(|error| ConfigError::new(format!("wallpaper.taskbar_transparent: {error}")))?;
+    match taskbar_value {
+        Value::Nil => {}
+        Value::Boolean(value) => config.taskbar_transparent = value,
+        other => {
+            return Err(ConfigError::new(format!(
+                "wallpaper.taskbar_transparent deve ser booleano (recebido {})",
                 type_name(&other)
             )))
         }

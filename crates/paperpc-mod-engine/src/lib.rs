@@ -15,8 +15,9 @@ pub mod yaml;
 
 pub use lua_config::{check_lua_syntax, config_template};
 pub use runtime::{
-    builtin_taskbar_data_dir, find_host_dll, launch_hook_mod, launch_taskbar_theme,
-    settings_to_json, stop_hook_mod, stop_taskbar_theme, translated_settings_json, LaunchReport,
+    builtin_taskbar_data_dir, find_host_dll, launch_hook_mod, launch_hook_mod_skip,
+    launch_taskbar_theme, settings_to_json, stop_hook_mod, stop_taskbar_theme,
+    translated_settings_json, LaunchReport,
 };
 pub use taskbar_themes::{find_theme as find_taskbar_theme, TaskbarTheme, TASKBAR_THEMES};
 pub use windhawk::{scan_windhawk_apis, translate_windhawk_source, TranslatedHook, TranslatedMod};

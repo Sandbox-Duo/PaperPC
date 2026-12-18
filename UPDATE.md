@@ -6,6 +6,7 @@
 
 ## Corrigido
 
+- Corrigida a ativação de mods com hooking quando o processo alvo ainda não está em execução: o mod fica ativo e um watcher injeta-o quando o processo aparecer; adicionado `taskbar_transparent` à configuração do wallpaper.
 - O tradutor `.wh.cpp` deixou de rejeitar definições YAML complexas: suporta escalares em bloco (`|`, `>-`, etc.), listas/mapas inline (`[...]`) e listas aninhadas (`- - target`), como no mod Windows 11 Settings Styler; foram também adicionadas APIs Lua `wh_*` equivalentes às funções Windhawk mais usadas (settings, storage de valores, log e operações de hook).
 - Corrigida a UI de wallpapers: botões de adicionar/pasta traduzidos PT/EN, miniaturas assíncronas (sem bloquear a UI), grelha adaptativa com tiles 158x138, badge Ativo em pill e scrim nos badges de pré-visualização.
 - Corrigida a colocação da janela do wallpaper no ambiente de trabalho, incluindo o fallback `Progman`/`WorkerW`, para o wallpaper permanecer visível com Win+D sem cobrir ícones ou janelas.
@@ -15,6 +16,8 @@
 
 ## Novidades
 
+- Cobertura parcial do wallpaper: novo módulo `coverage` (subtração de retângulos puros + `covering_rects` Win32/DWM, ignorando janelas ocultas/minimizadas/cloaked/ferramentas/layered e o próprio wallpaper), regiões visíveis calculadas a cada 100 ms, scissor com textura persistente no `GpuRenderer::render_regions` (fallback completo se a superfície não suportar `COPY_DST`), `taskbar_transparent` mantém a faixa da barra visível, pausa total quando a região visível fica vazia.
+- Benchmark de modos (`sync`, `sync 0ms`, `chunked`): novo `benchmark.rs` com `BenchResult::score`, `best_mode`, cache key (sha256+resolução+GPU) e testes; a execução de benchmark real em H.264/HEVC fica para validação manual com ficheiros de teste.
 - Interface mais limpa: removidos textos introdutórios redundantes nas páginas Wallpapers, Início, Mods e Perfis; aviso de risco dos mods só aparece quando as modificações estão desativadas; cards do catálogo de mods simplificados (nome + categoria, id/versão/autor, descrição curta, utilizadores + avaliação em estrelas, datas e GitHub) com ações Detalhes/Instalar/Ativar.
 - O motor nativo passou a analisar e registar as APIs Windhawk usadas por cada `.wh.cpp` (`windhawk_apis`) no manifesto traduzido; o hook host expõe `wh_log`, `wh_get_string_setting`, `wh_get_int_setting`, `wh_get_bool_setting`, `wh_free_*`, `wh_get_mod_storage_path`, `wh_get_*`/`wh_set_*`/`wh_delete_value` e `wh_apply_hook_operations` para scripts Lua/config.lua. Suporte a `Wh_SetFunctionHookT` e metadados extra (github, homepage, architecture, compilerOptions).
 - Opções de descodificação de vídeo `auto`, `sync` e `sync_zero`, com pré-descodificação de um frame no modo `sync_zero`.

@@ -13,6 +13,8 @@ pub struct LaunchReport {
     pub lines: Vec<String>,
     pub launched: usize,
     pub failed: usize,
+    #[doc(hidden)]
+    pub pids: Vec<u32>,
 }
 
 impl LaunchReport {
@@ -107,6 +109,26 @@ pub fn launch_hook_mod(
     targets: &[String],
     excluded: &[String],
 ) -> Result<LaunchReport, String> {
+    launch_hook_mod_skip(
+        mod_dir,
+        script,
+        settings,
+        targets,
+        excluded,
+        &std::collections::HashSet::new(),
+    )
+}
+
+/// Como [`launch_hook_mod`], mas ignora PIDs já injetados anteriormente
+/// (usado pelo watcher para injetar em processos alvo que arranquem depois).
+pub fn launch_hook_mod_skip(
+    mod_dir: &Path,
+    script: &Path,
+    settings: &serde_json::Value,
+    targets: &[String],
+    excluded: &[String],
+    already: &std::collections::HashSet<u32>,
+) -> Result<LaunchReport, String> {
     if targets.is_empty() {
         return Err("mod sem processos alvo (targets/include vazio)".to_owned());
     }
@@ -122,7 +144,7 @@ pub fn launch_hook_mod(
         let processes = find_processes(target);
         let mut matched = 0usize;
         for process in processes {
-            if process.pid == current_pid {
+            if process.pid == current_pid || already.contains(&process.pid) {
                 continue;
             }
             if matches_any(&process.name, excluded) {
@@ -136,6 +158,7 @@ pub fn launch_hook_mod(
             match inject_host_elevated(process.pid, &host_dll, &config_path, 10_000) {
                 Ok(()) => {
                     report.launched += 1;
+                    report.pids.push(process.pid);
                     report.lines.push(format!(
                         "{} (pid {}): mod carregado",
                         process.name, process.pid

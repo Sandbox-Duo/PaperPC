@@ -2789,6 +2789,15 @@ impl SettingsApp {
                 }
             });
             ui.add_space(4.0);
+            ui.checkbox(
+                &mut wp.taskbar_transparent,
+                if en {
+                    "Transparent taskbar (keep wallpaper visible behind the taskbar)"
+                } else {
+                    "Barra de tarefas transparente (manter wallpaper visível atrás da barra)"
+                },
+            );
+            ui.add_space(4.0);
             ui.label(if en {
                 "Shader effect"
             } else {

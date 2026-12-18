@@ -87,6 +87,7 @@ pub struct WallpaperOptions {
     pub decode: WallpaperDecode,
     pub prescale: bool,
     pub hardware_acceleration: bool,
+    pub taskbar_transparent: bool,
 }
 
 impl Default for WallpaperOptions {
@@ -111,6 +112,7 @@ impl WallpaperOptions {
             decode: config.decode,
             prescale: config.prescale,
             hardware_acceleration,
+            taskbar_transparent: config.taskbar_transparent,
         }
     }
 
@@ -677,12 +679,21 @@ fn run_wallpaper_monitor(
             let image_dirty = std::cell::Cell::new(true);
             let last_image_size = std::cell::Cell::new((0u32, 0u32));
             let last_image_draw = std::cell::Cell::new(None::<Instant>);
+            let options_for_facts = Arc::clone(&options);
+            let last_cover_check = std::cell::Cell::new(
+                Instant::now()
+                    .checked_sub(Duration::from_millis(200))
+                    .unwrap_or_else(Instant::now),
+            );
+            let last_visible = std::cell::RefCell::new(vec![current_rect]);
             let mut was_paused = true;
             let mut prepare = |audio: &mut Option<VideoAudio>| -> Result<bool, String> {
                 let user_paused = paused.load(Ordering::Acquire);
                 let input = collect_visibility_with_pause(window.handle(), user_paused);
+                let coverage_empty = last_visible.borrow().is_empty();
                 let effective_paused = user_paused
-                    || matches!(input.presence, Presence::Hidden | Presence::Fullscreen);
+                    || matches!(input.presence, Presence::Hidden | Presence::Fullscreen)
+                    || coverage_empty;
                 if !effective_paused && was_paused {
                     image_dirty.set(true);
                 }
@@ -708,14 +719,47 @@ fn run_wallpaper_monitor(
                     MonitorChange::Moved { rect } | MonitorChange::Resized { rect, .. } => {
                         window.fit_to_monitor(rect)?;
                         current_rect_cell.set(rect);
+                        *last_visible.borrow_mut() = vec![rect];
+                        last_cover_check.set(
+                            Instant::now()
+                                .checked_sub(Duration::from_millis(200))
+                                .unwrap_or_else(Instant::now),
+                        );
                         image_dirty.set(true);
                         Ok(true)
                     }
                 }
             };
-            let facts = {
-                let paused = Arc::clone(&paused);
-                move |hwnd| collect_visibility_with_pause(hwnd, paused.load(Ordering::Acquire))
+            let facts = |hwnd| {
+                let mut input = collect_visibility_with_pause(hwnd, paused.load(Ordering::Acquire));
+                if input.presence != Presence::Hidden {
+                    if last_cover_check.get().elapsed() >= Duration::from_millis(100) {
+                        let monitor = current_rect_cell.get();
+                        let covers = paperpc_platform_windows::coverage::covering_rects(
+                            monitor,
+                            &[hwnd],
+                            options_for_facts.taskbar_transparent,
+                        );
+                        let visible =
+                            paperpc_platform_windows::coverage::visible_regions(monitor, &covers);
+                        let changed = {
+                            let previous = last_visible.borrow();
+                            *previous != visible
+                        };
+                        if changed {
+                            *last_visible.borrow_mut() = visible;
+                            image_dirty.set(true);
+                        }
+                        last_cover_check.set(Instant::now());
+                    }
+                    let empty = last_visible.borrow().is_empty();
+                    input.presence = if empty {
+                        Presence::Fullscreen
+                    } else {
+                        Presence::Visible
+                    };
+                }
+                input
             };
             let mut draw = || {
                 let (current_width, current_height) = window.client_size();
@@ -786,7 +830,23 @@ fn run_wallpaper_monitor(
                     current_rect_cell.get(),
                     union,
                 )?;
-                let result = renderer.render_at(transform, started.elapsed().as_secs_f32());
+                let monitor = current_rect_cell.get();
+                let regions: Vec<(u32, u32, u32, u32)> = last_visible
+                    .borrow()
+                    .iter()
+                    .filter_map(|region| {
+                        let x = (region.left - monitor.left).max(0) as u32;
+                        let y = (region.top - monitor.top).max(0) as u32;
+                        let width = (region.right - region.left).max(0) as u32;
+                        let height = (region.bottom - region.top).max(0) as u32;
+                        (width > 0 && height > 0).then_some((x, y, width, height))
+                    })
+                    .collect();
+                let result = if regions.is_empty() {
+                    Ok(())
+                } else {
+                    renderer.render_regions(transform, started.elapsed().as_secs_f32(), &regions)
+                };
                 if static_image && result.is_ok() {
                     image_dirty.set(false);
                     last_image_size.set((current_width, current_height));

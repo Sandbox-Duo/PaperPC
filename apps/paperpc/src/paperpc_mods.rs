@@ -11,9 +11,13 @@
 //! `modifications_enabled` e injeta o motor apenas nos processos alvo em
 //! execução.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use paperpc_config::store::ConfigStore;
@@ -22,10 +26,71 @@ use paperpc_config::{
     WallpaperPlacement, WallpaperQuality, WALLPAPER_EFFECTS,
 };
 use paperpc_mod_engine::{
-    find_taskbar_theme, launch_hook_mod, launch_taskbar_theme, stop_hook_mod, stop_taskbar_theme,
-    translate_windhawk_source,
+    find_taskbar_theme, launch_hook_mod, launch_hook_mod_skip, launch_taskbar_theme, stop_hook_mod,
+    stop_taskbar_theme, translate_windhawk_source,
 };
 use serde::{Deserialize, Serialize};
+
+static HOOK_WATCHER: std::sync::Mutex<Option<Arc<AtomicBool>>> = std::sync::Mutex::new(None);
+
+fn stop_hook_watcher() {
+    if let Ok(mut guard) = HOOK_WATCHER.lock() {
+        if let Some(stop) = guard.take() {
+            stop.store(true, Ordering::Release);
+        }
+    }
+}
+
+fn start_hook_watcher(settings_path: PathBuf, initially_launched: Vec<u32>) {
+    stop_hook_watcher();
+    let stop = Arc::new(AtomicBool::new(false));
+    if let Ok(mut guard) = HOOK_WATCHER.lock() {
+        *guard = Some(Arc::clone(&stop));
+    }
+    let _ = thread::Builder::new()
+        .name("paperpc-hook-watcher".to_owned())
+        .spawn(move || {
+            let mut already: HashSet<u32> = initially_launched.into_iter().collect();
+            loop {
+                if stop.load(Ordering::Acquire) {
+                    break;
+                }
+                thread::sleep(Duration::from_secs(2));
+                if stop.load(Ordering::Acquire) {
+                    break;
+                }
+                let state = load(&settings_path);
+                let Some(active_id) = state.active_mod.clone() else {
+                    break;
+                };
+                let Some(entry) = state.entries.iter().find(|entry| entry.id == active_id) else {
+                    break;
+                };
+                if entry.kind != ModKind::Hook {
+                    break;
+                }
+                let Some(lua_path) = entry.lua_path.clone() else {
+                    break;
+                };
+                let mod_dir = lua_path
+                    .parent()
+                    .map(Path::to_path_buf)
+                    .unwrap_or_else(|| mods_root(&settings_path).join(&entry.id));
+                if let Ok(report) = launch_hook_mod_skip(
+                    &mod_dir,
+                    &lua_path,
+                    &entry.settings,
+                    &entry.targets,
+                    &entry.excluded,
+                    &already,
+                ) {
+                    for pid in report.pids {
+                        already.insert(pid);
+                    }
+                }
+            }
+        });
+}
 
 pub const MODS_SCHEMA: u32 = 2;
 pub const MANIFEST_SCHEMA: u32 = 1;
@@ -33,6 +98,7 @@ pub const MANIFEST_SCHEMA: u32 = 1;
 /// Termina todos os mods ativos (tema nativo da taskbar e mods importados com
 /// hooks) e restaura a configuração anterior quando o mod ativo é declarativo.
 pub fn stop_all(store: &ConfigStore, settings_path: &Path) -> Result<String, String> {
+    stop_hook_watcher();
     let mut state = load(settings_path);
     let mut lines = Vec::new();
 
@@ -746,6 +812,9 @@ pub fn activate(
                 .parent()
                 .map(Path::to_path_buf)
                 .unwrap_or_else(|| mods_root(settings_path).join(&entry.id));
+            if entry.targets.is_empty() {
+                return Err("mod sem processos alvo (include vazio)".to_owned());
+            }
             let report = launch_hook_mod(
                 &mod_dir,
                 &lua_path,
@@ -753,17 +822,23 @@ pub fn activate(
                 &entry.targets,
                 &entry.excluded,
             )?;
-            if report.launched == 0 {
-                return Err(format!(
-                    "nenhum processo alvo recebeu o mod (alvos: {}). {}",
-                    entry.targets.join(", "),
-                    report.summary()
-                ));
-            }
             state.active_mod = Some(entry.id.clone());
             state.rollback_config = None;
             save(settings_path, &state)?;
-            Ok(report.summary())
+            start_hook_watcher(settings_path.to_path_buf(), report.pids.clone());
+            if report.launched == 0 && report.failed == 0 {
+                Ok(format!(
+                    "mod ativado; nenhum processo alvo em execução ainda (alvos: {}); será injetado quando iniciar",
+                    entry.targets.join(", ")
+                ))
+            } else if report.failed > 0 && report.launched == 0 {
+                Err(format!(
+                    "mod ativado, mas a injeção falhou em todos os processos alvo: {}",
+                    report.summary()
+                ))
+            } else {
+                Ok(report.summary())
+            }
         }
         ModKind::Config => {
             let capabilities = entry
@@ -799,6 +874,7 @@ pub fn activate(
 /// Desativa o mod ativo: hooks são desligados nos processos alvo; mods de
 /// configuração restauram o snapshot baseline.
 pub fn deactivate(store: &ConfigStore, settings_path: &Path) -> Result<String, String> {
+    stop_hook_watcher();
     let mut state = load(settings_path);
     let Some(active_id) = state.active_mod.clone() else {
         return Ok("nenhum mod ativo".to_owned());
@@ -823,6 +899,7 @@ pub fn deactivate(store: &ConfigStore, settings_path: &Path) -> Result<String, S
 
 /// Remove um mod importado; se estiver ativo, desativa primeiro.
 pub fn remove(store: &ConfigStore, settings_path: &Path, id: &str) -> Result<(), String> {
+    stop_hook_watcher();
     let mut state = load(settings_path);
     let Some(position) = state.entries.iter().position(|entry| entry.id == id) else {
         return Err(format!("mod não encontrado: '{id}'"));

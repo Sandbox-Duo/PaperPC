@@ -4,6 +4,7 @@
 //! código que não deve correr no processo principal. Não concede privilégios.
 
 pub mod audio;
+pub mod coverage;
 pub mod file_lock;
 pub mod image;
 pub mod managed_process;
