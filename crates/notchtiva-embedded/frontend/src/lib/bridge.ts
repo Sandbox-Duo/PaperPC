@@ -4,6 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { createPreviewCoverSvg } from './themes';
 import {
   AgentStatus,
+  ApplicationSearchResponse,
   AudioState,
   BackdropFrame,
   ClipboardEntry,
@@ -449,6 +450,36 @@ export const bridge = {
       return;
     }
     await invoke('launch_target', { target });
+  },
+
+  async searchApplications(
+    query: string,
+    sources: { desktop: boolean; programFiles: boolean; cRoot: boolean },
+    refresh = false,
+  ): Promise<ApplicationSearchResponse> {
+    if (!isTauriRuntime()) return { results: [], warnings: [] };
+    return invoke<ApplicationSearchResponse>('search_applications', {
+      query,
+      desktop: sources.desktop,
+      programFiles: sources.programFiles,
+      cRoot: sources.cRoot,
+      refresh,
+    });
+  },
+
+  async openSearchedApplication(target: string): Promise<void> {
+    if (!isTauriRuntime()) throw new Error('Esta acção requer a aplicação de ambiente de trabalho.');
+    await invoke('open_searched_application', { target });
+  },
+
+  async copySearchedApplicationPath(target: string): Promise<void> {
+    if (!isTauriRuntime()) throw new Error('Esta acção requer a aplicação de ambiente de trabalho.');
+    await invoke('copy_searched_application_path', { target });
+  },
+
+  async revealSearchedApplication(target: string): Promise<void> {
+    if (!isTauriRuntime()) throw new Error('Esta acção requer a aplicação de ambiente de trabalho.');
+    await invoke('reveal_searched_application', { target });
   },
 
   async setHitbox(left: number, top: number, width: number, height: number, expanded: boolean): Promise<void> {

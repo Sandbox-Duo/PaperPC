@@ -125,6 +125,9 @@ pub struct CatalogMod {
     pub nuked: String,
     pub featured: bool,
     pub category: String,
+    /// Tema nativo da barra de tarefas do PaperPC (não vem da API Windhawk).
+    #[serde(default)]
+    pub native_theme: bool,
 }
 
 impl CatalogMod {
@@ -475,7 +478,53 @@ fn parse_entry(id: &str, entry: &serde_json::Value, external: bool) -> Option<Ca
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
         category,
+        native_theme: false,
     })
+}
+
+/// Converte os temas nativos da barra de tarefas (Windows 11 Taskbar Styler)
+/// em entradas do catálogo, para serem pesquisados/filtrados em conjunto com
+/// os mods do Windhawk.
+pub fn native_theme_entries() -> Vec<CatalogMod> {
+    paperpc_mod_engine::TASKBAR_THEMES
+        .iter()
+        .map(|theme| CatalogMod {
+            id: theme.id.to_owned(),
+            name: theme.name.to_owned(),
+            description: "Tema nativo da barra de tarefas (Windows 11 Taskbar Styler). Native taskbar theme applied by PaperPC's engine to explorer.exe (x64) with UAC.".to_owned(),
+            author: "Windows 11 Taskbar Styling guide".to_owned(),
+            version: "nativo".to_owned(),
+            published: 0,
+            updated: 0,
+            users: 0,
+            rating: 0,
+            include: vec!["explorer.exe".to_owned()],
+            exclude: Vec::new(),
+            architecture: vec!["x86-64".to_owned()],
+            github: "https://github.com/ramensoftware/windows-11-taskbar-styling-guide".to_owned(),
+            homepage: String::new(),
+            license: "GPL-3.0".to_owned(),
+            external: false,
+            submitted: false,
+            pull_request: None,
+            source_url: None,
+            source_sha256: None,
+            nuked: String::new(),
+            featured: false,
+            category: "Barra de tarefas".to_owned(),
+            native_theme: true,
+        })
+        .collect()
+}
+
+/// Junta os temas nativos ao catálogo do Windhawk, sem duplicar.
+pub fn with_native_themes(mut mods: Vec<CatalogMod>) -> Vec<CatalogMod> {
+    mods.retain(|item| !item.native_theme);
+    let native = native_theme_entries();
+    let mut combined = Vec::with_capacity(mods.len() + native.len());
+    combined.extend(native);
+    combined.extend(mods);
+    combined
 }
 
 /// Normaliza o JSON regular e o externo (opcional) num catálogo combinado.
@@ -1591,6 +1640,22 @@ mod tests {
         // Idioma sem catálogo localizado (404) deve cair para catalog.json.
         let english = fetch_catalog("en").expect("fallback catalog.json");
         assert!(english.mods.len() > 800);
+    }
+
+    #[test]
+    fn native_themes_are_merged_into_catalog_without_duplicates() {
+        let mods = with_native_themes(sample_catalog());
+        assert_eq!(
+            mods.len(),
+            sample_catalog().len() + paperpc_mod_engine::TASKBAR_THEMES.len()
+        );
+        let native = mods.iter().find(|item| item.native_theme).unwrap();
+        assert_eq!(native.category, "Barra de tarefas");
+        assert_eq!(native.processes(), vec!["explorer.exe"]);
+        assert_eq!(native.architectures(), vec!["x86-64"]);
+        assert_eq!(native.license, "GPL-3.0");
+        let merged_again = with_native_themes(mods.clone());
+        assert_eq!(merged_again.len(), mods.len());
     }
 
     #[test]

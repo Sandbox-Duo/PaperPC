@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
@@ -106,6 +107,19 @@ pub fn embedded_settings_from_config(config: &Config) -> EmbeddedSettings {
         }
         settings.notchtiva.bar_style = option_text(options, "bar_style").map(str::to_owned);
         settings.notchtiva.theme = option_text(options, "theme").map(str::to_owned);
+        settings.notchtiva.app_search_enabled =
+            option_bool(options, "search_enabled").unwrap_or(true);
+        settings.notchtiva.app_search_desktop =
+            option_bool(options, "search_desktop").unwrap_or(true);
+        settings.notchtiva.app_search_program_files =
+            option_bool(options, "search_program_files").unwrap_or(true);
+        settings.notchtiva.app_search_c_root =
+            option_bool(options, "search_c_root").unwrap_or(true);
+        settings.notchtiva.app_search_background =
+            option_text(options, "search_background").map(str::to_owned);
+        settings.notchtiva.app_search_text = option_text(options, "search_text").map(str::to_owned);
+        settings.notchtiva.app_search_accent =
+            option_text(options, "search_accent").map(str::to_owned);
     }
     if let Some(options) = config.widget_options.get(WINDOWS_NO_BAR_HELPER_ID) {
         if let Some(value) = option_text(options, "side") {
@@ -161,6 +175,7 @@ pub fn embedded_settings_from_config(config: &Config) -> EmbeddedSettings {
 pub struct NotchtivaPlugin {
     runtime: Option<EmbeddedNotchtiva>,
     last_exit: Option<Option<i32>>,
+    pending_start: Option<mpsc::Receiver<Result<EmbeddedNotchtiva, String>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -176,6 +191,7 @@ impl NotchtivaPlugin {
         Self {
             runtime: None,
             last_exit: None,
+            pending_start: None,
         }
     }
 
@@ -209,6 +225,75 @@ impl NotchtivaPlugin {
 
     pub fn start_with_config(&mut self, config: &Config) -> Result<(), String> {
         self.start_embedded_with(embedded_settings_from_config(config))
+    }
+
+    /// Arranca o host embutido num fio separatado para não bloquear a UI
+    /// enquanto o WebView2/Tauri fica pronto. O resultado é recolhido por
+    /// [`Self::poll_pending_start`].
+    pub fn start_with_config_async(&mut self, config: &Config) -> Result<(), String> {
+        match self.runtime_state()? {
+            NotchtivaRuntimeState::Running => {
+                if let Some(runtime) = &self.runtime {
+                    runtime.apply_settings(embedded_settings_from_config(config));
+                }
+                return Ok(());
+            }
+            NotchtivaRuntimeState::ExternalInstance => {
+                return Err(
+                    "já existe uma instância Notchtiva em execução fora do PaperPC; fecha-a antes de activar a instância embutida"
+                        .to_owned(),
+                );
+            }
+            NotchtivaRuntimeState::Stopped | NotchtivaRuntimeState::Exited(_) => {}
+        }
+        if self.pending_start.is_some() {
+            return Ok(());
+        }
+        let settings = embedded_settings_from_config(config);
+        let (tx, rx) = mpsc::channel();
+        thread::Builder::new()
+            .name("notchtiva-embedded-start".to_owned())
+            .spawn(move || {
+                let _ = tx.send(start_embedded(settings));
+            })
+            .map_err(|error| format!("não foi possível iniciar o arranque do host: {error}"))?;
+        self.pending_start = Some(rx);
+        Ok(())
+    }
+
+    pub fn is_starting(&self) -> bool {
+        self.pending_start.is_some()
+    }
+
+    /// Recolhe o resultado de um arranque assíncrono, se já terminou.
+    pub fn poll_pending_start(&mut self) -> Option<Result<(), String>> {
+        let receiver = self.pending_start.as_ref()?;
+        match receiver.try_recv() {
+            Ok(Ok(runtime)) => {
+                self.pending_start = None;
+                if runtime.is_running() {
+                    self.runtime = Some(runtime);
+                    self.last_exit = None;
+                    Some(Ok(()))
+                } else {
+                    Some(Err(
+                        "o Notchtiva embutido terminou durante o arranque; verifica o WebView2 e tenta novamente"
+                            .to_owned(),
+                    ))
+                }
+            }
+            Ok(Err(error)) => {
+                self.pending_start = None;
+                Some(Err(error))
+            }
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.pending_start = None;
+                Some(Err(
+                    "o arranque do Notchtiva embutido terminou sem resposta".to_owned(),
+                ))
+            }
+        }
     }
 
     fn start_embedded_with(&mut self, settings: EmbeddedSettings) -> Result<(), String> {

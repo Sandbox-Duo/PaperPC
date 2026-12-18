@@ -588,6 +588,15 @@ pub fn launch_target(target: &str) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
         return Ok(());
     }
+
+    pub fn reveal_path(path: &std::path::Path) -> Result<(), String> {
+        let directory = path.parent().unwrap_or(path);
+        Command::new("xdg-open")
+            .arg(directory)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
     Command::new("sh")
         .args(["-c", target])
         .spawn()

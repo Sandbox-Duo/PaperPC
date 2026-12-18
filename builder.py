@@ -4,8 +4,8 @@
 Executa validacao (`cargo fmt`/`cargo test`), compila em release e cria em
 `dist/github/`:
 
-- `PaperPC-<versao>-windows-x64-portable.zip` (executavel + README + exemplos)
-- `PaperPC-<versao>-source.zip` (codigo-fonte do repositorio)
+- `PaperPC-<versao>-windows-x64-portable.zip` (executavel + README + exemplos + links)
+- `PaperPC-<versao>-source.zip` (codigo-fonte do repositorio + exemplos + links, sem docs)
 - `PaperPC.exe` (executavel isolado)
 - `SHA256SUMS.txt`
 - `PaperPC-<versao>-release-notes.md`
@@ -51,6 +51,11 @@ TARGET_HOST_DLL = ROOT / "target" / "release" / "paperpc_hook_host.dll"
 SETUP_REQUIREMENTS = ROOT / "requirements-setup.txt"
 SETUP_APP = ROOT / "setup_app"
 SETUP_ICON = ROOT / "PaperPC-32x32.ico"
+TOOL_WEBSITE_TXT = "Tool Website.txt"
+TOOL_DOCS_WEBSITE_TXT = "Tool Docs Website.txt"
+TOOL_WEBSITE_URL = "https://sandbox-duo.github.io/PaperPC/"
+TOOL_DOCS_WEBSITE_URL = "https://sandbox-duo.github.io/PaperPC/pt-PT/"
+TOOL_DOCS_WEBSITE_EN_URL = "https://sandbox-duo.github.io/PaperPC/en/"
 
 
 def log(message: str) -> None:
@@ -148,6 +153,7 @@ def create_portable_zip(version: str, output: Path, setup_exe: Path) -> list[str
 4. Wallpapers em pasta/imagem/MP4 e efeitos WGSL estao na aba Wallpapers.
    Exemplos de configuracao Lua estao em examples/.
 5. O PaperPC-Setup.exe permite instalar e verificar atualizacoes estaveis.
+6. Links do website e da documentacao: Tool Website.txt e Tool Docs Website.txt.
 
 Requisitos: Windows 10/11 x64 com WebView2 Runtime (Notchtiva/
 WindowsNoBarHelper), Windows Media Foundation e Media Feature Pack para MP4.
@@ -164,6 +170,19 @@ Para auto-arranque usa a opcao Auto Run na UI (regista HKCU\\Software\\Microsoft
         add_file_to_zip(archive, setup_exe, f"{prefix}/PaperPC-Setup.exe")
         write_bytes_to_zip(archive, f"{prefix}/LEIA-ME.txt", readme.encode("utf-8"))
         entries.append("LEIA-ME.txt")
+        write_bytes_to_zip(
+            archive,
+            f"{prefix}/{TOOL_WEBSITE_TXT}",
+            (TOOL_WEBSITE_URL + "\n").encode("utf-8"),
+        )
+        entries.append(TOOL_WEBSITE_TXT)
+        docs_links = f"{TOOL_DOCS_WEBSITE_URL}\n{TOOL_DOCS_WEBSITE_EN_URL}\n"
+        write_bytes_to_zip(
+            archive,
+            f"{prefix}/{TOOL_DOCS_WEBSITE_TXT}",
+            docs_links.encode("utf-8"),
+        )
+        entries.append(TOOL_DOCS_WEBSITE_TXT)
         for relative in ["README.md", "crates/notchtiva-embedded/SOURCE-NOTICE.md"]:
             source = ROOT / relative
             if source.is_file():
@@ -174,19 +193,17 @@ Para auto-arranque usa a opcao Auto Run na UI (regista HKCU\\Software\\Microsoft
                 )
                 add_file_to_zip(archive, source, f"{prefix}/{target_name}")
                 entries.append(target_name)
-        # Inclui documentação pública ainda versionada e exemplos.
-        repository_files = set(repo_files())
-        for folder, arc_folder in [(ROOT / "docs", "docs"), (ROOT / "examples", "examples")]:
-            if not folder.is_dir():
-                continue
-            for path in sorted(folder.rglob("*")):
+        # Inclui apenas os exemplos; a pasta docs e substituida pelos dois
+        # ficheiros de links (Tool Website.txt / Tool Docs Website.txt).
+        examples = ROOT / "examples"
+        if examples.is_dir():
+            for path in sorted(examples.rglob("*")):
                 if not path.is_file() or path.name == ".gitkeep":
                     continue
-                if arc_folder == "docs" and path not in repository_files:
-                    continue
-                arc = f"{prefix}/{arc_folder}/{path.relative_to(folder).as_posix()}"
+                relative = path.relative_to(examples).as_posix()
+                arc = f"{prefix}/examples/{relative}"
                 add_file_to_zip(archive, path, arc)
-                entries.append(f"{arc_folder}/{path.relative_to(folder).as_posix()}")
+                entries.append(f"examples/{relative}")
     log(f"Pacote portatil criado: {output.name} ({len(entries)} ficheiros)")
     return entries
 
@@ -203,7 +220,11 @@ def repo_files() -> list[Path]:
         if not path.is_file():
             continue
         rel = path.relative_to(ROOT).as_posix()
-        if rel.startswith((".git/", "target/", ".venv/", "dist/")) or "/node_modules/" in rel:
+        if rel.startswith((".git/", "target/", ".venv/", "dist/", "docs/")):
+            continue
+        if rel in {"AGENTS.md", "TODOS_PRINCIPIOS.md", "PaperPC.md"}:
+            continue
+        if "/node_modules/" in rel:
             continue
         files.append(path)
     return sorted(set(files))
@@ -216,8 +237,20 @@ def create_source_zip(version: str, output: Path) -> int:
         for path in files:
             rel = path.relative_to(ROOT).as_posix()
             add_file_to_zip(archive, path, f"{prefix}/{rel}")
-    log(f"Pacote de codigo-fonte criado: {output.name} ({len(files)} ficheiros)")
-    return len(files)
+        write_bytes_to_zip(
+            archive,
+            f"{prefix}/{TOOL_WEBSITE_TXT}",
+            (TOOL_WEBSITE_URL + "\n").encode("utf-8"),
+        )
+        docs_links = f"{TOOL_DOCS_WEBSITE_URL}\n{TOOL_DOCS_WEBSITE_EN_URL}\n"
+        write_bytes_to_zip(
+            archive,
+            f"{prefix}/{TOOL_DOCS_WEBSITE_TXT}",
+            docs_links.encode("utf-8"),
+        )
+    total = len(files) + 2
+    log(f"Pacote de codigo-fonte criado: {output.name} ({total} ficheiros)")
+    return total
 
 
 def create_release_notes(

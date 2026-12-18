@@ -1726,6 +1726,21 @@ pub fn launch_target(target: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub fn reveal_path(path: &std::path::Path) -> Result<(), String> {
+    let executable = windows::core::HSTRING::from("explorer.exe");
+    let parameters = windows::core::HSTRING::from(format!("/select,\"{}\"", path.display()));
+    unsafe {
+        let result = ShellExecuteW(None, None, &executable, &parameters, None, SW_SHOWNORMAL);
+        if (result.0 as isize) <= 32 {
+            return Err(format!(
+                "Não foi possível abrir a localização de {}.",
+                path.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Ask Windows to move cold startup/cached pages from Notchtiva and its own WebView2 child tree to standby.
 pub fn trim_working_set_tree() {
     let self_pid = std::process::id();

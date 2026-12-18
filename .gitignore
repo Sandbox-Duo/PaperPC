@@ -5,6 +5,8 @@ __pycache__/
 *.py[cod]
 *.tmp
 Thumbs.db
+/AGENTS.md
+/TODOS_PRINCIPIOS.md
 /PaperPC.md
 /docs/agent-workflow.md
 /docs/architecture.md
@@ -14,6 +16,7 @@ Thumbs.db
 /docs/references.md
 /docs/branches/integration.md
 /docs/branches/wallpapers-gpu-system-prompt.md
+/docs/decisions
 /docs/decisions/0001-small-rust-workspace.md
 /docs/decisions/0002-lua-config-validation.md
 /docs/decisions/0003-process-isolation.md
@@ -41,3 +44,10 @@ Thumbs.db
 /docs/decisions/0025-wallpaper-show-desktop-and-builder.md
 /docs/decisions/0026-wallpaper-library-and-gif.md
 /docs/decisions/0027-lua-customizations-and-wallpaper-preview.md
+/docs/decisions/0028-wallpaper-optimization-and-modifications.md
+/docs/decisions/0029-personalization-windhawk-opt-in.md
+/docs/decisions/0030-gpl-relicense-and-native-windhawk-port.md
+/docs/decisions/0031-paperpc-native-mods-and-compatibility.md
+/docs/decisions/0032-native-mod-engine-and-windhawk-translator.md
+/docs/decisions/0033-native-taskbar-styler-themes.md
+/docs/decisions/0034-native-shutdown-dialog.md

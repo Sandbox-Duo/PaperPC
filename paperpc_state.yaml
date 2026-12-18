@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 81
+current_turn: 82
 branch: liquid-glass-ui
 
 status:
@@ -44,6 +44,10 @@ status:
     - "Secção **Modificações** nas Definições com opt-in explícito: `modifications_acknowledged` + `modifications_enabled` (ambos false por omissão; ativar exige aceitar o aviso de risco; retirar o acknowledgement desliga a opção); desbloqueia o motor nativo de hooking/DLL injection da PaperPC."
     - "**config.lua por mod e editor integrado**: cada mod de hooks pode ter `config.lua` no mesmo diretório de `mod.lua`; o motor executa-o depois do script do mod com `settings`, `engine.log`, `engine.hook_function` e `engine.resolve_symbol`. A página Mods tem Editar Lua/Guardar com validação de sintaxe (`paperpc_mod_engine::check_lua_syntax`, mlua) e template gerado quando ainda não existe ficheiro."
     - "**Fallback em segundo plano reforçado**: segunda instância escreve pedidos em `%APPDATA%\PaperPC\control-requests` (`show`/`quit`) que a instância com a UI consome; se nem ativar a janela nem escrever o pedido funcionar, abre o diálogo Win32 nativo com Abrir interface / Terminar / Cancelar e checkboxes de componentes."
+    - "**Repositório e website**: `docs/index.html` atualizado com o novo texto do hero; `AGENTS.md`, `TODOS_PRINCIPIOS.md`, `docs/decisions/*` e `docs/branches/*` deixaram de estar versionados no GitHub (removidos do índice com `git rm --cached`, mantendo as cópias locais e ignorados no `.gitignore`). Builder corrigido: os ZIPs source e portable deixam de incluir `docs/` e passam a conter apenas `examples/` mais os ficheiros `Tool Website.txt` e `Tool Docs Website.txt` com os links do site e da documentação."
+    - "**Wallpaper invisível corrigido**: a janela do wallpaper passa a ser criada com `WS_CHILD` diretamente no parent do desktop (em vez de `WS_POPUP` + `SetParent`, que só mudava o owner e a deixava top-level atrás do shell); o parent `WorkerW` só é aceite se estiver visível (ignora os muitos `WorkerW` ocultos de outras apps) e, em Windows 11 24H2 sem `WorkerW` de fundo, usa `Progman` como fallback, continuando atrás de ícones/taskbar/widgets/plugins e visível em Win+D, com input bloqueado. O `0x052C` só é enviado ao `Progman` quando não existe WorkerW visível (evita piscar/travar o shell)."
+    - "**Arranque sem bloquear a UI**: o wallpaper arranca em fio separado (`WallpaperHost::start_with_options_async`, com cancelamento e recolha em `poll`), o host embutido Notchtiva/NoBar arranca de forma assíncrona (`start_with_config_async`/`poll_pending_start`) sem os 250 ms/15 s de espera na thread da UI, e os mods do perfil no arranque correm em `start_profile_mods_job`; a fila wallpaper→mods→widgets→plugins espera pelo job de mods e o `update` recolhe os resultados."
+    - "**Mods UI**: os 54 temas nativos da barra de tarefas foram unificados no catálogo pesquisável (categoria Barra de tarefas, ativar/desativar inline); os resultados aparecem em grelha de 3 colunas (3 cards por linha), máximo 18 por página, com descrição truncada e botão Ver/Ocultar descrição; os mods/temas ativos aparecem na secção MODS ATIVOS logo abaixo do catálogo."
     - "**Pesquisa de mods via API Windhawk**: novo módulo Rust `mod_catalog.rs` centraliza os URLs (`catalogs/<idioma>.json` com fallback `catalog.json`, `catalog_external*.json`, `mods/<id>.wh.cpp`, `mods/<id>/versions.json`), normaliza todos os campos do catálogo (id, nome, descrição, autor, versão, datas, utilizadores, avaliação, include/exclude, arquitetura, GitHub, licença, externo/submetido, `pullRequest`, `source.url`/`sha256`, atualização, `nuked`, destaque), deriva as 16 categorias pedidas e classifica cada mod pela descrição e processos incluídos. A página Mods ganhou a secção **Catálogo Windhawk (pesquisa online)** com pesquisa por nome/ID/descrição/autor, filtros combináveis (categoria, processo afetado, arquitetura, licença, estado: instalado/não instalado/atualização/externo/oficial/pré-lançamento/ativo/desativado), paginação, cache local `mod-catalog-cache.json`, botão Atualizar, e instalação/atualização a partir do catálogo (descarrega `.wh.cpp`, verifica sha256 nos externos e importa sem ativar). `fetchModVersions` disponível via `versions.json`."
     - "**Exportar/importar .ppc completo**: opções de proteção (Sem proteção / Ofuscação XOR / Criptografia ChaCha20 com password opcional; password obrigatória só na criptografia e MAC SHA-256), opção de incluir todos os ficheiros dentro do arquivo (customizations, mods e meios de wallpapers em `files/...`, restaurados na importação com atualização de caminhos da biblioteca), snapshot de mods no `mods.json`, password no importador e, quando o `.ppc` excede 20 MiB, convite para enviar pela API pública do Gofile (`api.gofile.io/servers` + conta guest + upload multipart via WinHTTP, link com expiração 24h)."
     - "**Arranque com perfil ativo**: no início do comando UI, se houver perfil ativo com `mods` (tema nativo/mod importado), o `paperpc.exe` relança-se elevado via `ShellExecuteExW runas` (UAC) antes de abrir a interface; a interface agenda então as tarefas por ordem wallpaper → mods → widgets → plugins (`drive_startup_queue`, ~250 ms entre passos). A página Perfis ganhou o botão **Desativar** no perfil ativo (`profiles::clear_active`, para mods e wallpaper)."
@@ -131,14 +135,32 @@ known_issues:
   - "Export/import `.ppc` ainda sem password/encriptação AES e sem diálogo de gravação nativo (usa caminho por omissão em Downloads); a importação substitui a biblioteca de wallpapers (não faz merge)."
   - "`.ppc` sem password/AES e sem diálogo de gravação nativo; gofile API e RICE/terminal continuam adiados."
   - "A PaperPC não executa C++ arbitrário de mods Windhawk; traduz apenas o subconjunto suportado para Lua/YAML (metadados, definições e guardas booleanas simples). A página Mods e o motor nativo não foram validados manualmente com processos reais do sistema (Explorer/taskbar); o smoke de injeção foi validado com um fixture próprio."
+  - "BACKLOG próximo update (UI/CPU): quando a interface principal é fechada/escondida, o consumo de CPU sobe cerca de 3-5%; otimizar a UI da ferramenta (repaints/animações/loops de fundo) e validar com medição antes/depois."
 last_change:
-  summary: "Pesquisa de mods passou a usar a API pública do Windhawk (catálogo oficial localizado + externo) com todos os campos normalizados, 16 categorias derivadas, filtros combináveis, cache local, paginação e instalação/atualização de .wh.cpp a partir do catálogo."
+  summary: "Corrigido wallpaper invisível (janela WS_CHILD no WorkerW visível/Progman correto), arranque deixou de bloquear a UI (wallpaper/host/mods assíncronos) e página Mods unificou temas nativos no catálogo com grelha de 3 colunas, 18/página, descrição expansível e secção MODS ATIVOS."
   files:
+    - "crates/paperpc-platform-windows/src/window.rs"
+    - "apps/paperpc/src/wallpaper.rs"
+    - "apps/paperpc/src/plugin.rs"
     - "apps/paperpc/src/mod_catalog.rs"
-    - "apps/paperpc/src/main.rs"
     - "apps/paperpc/src/ui.rs"
-    - "crates/paperpc-platform-windows/src/net.rs"
     - "paperpc_state.yaml"
-  tests: "`cargo fmt --all -- --check`; `cargo test --workspace` verde (paperpc 88, platform-windows 39, mod-engine 11, notchtiva 5, etc.); smoke test `live_catalog_smoke` (ignorado por omissão, requer rede) validou fetch real do catálogo pt/en, catálogo externo, sha256 de fonte externa, `versions.json` e `.wh.cpp`."
-  limitations: "A UI do catálogo (paginação, filtros, instalar/atualizar) precisa de confirmação visual manual; o catálogo externo vem de URLs de submissões e pode falhar sem afetar o catálogo oficial; atualizar um mod ativo remove-o primeiro (desativando com UAC se aplicável) antes de importar a nova versão."
-  next_prompt: "Validar na máquina: abrir Mods, carregar/atualizar catálogo, testar filtros combinados e categorias, instalar um mod do catálogo (ex.: alt-tab-delayer) e confirmar que não ativa sozinho; testar atualização de um mod instalado."
+  tests: "`cargo fmt --all -- --check`; `cargo test --workspace` verde (paperpc 89, platform-windows 39, mod-engine 11, notchtiva 9, etc.); Python `tests.test_builder` 5/5 (inclui source/portable sem docs, com examples e os dois txt de links)."
+  limitations: "Validar visualmente na máquina: wallpaper do perfil ao arrancar, Set wallpaper manual, Win+D, não cobrir taskbar/widgets/plugins; medir a fluidez do arranque; verificar a grelha de 3 colunas/18 por página e temas nativos unificados no catálogo. Backlog registado para otimizar CPU (3-5%) após fechar a interface principal."
+  next_prompt: "Validar wallpaper e arranque sem travão; na página Mods confirmar temas nativos no catálogo, 3 colunas, 18/página, Ver descrição e MODS ATIVOS. Próximo update: otimizar UI/CPU quando a janela principal está fechada (3-5% atuais)."
+
+task_updates:
+  - summary: "Notchtiva ganhou uma barra de pesquisa compacta na ilha expandida, com pesquisa com debounce/cache a .exe e .lnk no Ambiente de Trabalho e Program Files (recursivo) e apenas na raiz de C:. Resultados mostram caminho e ícone 32x32 quando disponível; permitem abrir, copiar o caminho e revelar a localização. Opções Lua controlam a barra, fontes de pesquisa e cores."
+    files:
+      - "crates/notchtiva-embedded/src/app_search.rs"
+      - "crates/notchtiva-embedded/src/settings.rs"
+      - "crates/notchtiva-embedded/src/lib.rs"
+      - "crates/notchtiva-embedded/src/platform/"
+      - "crates/notchtiva-embedded/frontend/src/components/ApplicationSearch.tsx"
+      - "crates/notchtiva-embedded/frontend/src/components/DynamicIsland.tsx"
+      - "crates/paperpc-config/src/lib.rs"
+      - "apps/paperpc/src/plugin.rs"
+      - "examples/lua-templates/notchtiva-customization.lua"
+    tests: "`cargo test -p notchtiva-embedded -p paperpc-config -p paperpc` e `npm run build` da frontend Notchtiva."
+    limitations: "A interface e as acções nativas ainda precisam de validação visual manual no Windows. A pesquisa limita cada localização a 12 000 entradas e não segue links simbólicos/reparse points."
+    next_step: "Validar as três fontes, ícones e acções numa máquina Windows e experimentar desactivar fontes/alterar cores através do template Lua."

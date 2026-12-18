@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct NotchtivaSettings {
     pub enabled: bool,
     pub scale: f64,
@@ -11,6 +12,13 @@ pub struct NotchtivaSettings {
     pub tab_order: Vec<String>,
     pub bar_style: Option<String>,
     pub theme: Option<String>,
+    pub app_search_enabled: bool,
+    pub app_search_desktop: bool,
+    pub app_search_program_files: bool,
+    pub app_search_c_root: bool,
+    pub app_search_background: Option<String>,
+    pub app_search_text: Option<String>,
+    pub app_search_accent: Option<String>,
 }
 
 impl Default for NotchtivaSettings {
@@ -25,6 +33,13 @@ impl Default for NotchtivaSettings {
             tab_order: Vec::new(),
             bar_style: None,
             theme: None,
+            app_search_enabled: true,
+            app_search_desktop: true,
+            app_search_program_files: true,
+            app_search_c_root: true,
+            app_search_background: None,
+            app_search_text: None,
+            app_search_accent: None,
         }
     }
 }

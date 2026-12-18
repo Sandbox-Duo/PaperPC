@@ -1,4 +1,5 @@
 mod agents;
+mod app_search;
 mod clipboard;
 mod platform;
 pub mod settings;
@@ -69,6 +70,7 @@ struct AppState {
     clipboard: ClipboardStore,
     shelf: ShelfLanManager,
     cache: TelemetryCache,
+    app_search: Arc<app_search::ApplicationSearchIndex>,
     hitbox: Arc<Mutex<IslandHitbox>>,
     app_dir: PathBuf,
     ignoring_cursor: Arc<Mutex<bool>>,
@@ -375,6 +377,60 @@ async fn launch_target(target: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || platform::launch_target(&target))
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn search_applications(
+    state: State<'_, AppState>,
+    query: String,
+    desktop: bool,
+    program_files: bool,
+    c_root: bool,
+    refresh: bool,
+) -> Result<app_search::ApplicationSearchResponse, String> {
+    let search = state.app_search.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        search.search(
+            &query,
+            app_search::SearchSources {
+                desktop,
+                program_files,
+                c_root,
+            },
+            refresh,
+        )
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn open_searched_application(target: String) -> Result<(), String> {
+    let target = app_search::validate_target(&target)?;
+    tauri::async_runtime::spawn_blocking(move || platform::launch_target(&target.to_string_lossy()))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn copy_searched_application_path(target: String) -> Result<(), String> {
+    let target = app_search::validate_target(&target)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut clipboard = arboard::Clipboard::new().map_err(|error| error.to_string())?;
+        clipboard
+            .set_text(target.to_string_lossy().into_owned())
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn reveal_searched_application(target: String) -> Result<(), String> {
+    let target = app_search::validate_target(&target)?;
+    tauri::async_runtime::spawn_blocking(move || platform::reveal_path(&target))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -1121,6 +1177,7 @@ fn build_embedded_app(
                 clipboard: clipboard.clone(),
                 shelf,
                 cache: cache.clone(),
+                app_search: Arc::new(app_search::ApplicationSearchIndex::default()),
                 hitbox: hitbox.clone(),
                 app_dir,
                 ignoring_cursor: ignoring_cursor.clone(),
@@ -1244,6 +1301,10 @@ fn build_embedded_app(
             trigger_capture,
             pick_color_at_cursor,
             launch_target,
+            search_applications,
+            open_searched_application,
+            copy_searched_application_path,
+            reveal_searched_application,
             set_island_hitbox,
             set_pinned_open,
             set_ignore_cursor,

@@ -47,6 +47,7 @@ import { LauncherPanel } from './panels/LauncherPanel';
 import { CallsPanel } from './panels/CallsPanel';
 import { AgentsDeckPanel } from './panels/AgentsDeckPanel';
 import { AudioTextPanel } from './panels/AudioTextPanel';
+import { ApplicationSearch } from './ApplicationSearch';
 
 interface Props {
   config: NotchtivaConfig;
@@ -267,9 +268,15 @@ export const DynamicIsland: React.FC<Props> = (props) => {
   }, [expanded]);
 
   const isLyricsSplitActive = expanded && activeTab === 'music' && splitLyrics && media.hasSession;
+  const [searchQuery, setSearchQuery] = useState('');
   const dockDelta = expanded && dockOpen ? DOCK_EXTRA_H : 0;
   const targetW = expanded ? (isLyricsSplitActive ? 524 : CARD_W) : pillW;
-  const targetH = expanded ? (isLyricsSplitActive ? 190 : PANEL_HEIGHTS[activeTab]) + dockDelta : pillH;
+  const targetH = expanded
+    ? (isLyricsSplitActive ? 190 : PANEL_HEIGHTS[activeTab]) +
+      dockDelta +
+      (config.appSearchEnabled ? 40 : 0) +
+      (config.appSearchEnabled && searchQuery.trim() ? 164 : 0)
+    : pillH;
   const targetNotch = config.shape === 'notch' ? 1 : 0;
   const targetTop = config.shape === 'notch' ? 0 : 10;
 
@@ -403,6 +410,11 @@ export const DynamicIsland: React.FC<Props> = (props) => {
     notchSpring.current.setTarget(targetNotch, SPRINGS.close);
     topSpring.current.setTarget(targetTop, SPRINGS.close);
   }, [targetW, targetH, expanded, dockOpen, targetNotch, targetTop]);
+
+  useEffect(() => {
+    if (!config.appSearchEnabled) setSearchQuery('');
+    if (!expanded) setSearchQuery('');
+  }, [config.appSearchEnabled, expanded]);
 
   useEffect(() => {
     let raf = 0;
@@ -1001,6 +1013,9 @@ export const DynamicIsland: React.FC<Props> = (props) => {
                 transformOrigin: 'top center',
               }}
             >
+              {config.appSearchEnabled && (
+                <ApplicationSearch config={config} onQueryChange={setSearchQuery} />
+              )}
               <div className="card-panel-body" role="tabpanel">
                 {activeTab === 'music' && (
                   <MusicPanel

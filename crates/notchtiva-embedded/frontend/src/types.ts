@@ -216,4 +216,23 @@ export interface NotchtivaConfig {
   waterGlassMl: number;
   waterReminderOn: boolean;
   previewWallpaper: PreviewWallpaper;
+  appSearchEnabled: boolean;
+  appSearchDesktop: boolean;
+  appSearchProgramFiles: boolean;
+  appSearchCRoot: boolean;
+  appSearchBackground: string;
+  appSearchText: string;
+  appSearchAccent: string;
+}
+
+export interface ApplicationSearchResult {
+  name: string;
+  path: string;
+  source: string;
+  icon_data_url: string | null;
+}
+
+export interface ApplicationSearchResponse {
+  results: ApplicationSearchResult[];
+  warnings: string[];
 }

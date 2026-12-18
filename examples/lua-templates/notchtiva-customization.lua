@@ -12,7 +12,14 @@ return {
       hidden_tabs = "agents",
       tab_order = "music,web,notifications,widgets,shelf,clipboard,controls,launcher,calls,agents,transcribe",
       bar_style = "wave",
-      theme = "obsidian"
+      theme = "obsidian",
+      search_enabled = true,
+      search_desktop = true,
+      search_program_files = true,
+      search_c_root = true,
+      search_background = "#17191f",
+      search_text = "#f5f6fa",
+      search_accent = "#79a8ff"
     }
   }
 }

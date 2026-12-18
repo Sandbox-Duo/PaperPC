@@ -24,14 +24,14 @@ use windows_sys::Win32::UI::HiDpi::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, FindWindowExW,
     FindWindowW, GetAncestor, GetClassNameW, GetClientRect, GetForegroundWindow, GetParent,
-    GetWindowLongPtrW, GetWindowLongW, GetWindowRect, IsIconic, PeekMessageW, PostMessageW,
-    PostQuitMessage, RegisterClassExW, SendMessageTimeoutW, SetParent, SetWindowLongPtrW,
+    GetWindowLongPtrW, GetWindowLongW, GetWindowRect, IsIconic, IsWindowVisible, PeekMessageW,
+    PostMessageW, PostQuitMessage, RegisterClassExW, SendMessageTimeoutW, SetWindowLongPtrW,
     SetWindowPos, ShowWindow, TranslateMessage, CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW,
     CW_USEDEFAULT, GA_ROOT, GWLP_USERDATA, GWL_EXSTYLE, HTTRANSPARENT, HWND_BOTTOM, PM_REMOVE,
     SC_MINIMIZE, SIZE_MINIMIZED, SMTO_NORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     SWP_SHOWWINDOW, SW_SHOWNOACTIVATE, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_KEYFIRST,
     WM_KEYLAST, WM_MOUSEFIRST, WM_MOUSELAST, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_QUIT,
-    WM_SETFOCUS, WM_SIZE, WM_SYSCOMMAND, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WM_SETFOCUS, WM_SIZE, WM_SYSCOMMAND, WNDCLASSEXW, WS_CHILD, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
 };
 
@@ -281,14 +281,9 @@ fn is_wallpaper_window(hwnd: HWND) -> bool {
 /// `HWND_BOTTOM` fica sempre atrás de ícones, taskbar, widgets e plugins, e
 /// continua visível em Win+D.
 fn desktop_wallpaper_parent() -> Option<HWND> {
-    unsafe {
-        let progman = FindWindowW(wide("Progman").as_ptr() as PCWSTR, std::ptr::null());
-        if !progman.is_null() {
-            let mut result = 0usize;
-            let _ = SendMessageTimeoutW(progman, 0x052C, 0, 0, SMTO_NORMAL, 1000, &mut result);
-        }
+    fn find_defview_top() -> Option<HWND> {
         struct Search {
-            parent: HWND,
+            top: HWND,
         }
         unsafe extern "system" fn enumerate(top: HWND, data: LPARAM) -> windows_sys::core::BOOL {
             let search = unsafe { &mut *(data as *mut Search) };
@@ -303,26 +298,50 @@ fn desktop_wallpaper_parent() -> Option<HWND> {
             if defview.is_null() {
                 return 1;
             }
-            let worker = unsafe {
-                FindWindowExW(
-                    std::ptr::null_mut(),
-                    top,
-                    wide("WorkerW").as_ptr() as PCWSTR,
-                    std::ptr::null(),
-                )
-            };
-            search.parent = if worker.is_null() { top } else { worker };
+            search.top = top;
             0
         }
         let mut search = Search {
-            parent: std::ptr::null_mut(),
+            top: std::ptr::null_mut(),
         };
-        EnumWindows(Some(enumerate), &mut search as *mut _ as LPARAM);
-        if !search.parent.is_null() {
-            return Some(search.parent);
+        unsafe {
+            EnumWindows(Some(enumerate), &mut search as *mut _ as LPARAM);
         }
-        None
+        (!search.top.is_null()).then_some(search.top)
     }
+
+    fn worker_after(top: HWND) -> Option<HWND> {
+        let worker = unsafe {
+            FindWindowExW(
+                std::ptr::null_mut(),
+                top,
+                wide("WorkerW").as_ptr() as PCWSTR,
+                std::ptr::null(),
+            )
+        };
+        if worker.is_null() || unsafe { IsWindowVisible(worker) } == 0 {
+            // Existem WorkerW ocultos de outras aplicações; nunca usar um
+            // parent invisível (o wallpaper ficaria escondido com ele).
+            return None;
+        }
+        Some(worker)
+    }
+
+    // Reutiliza o WorkerW de fundo já existente sem voltar a pedir ao Progman
+    // para o recriar (evita piscar/travar o shell ao aplicar wallpapers).
+    let top = find_defview_top()?;
+    if let Some(worker) = worker_after(top) {
+        return Some(worker);
+    }
+    unsafe {
+        let progman = FindWindowW(wide("Progman").as_ptr() as PCWSTR, std::ptr::null());
+        if !progman.is_null() {
+            let mut result = 0usize;
+            let _ = SendMessageTimeoutW(progman, 0x052C, 0, 0, SMTO_NORMAL, 500, &mut result);
+        }
+    }
+    let top = find_defview_top()?;
+    Some(worker_after(top).unwrap_or(top))
 }
 
 fn geometry_flag(hwnd: HWND) -> Option<&'static AtomicBool> {
@@ -602,18 +621,22 @@ impl Window {
         Ok(())
     }
 
-    /// Converte coordenadas de ecrã para coordenadas relativas ao parent
-    /// (quando o wallpaper é filho do WorkerW do desktop).
-    fn screen_to_parent(hwnd: HWND, x: i32, y: i32) -> (i32, i32) {
+    /// Converte coordenadas de ecrã para coordenadas de cliente do parent.
+    fn map_screen_to_parent(parent: HWND, x: i32, y: i32) -> (i32, i32) {
+        if parent.is_null() {
+            return (x, y);
+        }
         unsafe {
-            let parent = GetParent(hwnd);
-            if parent.is_null() {
-                return (x, y);
-            }
             let mut point = POINT { x, y };
             MapWindowPoints(std::ptr::null_mut(), parent, &mut point, 1);
             (point.x, point.y)
         }
+    }
+
+    /// Converte coordenadas de ecrã para coordenadas relativas ao parent
+    /// (quando o wallpaper é filho do WorkerW do desktop).
+    fn screen_to_parent(hwnd: HWND, x: i32, y: i32) -> (i32, i32) {
+        Self::map_screen_to_parent(unsafe { GetParent(hwnd) }, x, y)
     }
 
     /// Janela de wallpaper sem moldura que cobre um monitor.
@@ -649,46 +672,61 @@ impl Window {
             }
         }
 
-        let title = wide("PaperPC — wallpaper");
+        let title = wide("PaperPC - wallpaper");
         let geometry_flag = alloc_geometry_flag();
-        let hwnd = unsafe {
+        // O wallpaper tem de ser criado como WS_CHILD do WorkerW do desktop:
+        // um SetParent numa janela WS_POPUP só mudaria o owner e a janela
+        // continuaria top-level (ficando atrás do WorkerW/Progman e invisível).
+        let parent = desktop_wallpaper_parent();
+        let (mut x, mut y) = match parent {
+            Some(parent) => Self::map_screen_to_parent(parent, rect.left, rect.top),
+            None => (rect.left, rect.top),
+        };
+        let mut style = if parent.is_some() { WS_CHILD } else { WS_POPUP };
+        let mut hwnd = unsafe {
             CreateWindowExW(
                 WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
                 class_name,
                 title.as_ptr() as PCWSTR,
-                WS_POPUP,
-                rect.left,
-                rect.top,
+                style,
+                x,
+                y,
                 width,
                 height,
-                std::ptr::null_mut(),
+                parent.unwrap_or(std::ptr::null_mut()),
                 std::ptr::null_mut(),
                 instance,
                 geometry_flag,
             )
         };
+        if hwnd.is_null() && parent.is_some() {
+            // O shell pode ter recriado o WorkerW; tenta top-level em vez de falhar.
+            style = WS_POPUP;
+            x = rect.left;
+            y = rect.top;
+            hwnd = unsafe {
+                CreateWindowExW(
+                    WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                    class_name,
+                    title.as_ptr() as PCWSTR,
+                    style,
+                    x,
+                    y,
+                    width,
+                    height,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    instance,
+                    geometry_flag,
+                )
+            };
+        }
         if hwnd.is_null() {
             return Err(format!(
                 "CreateWindowExW falhou ao criar o wallpaper: {}",
                 io::Error::last_os_error()
             ));
         }
-        // Atrás dos ícones do desktop quando o shell está presente. O
-        // SetParent entre processos pode repor GWLP_USERDATA, por isso o
-        // sinal de geometria é restaurado/recriado logo a seguir.
-        // Adota o WorkerW do desktop (atrás dos ícones) quando disponível.
-        // O SetParent entre processos pode repor GWLP_USERDATA; o sinal de
-        // geometria é restaurado/recriado logo a seguir.
-        if let Some(parent) = desktop_wallpaper_parent() {
-            unsafe {
-                SetParent(hwnd, parent);
-                if GetWindowLongPtrW(hwnd, GWLP_USERDATA) == 0 {
-                    let fresh = alloc_geometry_flag();
-                    SetWindowLongPtrW(hwnd, GWLP_USERDATA, fresh as isize);
-                }
-            }
-        }
-        let (x, y) = Self::screen_to_parent(hwnd, rect.left, rect.top);
         if unsafe {
             SetWindowPos(
                 hwnd,

@@ -356,7 +356,6 @@ struct SettingsApp {
     mods_state: paperpc_mods::ModsState,
     mods_notice: Option<String>,
     mods_preview: Option<String>,
-    mods_theme_search: String,
     mods_lua_edit: Option<String>,
     mods_lua_edit_id: Option<String>,
     mods_job: Option<mpsc::Receiver<Result<String, String>>>,
@@ -373,6 +372,8 @@ struct SettingsApp {
     mods_catalog_license: Option<String>,
     mods_catalog_status: mod_catalog::CatalogStatus,
     mods_catalog_page: usize,
+    mods_catalog_expanded: Option<String>,
+    mods_catalog_attempted: bool,
     startup_profile_mods: Option<profiles::ProfileMods>,
     startup_step: u8,
     startup_next_at: Option<Instant>,
@@ -473,15 +474,16 @@ impl SettingsApp {
             mods_state,
             mods_notice: None,
             mods_preview: None,
-            mods_theme_search: String::new(),
             mods_lua_edit: None,
             mods_lua_edit_id: None,
             mods_job: None,
             mods_job_label: None,
-            mods_catalog: catalog_cache
-                .as_ref()
-                .map(|cache| cache.mods.clone())
-                .unwrap_or_default(),
+            mods_catalog: mod_catalog::with_native_themes(
+                catalog_cache
+                    .as_ref()
+                    .map(|cache| cache.mods.clone())
+                    .unwrap_or_default(),
+            ),
             mods_catalog_fetched_at: catalog_cache
                 .as_ref()
                 .map(|cache| cache.fetched_at)
@@ -496,6 +498,8 @@ impl SettingsApp {
             mods_catalog_license: None,
             mods_catalog_status: mod_catalog::CatalogStatus::All,
             mods_catalog_page: 0,
+            mods_catalog_expanded: None,
+            mods_catalog_attempted: false,
             startup_profile_mods,
             startup_step: 0,
             startup_next_at: None,
@@ -723,14 +727,12 @@ impl SettingsApp {
                 self.reload();
             }
         }
-        if self.wallpaper_status.active() {
-            let _ = self.wallpaper.stop();
-        }
+        let _ = self.wallpaper.stop();
         let options = WallpaperOptions::from_config(
             &self.wallpaper_config,
             self.settings.hardware_acceleration,
         );
-        match self.wallpaper.start_with_options(&options) {
+        match self.wallpaper.start_with_options_async(&options) {
             Ok(()) => {
                 self.notice = Some(format!("Wallpaper definido: {}", entry.name));
             }
@@ -786,7 +788,7 @@ impl SettingsApp {
     }
 
     fn start_configured_wallpaper(&mut self) {
-        if self.wallpaper_status.active() {
+        if self.wallpaper_status.active() || self.wallpaper.is_starting() {
             return;
         }
         let Some(config) = self.current_config() else {
@@ -800,7 +802,7 @@ impl SettingsApp {
         }
         let options =
             WallpaperOptions::from_config(&config.wallpaper, self.settings.hardware_acceleration);
-        if let Err(error) = self.wallpaper.start_with_options(&options) {
+        if let Err(error) = self.wallpaper.start_with_options_async(&options) {
             self.notice = Some(format!("Wallpaper configurado não arrancou: {error}"));
         }
         self.wallpaper_status = self.wallpaper.poll();
@@ -816,13 +818,17 @@ impl SettingsApp {
             ctx.request_repaint_after(next_at - now);
             return;
         }
+        if matches!(self.startup_step, 2 | 3) && self.mods_job.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+            return;
+        }
         match self.startup_step {
             0 => {
                 self.start_configured_wallpaper();
             }
             1 => {
                 if let Some(mods) = self.startup_profile_mods.clone() {
-                    self.apply_profile_mods(&mods, true);
+                    self.start_profile_mods_job(mods);
                 }
             }
             2 => {
@@ -1163,15 +1169,72 @@ impl SettingsApp {
             return;
         };
         if extension_requires_host(&config) {
-            if let Err(error) = self.notchtiva.start_with_config(&config) {
+            if let Err(error) = self.notchtiva.start_with_config_async(&config) {
                 self.notice = Some(format!("Host WebView2 embutido não arrancou: {error}"));
             }
-        } else if self.notchtiva.is_running() {
-            let _ = self.notchtiva.stop();
+        } else {
+            if self.notchtiva.is_running() || self.notchtiva.is_starting() {
+                let _ = self.notchtiva.stop();
+            }
         }
         if self.notchtiva.is_running() {
             self.notchtiva.apply_config(&config);
         }
+    }
+
+    fn poll_embedded_host(&mut self) {
+        let Some(result) = self.notchtiva.poll_pending_start() else {
+            return;
+        };
+        match result {
+            Err(error) => {
+                self.notice = Some(format!("Host WebView2 embutido não arrancou: {error}"));
+            }
+            Ok(()) => match self.current_config() {
+                Some(config) if extension_requires_host(&config) => {
+                    self.notchtiva.apply_config(&config);
+                }
+                _ => {
+                    let _ = self.notchtiva.stop();
+                }
+            },
+        }
+    }
+
+    fn start_profile_mods_job(&mut self, mods: profiles::ProfileMods) {
+        let settings_path = self.settings_path.clone();
+        let store_path = self.store.path().to_path_buf();
+        let modifications_enabled = self.settings.modifications_enabled;
+        let label = self
+            .tr("A aplicar mods do perfil", "Applying profile mods")
+            .to_owned();
+        self.start_mods_job(label, move || {
+            let store = ConfigStore::new(store_path);
+            let mut lines = Vec::new();
+            lines.push(paperpc_mods::stop_all(&store, &settings_path)?);
+            if let Some(id) = &mods.active_builtin_theme {
+                let state = paperpc_mods::load(&settings_path);
+                if state.active_builtin_theme.as_deref() != Some(id.as_str()) {
+                    lines.push(paperpc_mods::activate_builtin_theme(
+                        &settings_path,
+                        id,
+                        modifications_enabled,
+                    )?);
+                }
+            }
+            if let Some(id) = &mods.active_mod {
+                let state = paperpc_mods::load(&settings_path);
+                if state.active_mod.as_deref() != Some(id.as_str()) {
+                    lines.push(paperpc_mods::activate(
+                        &store,
+                        &settings_path,
+                        id,
+                        modifications_enabled,
+                    )?);
+                }
+            }
+            Ok(lines.join("\n"))
+        });
     }
 
     fn install_tray_handler(&mut self, ctx: &egui::Context) {
@@ -2874,7 +2937,9 @@ impl SettingsApp {
                 self.mods_job = None;
                 self.mods_job_label = None;
                 self.reload();
-                self.sync_embedded_host();
+                if !(self.startup_next_at.is_some() && self.startup_step < 3) {
+                    self.sync_embedded_host();
+                }
                 self.mods_state = paperpc_mods::load(&self.settings_path);
                 if let Some(preview) = self.mods_preview.clone() {
                     if !self
@@ -2963,7 +3028,12 @@ impl SettingsApp {
             if let Ok(load) = &result {
                 let cache = mod_catalog::CatalogCache {
                     fetched_at: load.fetched_at,
-                    mods: load.mods.clone(),
+                    mods: load
+                        .mods
+                        .iter()
+                        .filter(|item| !item.native_theme)
+                        .cloned()
+                        .collect(),
                 };
                 let _ = mod_catalog::save_cache(&settings_path, &cache);
             }
@@ -2971,6 +3041,7 @@ impl SettingsApp {
         });
         self.mods_catalog_job = Some(rx);
         self.mods_catalog_notice = None;
+        self.mods_catalog_attempted = true;
     }
 
     fn poll_catalog_job(&mut self) {
@@ -2982,7 +3053,7 @@ impl SettingsApp {
                 self.mods_catalog_job = None;
                 match result {
                     Ok(load) => {
-                        self.mods_catalog = load.mods;
+                        self.mods_catalog = mod_catalog::with_native_themes(load.mods);
                         self.mods_catalog_fetched_at = load.fetched_at;
                         self.mods_catalog_loaded = true;
                         self.mods_catalog_page = 0;
@@ -3035,27 +3106,34 @@ impl SettingsApp {
     }
 
     fn show_mods_catalog(&mut self, ui: &mut egui::Ui, tint: f32, en: bool, busy: bool) {
-        const PAGE_SIZE: usize = 15;
+        const PAGE_SIZE: usize = 18;
         self.poll_catalog_job();
         if self.mods_catalog_job.is_some() {
             ui.ctx().request_repaint_after(Duration::from_millis(120));
         }
-        if !self.mods_catalog_loaded && self.mods_catalog_job.is_none() {
+        if !self.mods_catalog_loaded
+            && !self.mods_catalog_attempted
+            && self.mods_catalog_job.is_none()
+        {
             self.start_catalog_fetch();
         }
         ui.add_space(18.0);
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(self.tr(
-                    "CATÁLOGO WINDHAWK (PESQUISA ONLINE)",
-                    "WINDHAWK CATALOG (ONLINE SEARCH)",
+                    "CATÁLOGO DE MODS E TEMAS",
+                    "MODS AND THEMES CATALOG",
                 ))
                 .size(10.0)
                 .strong()
                 .color(Color32::from_rgb(139, 165, 195)),
             );
             ui.label(
-                RichText::new(format!("— {} {}", self.mods_catalog.len(), self.tr("mods", "mods")))
+                RichText::new(format!(
+                        "— {} {}",
+                        self.mods_catalog.len(),
+                        self.tr("mods e temas", "mods and themes")
+                    ))
                     .size(10.0)
                     .color(Color32::from_rgb(151, 172, 197)),
             );
@@ -3096,8 +3174,8 @@ impl SettingsApp {
         ui.add_space(4.0);
         ui.label(
             RichText::new(self.tr(
-                "Pesquisa e instalação a partir da API pública do Windhawk (catálogo oficial + submissões externas). Instalar descarrega o .wh.cpp e traduz para o pacote nativo; nunca ativa automaticamente.",
-                "Search and install from the public Windhawk API (official catalog + external submissions). Installing downloads the .wh.cpp and translates it to a native package; it never activates automatically.",
+                "Pesquisa e instalação a partir da API pública do Windhawk (catálogo oficial + submissões externas) e temas nativos da barra de tarefas. Instalar descarrega o .wh.cpp e traduz para o pacote nativo; nunca ativa automaticamente.",
+                "Search and install from the public Windhawk API (official catalog + external submissions) and native taskbar themes. Installing downloads the .wh.cpp and translates it to a native package; it never activates automatically.",
             ))
             .size(10.5)
             .color(Color32::from_rgb(151, 172, 197)),
@@ -3339,6 +3417,7 @@ impl SettingsApp {
             .map(|entry| (entry.id.clone(), entry.version.clone()))
             .collect();
         let active_id = self.mods_state.active_mod.clone();
+        let active_theme = self.mods_state.active_builtin_theme.clone();
         let query = mod_catalog::CatalogQuery {
             search: self.mods_catalog_search.clone(),
             category: self.mods_catalog_category.clone(),
@@ -3352,8 +3431,14 @@ impl SettingsApp {
             .iter()
             .enumerate()
             .filter(|(_, item)| {
-                let installed_version = installed.get(&item.id).map(String::as_str);
-                let active = active_id.as_deref() == Some(item.id.as_str());
+                let native_active =
+                    item.native_theme && active_theme.as_deref() == Some(item.id.as_str());
+                let installed_version = if item.native_theme {
+                    native_active.then_some("nativo")
+                } else {
+                    installed.get(&item.id).map(String::as_str)
+                };
+                let active = native_active || active_id.as_deref() == Some(item.id.as_str());
                 query.matches(item, installed_version, active)
             })
             .map(|(index, _)| index)
@@ -3419,52 +3504,89 @@ impl SettingsApp {
             .iter()
             .map(|index| self.mods_catalog[*index].clone())
             .collect();
+        let expanded_id = self.mods_catalog_expanded.clone();
         let mut install_action: Option<mod_catalog::CatalogMod> = None;
-        for item in &page_items {
-            let installed_version = installed.get(&item.id).cloned();
-            let active = active_id.as_deref() == Some(item.id.as_str());
-            card_frame(tint).show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new(item.name.as_str()).size(14.0).strong());
-                    if active {
-                        status_badge(ui, self.tr("Ativo", "Active"));
-                    } else if installed_version.is_some() {
-                        status_badge(ui, self.tr("Instalado", "Installed"));
-                    }
+        let mut native_action: Option<(bool, String, String)> = None;
+        let mut expand_toggle: Option<String> = None;
+        ui.columns(3, |columns| {
+            for (index, item) in page_items.iter().enumerate() {
+                let column = &mut columns[index % 3];
+                let native_active =
+                    item.native_theme && active_theme.as_deref() == Some(item.id.as_str());
+                let installed_version = if item.native_theme {
+                    native_active.then(|| "nativo".to_owned())
+                } else {
+                    installed.get(&item.id).cloned()
+                };
+                let active = native_active || active_id.as_deref() == Some(item.id.as_str());
+                card_frame(tint).show(column, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(item.name.as_str()).size(12.5).strong());
+                        if active {
+                            status_badge(ui, self.tr("Ativo", "Active"));
+                        } else if installed_version.is_some() {
+                            status_badge(ui, self.tr("Instalado", "Installed"));
+                        }
+                        if item.native_theme {
+                            ui.label(
+                                RichText::new(self.tr("Tema nativo", "Native theme"))
+                                    .size(10.0)
+                                    .color(Color32::from_rgb(140, 220, 180)),
+                            );
+                        }
+                        if item.featured {
+                            ui.label(
+                                RichText::new(self.tr("Destaque", "Featured"))
+                                    .size(10.0)
+                                    .color(Color32::from_rgb(240, 200, 120)),
+                            );
+                        }
+                        if item.external || item.submitted {
+                            ui.label(
+                                RichText::new(if item.submitted {
+                                    self.tr("Submetido", "Submitted")
+                                } else {
+                                    self.tr("Externo", "External")
+                                })
+                                .size(10.0)
+                                .color(Color32::from_rgb(190, 170, 240)),
+                            );
+                        }
+                        if item.is_pre_release() {
+                            ui.label(
+                                RichText::new(self.tr("Pré-lançamento", "Pre-release"))
+                                    .size(10.0)
+                                    .color(Color32::from_rgb(240, 190, 120)),
+                            );
+                        }
+                        if !item.nuked.is_empty() {
+                            ui.label(
+                                RichText::new(self.tr("Removido", "Nuked"))
+                                    .size(10.0)
+                                    .strong()
+                                    .color(Color32::from_rgb(255, 150, 130)),
+                            );
+                        }
+                    });
+                    ui.label(
+                        RichText::new(format!("{} · v{} · {}", item.id, item.version, item.author))
+                            .size(9.5)
+                            .color(Color32::from_rgb(151, 172, 197)),
+                    );
+                    ui.label(
+                        RichText::new(item.category.as_str())
+                            .size(9.5)
+                            .color(Color32::from_rgb(140, 180, 230)),
+                    );
                     if let Some(update) = item.update_info(installed_version.as_deref()) {
                         ui.label(
                             RichText::new(format!(
                                 "{}: {update}",
                                 self.tr("Atualização", "Update")
                             ))
-                            .size(10.5)
+                            .size(10.0)
                             .strong()
                             .color(Color32::from_rgb(140, 220, 180)),
-                        );
-                    }
-                    if item.featured {
-                        ui.label(
-                            RichText::new(self.tr("Destaque", "Featured"))
-                                .size(10.0)
-                                .color(Color32::from_rgb(240, 200, 120)),
-                        );
-                    }
-                    if item.external || item.submitted {
-                        ui.label(
-                            RichText::new(if item.submitted {
-                                self.tr("Submetido (externo)", "Submitted (external)")
-                            } else {
-                                self.tr("Externo", "External")
-                            })
-                            .size(10.0)
-                            .color(Color32::from_rgb(190, 170, 240)),
-                        );
-                    }
-                    if item.is_pre_release() {
-                        ui.label(
-                            RichText::new(self.tr("Pré-lançamento", "Pre-release"))
-                                .size(10.0)
-                                .color(Color32::from_rgb(240, 190, 120)),
                         );
                     }
                     if !item.nuked.is_empty() {
@@ -3474,107 +3596,129 @@ impl SettingsApp {
                                 self.tr("Removido", "Nuked"),
                                 item.nuked
                             ))
-                            .size(10.5)
-                            .strong()
+                            .size(9.5)
                             .color(Color32::from_rgb(255, 150, 130)),
                         );
                     }
-                });
-                ui.label(
-                    RichText::new(format!(
-                        "{} · v{} · {} · {}",
-                        item.id, item.version, item.author, item.category
-                    ))
-                    .size(10.5)
-                    .color(Color32::from_rgb(151, 172, 197)),
-                );
-                if !item.description.is_empty() {
-                    ui.label(
-                        RichText::new(item.description.as_str())
-                            .size(11.5)
-                            .color(Color32::from_rgb(186, 196, 210)),
-                    );
-                }
-                let processes = item.processes().join(", ");
-                let exclude = if item.exclude.is_empty() {
-                    String::new()
-                } else {
-                    format!(
-                        " · {}: {}",
-                        self.tr("exclui", "excludes"),
-                        item.exclude.join(", ")
-                    )
-                };
-                let license = if item.license.is_empty() {
-                    self.tr("sem licença", "no license").to_owned()
-                } else {
-                    item.license.clone()
-                };
-                ui.label(
-                    RichText::new(format!(
-                        "{}: {processes}{exclude} · {}: {} · {}: {} · {}: {} · {}: {}",
-                        self.tr("processos", "processes"),
-                        self.tr("arquitetura", "architecture"),
-                        item.architectures().join(", "),
-                        self.tr("licença", "license"),
-                        license,
-                        self.tr("utilizadores", "users"),
-                        item.users,
-                        self.tr("avaliação", "rating"),
-                        format!("{}/10", item.rating),
-                    ))
-                    .size(10.0)
-                    .color(Color32::from_rgb(140, 160, 185)),
-                );
-                ui.label(
-                    RichText::new(format!(
-                        "{}: {} · {}: {}{}",
-                        self.tr("publicado", "published"),
-                        mod_catalog::format_date_ms(item.published),
-                        self.tr("atualizado", "updated"),
-                        mod_catalog::format_date_ms(item.updated),
-                        if item.github.is_empty() {
-                            String::new()
+                    if !item.description.is_empty() {
+                        let expanded = expanded_id.as_deref() == Some(item.id.as_str());
+                        if expanded {
+                            ui.label(
+                                RichText::new(item.description.as_str())
+                                    .size(10.5)
+                                    .color(Color32::from_rgb(186, 196, 210)),
+                            );
                         } else {
-                            format!(" · GitHub: {}", item.github)
+                            ui.label(
+                                RichText::new(truncate_with_ellipsis(&item.description, 110))
+                                    .size(10.5)
+                                    .color(Color32::from_rgb(186, 196, 210)),
+                            );
                         }
-                    ))
-                    .size(10.0)
-                    .color(Color32::from_rgb(140, 160, 185)),
-                );
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    let can_install = !busy && item.nuked.is_empty();
-                    let label = if installed_version.is_none() {
-                        self.tr("Instalar", "Install")
-                    } else if item.update_info(installed_version.as_deref()).is_some() {
-                        self.tr("Atualizar", "Update")
-                    } else {
-                        self.tr("Instalado", "Installed")
-                    };
-                    let button = ui.add_enabled(
-                        can_install && installed_version.as_deref() != Some(item.version.as_str()),
-                        egui::Button::new(label),
-                    );
-                    if button.clicked() {
-                        install_action = Some(item.clone());
+                        if item.description.chars().count() > 110 {
+                            let label = if expanded {
+                                self.tr("Ocultar descrição", "Hide description")
+                            } else {
+                                self.tr("Ver descrição", "View description")
+                            };
+                            if ui.small_button(label).clicked() {
+                                expand_toggle = Some(item.id.clone());
+                            }
+                        }
                     }
-                    if installed_version.is_some() {
+                    let processes = item.processes().join(", ");
+                    let exclude = if item.exclude.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" · -{}", item.exclude.join(", "))
+                    };
+                    let license = if item.license.is_empty() {
+                        self.tr("sem licença", "no license").to_owned()
+                    } else {
+                        item.license.clone()
+                    };
+                    ui.label(
+                        RichText::new(format!(
+                            "{}: {processes}{exclude}\n{}: {} · {}: {}\n{}: {} · {}: {}/10",
+                            self.tr("processos", "processes"),
+                            self.tr("arquitetura", "architecture"),
+                            item.architectures().join(", "),
+                            self.tr("licença", "license"),
+                            license,
+                            self.tr("utilizadores", "users"),
+                            item.users,
+                            self.tr("avaliação", "rating"),
+                            item.rating,
+                        ))
+                        .size(9.5)
+                        .color(Color32::from_rgb(140, 160, 185)),
+                    );
+                    if !item.native_theme {
                         ui.label(
                             RichText::new(format!(
-                                "{}: v{}",
-                                self.tr("versão instalada", "installed version"),
-                                installed_version.unwrap_or_default()
+                                "{}: {} · {}: {}",
+                                self.tr("publicado", "published"),
+                                mod_catalog::format_date_ms(item.published),
+                                self.tr("atualizado", "updated"),
+                                mod_catalog::format_date_ms(item.updated),
                             ))
-                            .size(10.0)
-                            .color(Color32::from_rgb(151, 172, 197)),
+                            .size(9.5)
+                            .color(Color32::from_rgb(140, 160, 185)),
                         );
+                        if !item.github.is_empty() {
+                            ui.label(
+                                RichText::new(truncate_with_ellipsis(
+                                    &format!("GitHub: {}", item.github),
+                                    58,
+                                ))
+                                .size(9.5)
+                                .color(Color32::from_rgb(140, 160, 185)),
+                            );
+                        }
+                    }
+                    ui.add_space(4.0);
+                    if item.native_theme {
+                        if !busy {
+                            let label = if native_active {
+                                self.tr("Desativar", "Deactivate")
+                            } else {
+                                self.tr("Ativar", "Activate")
+                            };
+                            if action_button(ui, UiIcon::Star, label).clicked() {
+                                native_action =
+                                    Some((!native_active, item.id.clone(), item.name.clone()));
+                            }
+                        }
+                    } else {
+                        let can_install = !busy && item.nuked.is_empty();
+                        let up_to_date =
+                            installed_version.as_deref() == Some(item.version.as_str());
+                        let label = if installed_version.is_none() {
+                            self.tr("Instalar", "Install")
+                        } else if up_to_date {
+                            self.tr("Instalado", "Installed")
+                        } else {
+                            self.tr("Atualizar", "Update")
+                        };
+                        if ui
+                            .add_enabled(can_install && !up_to_date, egui::Button::new(label))
+                            .clicked()
+                        {
+                            install_action = Some(item.clone());
+                        }
                     }
                 });
-            });
-            ui.add_space(6.0);
-        }
+                column.add_space(6.0);
+            }
+        });
 
+        if let Some(id) = expand_toggle {
+            if self.mods_catalog_expanded.as_deref() == Some(id.as_str()) {
+                self.mods_catalog_expanded = None;
+            } else {
+                self.mods_catalog_expanded = Some(id);
+            }
+        }
         if let Some(item) = install_action {
             let store_path = self.store.path().to_path_buf();
             let settings_path = self.settings_path.clone();
@@ -3587,6 +3731,27 @@ impl SettingsApp {
                 let store = ConfigStore::new(store_path);
                 mod_catalog::install_from_catalog(&store, &settings_path, &item)
             });
+        }
+        if let Some((activate, id, name)) = native_action {
+            let modifications_enabled = self.settings.modifications_enabled;
+            let settings_path = self.settings_path.clone();
+            if activate {
+                self.start_mods_job(
+                    format!("{}: {name}", self.tr("A carregar tema", "Loading theme")),
+                    move || {
+                        paperpc_mods::activate_builtin_theme(
+                            &settings_path,
+                            &id,
+                            modifications_enabled,
+                        )
+                    },
+                );
+            } else {
+                self.start_mods_job(
+                    self.tr("A desativar tema", "Deactivating theme").to_owned(),
+                    move || paperpc_mods::deactivate_builtin_theme(&settings_path),
+                );
+            }
         }
 
         // Paginação.
@@ -3627,6 +3792,102 @@ impl SettingsApp {
         });
     }
 
+    fn show_active_mods(&mut self, ui: &mut egui::Ui, tint: f32, en: bool, busy: bool) {
+        ui.add_space(18.0);
+        ui.label(
+            RichText::new(self.tr("MODS ATIVOS", "ACTIVE MODS"))
+                .size(10.0)
+                .strong()
+                .color(Color32::from_rgb(139, 165, 195)),
+        );
+        ui.add_space(6.0);
+        let active_theme = self.mods_state.active_builtin_theme.clone();
+        let active_mod = self.mods_state.active_mod.clone();
+        let active_mod_name = active_mod.as_deref().and_then(|id| {
+            self.mods_state
+                .entries
+                .iter()
+                .find(|entry| entry.id == id)
+                .map(|entry| entry.name.clone())
+        });
+        let mut deactivate: Option<(u8, String)> = None;
+        card_frame(tint).show(ui, |ui| {
+            if active_theme.is_none() && active_mod.is_none() {
+                ui.label(
+                    RichText::new(self.tr("Nenhum mod ou tema ativo.", "No active mod or theme."))
+                        .size(11.0)
+                        .color(Color32::from_rgb(151, 172, 197)),
+                );
+                return;
+            }
+            if let Some(theme_id) = &active_theme {
+                ui.horizontal(|ui| {
+                    let theme_name = paperpc_mod_engine::TASKBAR_THEMES
+                        .iter()
+                        .find(|theme| theme.id == theme_id.as_str())
+                        .map(|theme| theme.name)
+                        .unwrap_or(theme_id.as_str());
+                    ui.label(
+                        RichText::new(format!(
+                            "{}: {} ({theme_id})",
+                            self.tr("Tema nativo (barra de tarefas)", "Native theme (taskbar)"),
+                            theme_name
+                        ))
+                        .size(12.0),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if !busy
+                            && action_button(ui, UiIcon::Star, self.tr("Desativar", "Deactivate"))
+                                .clicked()
+                        {
+                            deactivate = Some((1, theme_id.clone()));
+                        }
+                    });
+                });
+            }
+            if let Some(mod_id) = &active_mod {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!(
+                            "{}: {} ({mod_id})",
+                            self.tr("Mod", "Mod"),
+                            active_mod_name.as_deref().unwrap_or(mod_id.as_str())
+                        ))
+                        .size(12.0),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if !busy
+                            && action_button(ui, UiIcon::Star, self.tr("Desativar", "Deactivate"))
+                                .clicked()
+                        {
+                            deactivate = Some((2, mod_id.clone()));
+                        }
+                    });
+                });
+            }
+        });
+        if let Some((kind, id)) = deactivate {
+            let settings_path = self.settings_path.clone();
+            let store_path = self.store.path().to_path_buf();
+            if kind == 1 {
+                self.start_mods_job(
+                    self.tr("A desativar tema", "Deactivating theme").to_owned(),
+                    move || paperpc_mods::deactivate_builtin_theme(&settings_path),
+                );
+            } else {
+                self.start_mods_job(
+                    self.tr("A desativar mod", "Deactivating mod").to_owned(),
+                    move || {
+                        let store = ConfigStore::new(store_path);
+                        paperpc_mods::deactivate(&store, &settings_path)
+                            .map(|message| format!("{message} ({id})"))
+                    },
+                );
+            }
+        }
+        let _ = en;
+    }
+
     fn show_mods(&mut self, ui: &mut egui::Ui) {
         self.poll_mods_job();
         let busy = self.mods_job.is_some();
@@ -3661,152 +3922,11 @@ impl SettingsApp {
             self.show_mods_loading(ui);
         }
 
-        // 1. Temas nativos da barra de tarefas (Windows 11 Taskbar Styler).
-        ui.add_space(14.0);
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(self.tr(
-                    "TEMAS NATIVOS DA BARRA DE TAREFAS (WINDOWS 11)",
-                    "NATIVE TASKBAR THEMES (WINDOWS 11)",
-                ))
-                .size(10.0)
-                .strong()
-                .color(Color32::from_rgb(139, 165, 195)),
-            );
-            ui.label(
-                RichText::new(format!(
-                    "· {} {}",
-                    paperpc_mod_engine::TASKBAR_THEMES.len(),
-                    self.tr("temas", "themes")
-                ))
-                .size(10.0)
-                .color(Color32::from_rgb(151, 172, 197)),
-            );
-        });
-        ui.add_space(6.0);
-        ui.label(
-            RichText::new(self.tr(
-                "Temas do guia Windows 11 Taskbar Styling aplicados pelo motor nativo da PaperPC em explorer.exe (x64) com pedido de elevação (UAC). Requer Modificações ligadas nas Definições.",
-                "Themes from the Windows 11 Taskbar Styling guide applied by PaperPC's native engine in explorer.exe (x64) with an elevation (UAC) prompt. Requires Modifications enabled in Settings.",
-            ))
-            .size(11.0)
-            .color(Color32::from_rgb(151, 172, 197)),
-        );
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(self.tr("Pesquisar:", "Search:"))
-                    .size(11.0)
-                    .color(Color32::from_rgb(163, 181, 203)),
-            );
-            let hint = self.tr("nome do tema…", "theme name…").to_owned();
-            ui.add(
-                egui::TextEdit::singleline(&mut self.mods_theme_search)
-                    .desired_width(260.0)
-                    .hint_text(hint),
-            );
-        });
-        ui.add_space(8.0);
-        let active_theme = self.mods_state.active_builtin_theme.clone();
-        let theme_query = self.mods_theme_search.trim().to_lowercase();
-        let filtered_themes: Vec<&paperpc_mod_engine::TaskbarTheme> =
-            paperpc_mod_engine::TASKBAR_THEMES
-                .iter()
-                .filter(|theme| {
-                    theme_query.is_empty()
-                        || theme.name.to_lowercase().contains(&theme_query)
-                        || theme.id.to_lowercase().contains(&theme_query)
-                })
-                .collect();
-        let mut theme_action: Option<(bool, String, String)> = None;
-        card_frame(tint).show(ui, |ui| {
-            if filtered_themes.is_empty() {
-                ui.label(
-                    RichText::new(self.tr(
-                        "Nenhum tema corresponde à pesquisa.",
-                        "No theme matches the search.",
-                    ))
-                    .size(11.0)
-                    .color(Color32::from_rgb(151, 172, 197)),
-                );
-                return;
-            }
-            ui.columns(2, |columns| {
-                for (index, theme) in filtered_themes.iter().enumerate() {
-                    let column = &mut columns[index % 2];
-                    let active = active_theme.as_deref() == Some(theme.id);
-                    column.horizontal(|ui| {
-                        if active {
-                            status_badge(ui, self.tr("Ativo", "Active"));
-                        }
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new(theme.name).size(12.0).strong());
-                            ui.label(
-                                RichText::new(theme.id)
-                                    .monospace()
-                                    .size(9.5)
-                                    .color(Color32::from_rgb(140, 157, 178)),
-                            );
-                        });
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if !busy {
-                                if active {
-                                    if action_button(
-                                        ui,
-                                        UiIcon::Star,
-                                        self.tr("Desativar", "Deactivate"),
-                                    )
-                                    .clicked()
-                                    {
-                                        theme_action = Some((
-                                            false,
-                                            theme.id.to_owned(),
-                                            theme.name.to_owned(),
-                                        ));
-                                    }
-                                } else if action_button(
-                                    ui,
-                                    UiIcon::Star,
-                                    self.tr("Ativar", "Activate"),
-                                )
-                                .clicked()
-                                {
-                                    theme_action =
-                                        Some((true, theme.id.to_owned(), theme.name.to_owned()));
-                                }
-                            }
-                        });
-                    });
-                    column.separator();
-                }
-            });
-        });
-        if let Some((activate, id, name)) = theme_action {
-            let modifications_enabled = self.settings.modifications_enabled;
-            let settings_path = self.settings_path.clone();
-            if activate {
-                self.start_mods_job(
-                    format!("{}: {name}", self.tr("A carregar tema", "Loading theme")),
-                    move || {
-                        paperpc_mods::activate_builtin_theme(
-                            &settings_path,
-                            &id,
-                            modifications_enabled,
-                        )
-                    },
-                );
-            } else {
-                self.start_mods_job(
-                    self.tr("A desativar tema", "Deactivating theme").to_owned(),
-                    move || paperpc_mods::deactivate_builtin_theme(&settings_path),
-                );
-            }
-        }
-
-        // 2. Catálogo Windhawk (pesquisa online).
+        // 2. Catálogo Windhawk + temas nativos unificados.
         self.show_mods_catalog(ui, tint, en, busy);
+        self.show_active_mods(ui, tint, en, busy);
 
-        // 2. Mods importados.
+        // 3. Mods importados.
         let entries = self.mods_state.entries.clone();
         let active_mod = self.mods_state.active_mod.clone();
         let modifications_enabled = self.settings.modifications_enabled;
@@ -6339,6 +6459,8 @@ impl eframe::App for SettingsApp {
         }
         self.poll_update_quit_request(ctx);
         self.poll_control_requests(ctx);
+        self.poll_mods_job();
+        self.poll_embedded_host();
         self.drive_startup_queue(ctx);
         if self.hide_on_start {
             self.hide_on_start = false;
@@ -6352,6 +6474,9 @@ impl eframe::App for SettingsApp {
         self.sync_tray(&self.wallpaper_status);
         if self.wallpaper_status.active() {
             ctx.request_repaint_after(Duration::from_millis(500));
+        }
+        if self.wallpaper.is_starting() {
+            ctx.request_repaint_after(Duration::from_millis(120));
         }
         let close_requested = ctx.input(|input| input.viewport().close_requested());
         if !close_requested {

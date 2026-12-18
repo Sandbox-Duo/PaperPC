@@ -359,6 +359,22 @@ pub fn launch_target(target: &str) -> Result<(), String> {
     }
 }
 
+pub fn reveal_path(path: &std::path::Path) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::reveal_path(path)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux::reveal_path(path)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = path;
+        Err("Abrir localização não é suportado neste sistema.".into())
+    }
+}
+
 pub fn trash_paths(paths: &[String]) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {

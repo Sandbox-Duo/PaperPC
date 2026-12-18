@@ -925,6 +925,8 @@ pub struct WallpaperHost {
     session: Option<WallpaperSession>,
     last_total: usize,
     last_error: Option<String>,
+    pending_start: Option<mpsc::Receiver<Result<WallpaperSession, String>>>,
+    pending_cancel: Option<Arc<AtomicBool>>,
 }
 
 impl WallpaperHost {
@@ -932,10 +934,7 @@ impl WallpaperHost {
         Self::default()
     }
 
-    pub fn start_with_options(&mut self, options: &WallpaperOptions) -> Result<(), String> {
-        if self.session.is_some() {
-            return Err("Já existe um wallpaper ativo; para-o antes de iniciar outro.".to_owned());
-        }
+    fn validate_options(options: &WallpaperOptions) -> Result<(), String> {
         if options.path.as_os_str().is_empty() {
             return Err("Escolhe um ficheiro BMP, PNG, JPEG ou MP4.".to_owned());
         }
@@ -954,6 +953,10 @@ impl WallpaperHost {
         if !WALLPAPER_EFFECTS.contains(&options.effect.as_str()) {
             return Err(format!("Efeito desconhecido: {}", options.effect));
         }
+        Ok(())
+    }
+
+    fn build_session(options: &WallpaperOptions) -> Result<WallpaperSession, String> {
         let monitor_list = load_monitors()?;
         let selected = select_monitors(&monitor_list, &options.display)?;
         let union = union_rect(&selected);
@@ -990,19 +993,82 @@ impl WallpaperHost {
             }
         }
         drop(finished_sender);
-        self.last_total = workers.len();
-        self.last_error = None;
-        self.session = Some(WallpaperSession {
+        if workers.is_empty() {
+            return Err("Nenhum monitor disponível para o wallpaper.".to_owned());
+        }
+        Ok(WallpaperSession {
             paused,
             audio_control,
             workers,
             finished_receiver,
             finished_count: 0,
-        });
+        })
+    }
+
+    pub fn start_with_options(&mut self, options: &WallpaperOptions) -> Result<(), String> {
+        if self.session.is_some() || self.pending_start.is_some() {
+            return Err("Já existe um wallpaper ativo; para-o antes de iniciar outro.".to_owned());
+        }
+        Self::validate_options(options)?;
+        let session = Self::build_session(options)?;
+        self.last_total = session.workers.len();
+        self.last_error = None;
+        self.session = Some(session);
         Ok(())
     }
 
+    /// Arranca o wallpaper num fio separado para não bloquear a UI durante a
+    /// inicialização da GPU/descodificação; o resultado é recolhido em `poll`.
+    pub fn start_with_options_async(&mut self, options: &WallpaperOptions) -> Result<(), String> {
+        if self.session.is_some() || self.pending_start.is_some() {
+            return Err("Já existe um wallpaper ativo; para-o antes de iniciar outro.".to_owned());
+        }
+        Self::validate_options(options)?;
+        let options = options.clone();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_for_thread = Arc::clone(&cancel);
+        let (tx, rx) = mpsc::channel();
+        thread::Builder::new()
+            .name("paperpc-wallpaper-start".to_owned())
+            .spawn(move || {
+                let result = Self::build_session(&options);
+                let result = match result {
+                    Ok(mut session) if cancel_for_thread.load(Ordering::Acquire) => {
+                        let _ = shutdown_workers(&mut session.workers);
+                        Err("arranque do wallpaper cancelado".to_owned())
+                    }
+                    other => other,
+                };
+                let _ = tx.send(result);
+            })
+            .map_err(|error| {
+                format!("não foi possível iniciar o arranque do wallpaper: {error}")
+            })?;
+        self.pending_cancel = Some(cancel);
+        self.pending_start = Some(rx);
+        self.last_error = None;
+        Ok(())
+    }
+
+    pub fn is_starting(&self) -> bool {
+        self.pending_start.is_some()
+    }
+
     pub fn stop(&mut self) -> Result<(), String> {
+        if let Some(cancel) = self.pending_cancel.take() {
+            cancel.store(true, Ordering::Release);
+        }
+        if let Some(receiver) = self.pending_start.take() {
+            // O arranque pode ainda estar a criar a sessão; um fio de limpeza
+            // espera pelo resultado e fecha os workers se eles chegarem.
+            let _ = thread::Builder::new()
+                .name("paperpc-wallpaper-cancel".to_owned())
+                .spawn(move || {
+                    if let Ok(Ok(mut session)) = receiver.recv() {
+                        let _ = shutdown_workers(&mut session.workers);
+                    }
+                });
+        }
         let Some(mut session) = self.session.take() else {
             return Ok(());
         };
@@ -1053,6 +1119,44 @@ impl WallpaperHost {
     /// Recolhe workers terminados (por exemplo, monitor removido ou falha) e
     /// liberta o estado quando todos terminaram.
     pub fn poll(&mut self) -> WallpaperStatus {
+        let mut pending_result = None;
+        if let Some(receiver) = self.pending_start.as_ref() {
+            match receiver.try_recv() {
+                Ok(result) => pending_result = Some(result),
+                Err(mpsc::TryRecvError::Empty) => {}
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.pending_start = None;
+                    self.pending_cancel = None;
+                    self.last_error =
+                        Some("o arranque do wallpaper terminou sem resposta".to_owned());
+                }
+            }
+        }
+        if let Some(result) = pending_result {
+            let cancel = self
+                .pending_cancel
+                .take()
+                .is_some_and(|flag| flag.load(Ordering::Acquire));
+            self.pending_start = None;
+            match result {
+                Ok(mut session) if !cancel && self.session.is_none() => {
+                    self.last_total = session.workers.len();
+                    self.last_error = None;
+                    self.session = Some(session);
+                }
+                Ok(mut session) => {
+                    let _ = shutdown_workers(&mut session.workers);
+                    self.last_total = 0;
+                    if cancel {
+                        self.last_error = None;
+                    }
+                }
+                Err(error) if !cancel => {
+                    self.last_error = Some(error);
+                }
+                Err(_) => {}
+            }
+        }
         if let Some(mut session) = self.session.take() {
             loop {
                 match session.finished_receiver.try_recv() {

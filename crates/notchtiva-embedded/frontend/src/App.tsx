@@ -49,6 +49,13 @@ const DEFAULT_CONFIG: NotchtivaConfig = {
   waterGlassMl: 250,
   waterReminderOn: false,
   previewWallpaper: 'bloom',
+  appSearchEnabled: true,
+  appSearchDesktop: true,
+  appSearchProgramFiles: true,
+  appSearchCRoot: true,
+  appSearchBackground: '#17191f',
+  appSearchText: '#f5f6fa',
+  appSearchAccent: '#79a8ff',
 };
 
 const DEFAULT_SITES: PinnedSite[] = [
@@ -348,6 +355,17 @@ export const App: React.FC = () => {
         }
         if (typeof n.bar_style === 'string') next.barStyle = n.bar_style as NotchtivaConfig['barStyle'];
         if (typeof n.theme === 'string') next.theme = n.theme as NotchtivaConfig['theme'];
+        if (typeof n.app_search_enabled === 'boolean') next.appSearchEnabled = n.app_search_enabled;
+        if (typeof n.app_search_desktop === 'boolean') next.appSearchDesktop = n.app_search_desktop;
+        if (typeof n.app_search_program_files === 'boolean') {
+          next.appSearchProgramFiles = n.app_search_program_files;
+        }
+        if (typeof n.app_search_c_root === 'boolean') next.appSearchCRoot = n.app_search_c_root;
+        if (typeof n.app_search_background === 'string') {
+          next.appSearchBackground = n.app_search_background;
+        }
+        if (typeof n.app_search_text === 'string') next.appSearchText = n.app_search_text;
+        if (typeof n.app_search_accent === 'string') next.appSearchAccent = n.app_search_accent;
         const serialized = JSON.stringify(next);
         localStorage.setItem('notchtiva.config.v2', serialized);
         bridge.saveUserConfig(serialized);

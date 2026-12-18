@@ -1130,10 +1130,16 @@ fn option_kind(widget: &str, key: &str) -> Option<WidgetOptionKind> {
     use WidgetOptionKind::{Boolean, Integer, Text};
     match (widget, key) {
         ("windows-no-bar-helper", "side" | "font_family" | "apps" | "icons")
-        | ("notchtiva", "alignment" | "hidden_tabs" | "tab_order" | "bar_style" | "theme") => {
-            Some(Text)
-        }
-        ("windows-no-bar-helper", "require_fullscreen") => Some(Boolean),
+        | (
+            "notchtiva",
+            "alignment" | "hidden_tabs" | "tab_order" | "bar_style" | "theme" | "search_background"
+            | "search_text" | "search_accent",
+        ) => Some(Text),
+        ("windows-no-bar-helper", "require_fullscreen")
+        | (
+            "notchtiva",
+            "search_enabled" | "search_desktop" | "search_program_files" | "search_c_root",
+        ) => Some(Boolean),
         ("windows-no-bar-helper", "width" | "height" | "font_size" | "edge_trigger_px")
         | ("notchtiva", "scale_percent" | "offset_x" | "offset_y") => Some(Integer),
         _ => None,
@@ -1331,6 +1337,11 @@ fn validate_widget_option(
         }
         ("notchtiva", "offset_x", Integer(value)) => (-2000..=2000).contains(value),
         ("notchtiva", "offset_y", Integer(value)) => (0..=4000).contains(value),
+        (
+            "notchtiva",
+            "search_enabled" | "search_desktop" | "search_program_files" | "search_c_root",
+            Boolean(_),
+        ) => true,
         ("notchtiva", "hidden_tabs", Text(value)) => {
             validate_tab_list(&path, value)?;
             true
@@ -1347,6 +1358,11 @@ fn validate_widget_option(
             value.as_str(),
             "obsidian" | "graphite" | "liquid-glass" | "rose" | "lavender" | "peach" | "sakura"
         ),
+        ("notchtiva", "search_background" | "search_text" | "search_accent", Text(value)) => {
+            value.len() == 7
+                && value.starts_with('#')
+                && value[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
+        }
         _ => {
             return Err(ConfigError::new(format!(
                 "{path} não é uma opção reconhecida"
@@ -1616,7 +1632,7 @@ mod tests {
     #[test]
     fn accepts_real_windows_no_bar_helper_and_notchtiva_options() {
         let config = validate_lua(
-            r#"return {
+            r##"return {
                 schema_version = 1,
                 theme = { mode = "dark" },
                 widgets = { "windows-no-bar-helper" },
@@ -1641,9 +1657,16 @@ mod tests {
                         tab_order = "music,transcribe",
                         bar_style = "wave",
                         theme = "obsidian",
+                        search_enabled = true,
+                        search_desktop = true,
+                        search_program_files = false,
+                        search_c_root = true,
+                        search_background = "#17191f",
+                        search_text = "#f5f6fa",
+                        search_accent = "#79a8ff",
                     },
                 },
-            }"#,
+            }"##,
         )
         .unwrap();
         assert!(config.widgets.contains("windows-no-bar-helper"));
@@ -1655,6 +1678,10 @@ mod tests {
         assert_eq!(
             config.widget_options["windows-no-bar-helper"]["side"],
             WidgetOptionValue::Text("right".to_owned())
+        );
+        assert_eq!(
+            config.widget_options["notchtiva"]["search_program_files"],
+            WidgetOptionValue::Boolean(false)
         );
     }
 
@@ -1668,6 +1695,8 @@ mod tests {
             r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { notchtiva = { bar_style = "unknown" } } }"#,
             r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { notchtiva = { hidden_tabs = "web,unknown" } } }"#,
             r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { notchtiva = { tab_order = "web,web" } } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { notchtiva = { search_enabled = "yes" } } }"#,
+            r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { notchtiva = { search_accent = "blue" } } }"#,
             r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { ["windows-no-bar-helper"] = { apps = "trash sem igual" } } }"#,
             r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { ["windows-no-bar-helper"] = { apps = "trash=Lixeira=builtin:unknown" } } }"#,
             r#"return { schema_version = 1, theme = { mode = "dark" }, widget_options = { ["windows-no-bar-helper"] = { icons = "trash" } } }"#,
