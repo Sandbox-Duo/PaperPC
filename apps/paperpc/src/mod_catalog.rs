@@ -1213,6 +1213,159 @@ pub fn format_date_ms(ms: u64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
+/// Imagem/screenshot extraída do README de um mod.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModImage {
+    pub url: String,
+    #[serde(default)]
+    pub caption: Option<String>,
+}
+
+/// Vista completa de detalhes de um mod, com fallback local quando offline.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CatalogModDetail {
+    pub id: String,
+    pub title: String,
+    pub version: String,
+    pub author: String,
+    pub process: String,
+    pub architecture: String,
+    pub license: String,
+    pub summary: String,
+    pub readme_markdown: String,
+    pub images: Vec<ModImage>,
+    pub settings_markdown_or_schema: Option<String>,
+    pub source_code: Option<String>,
+    pub source_url: Option<String>,
+    pub changelog_markdown: Option<String>,
+    pub homepage_url: Option<String>,
+    pub github_url: Option<String>,
+    pub translation_partial: bool,
+    pub fetched_from_api: bool,
+}
+
+/// Dados locais do catálogo para abrir a vista de detalhes imediatamente.
+pub fn fallback_detail(item: &CatalogMod) -> CatalogModDetail {
+    CatalogModDetail {
+        id: item.id.clone(),
+        title: item.name.clone(),
+        version: item.version.clone(),
+        author: item.author.clone(),
+        process: item.processes().join(", "),
+        architecture: item.architectures().join(", "),
+        license: item.license.clone(),
+        summary: item.description.clone(),
+        readme_markdown: item.description.clone(),
+        images: Vec::new(),
+        settings_markdown_or_schema: None,
+        source_code: None,
+        source_url: if item.native_theme {
+            None
+        } else if item.external {
+            item.source_url
+                .clone()
+                .or_else(|| Some(mod_source_url(&item.id, None)))
+        } else {
+            Some(mod_source_url(&item.id, None))
+        },
+        changelog_markdown: None,
+        homepage_url: (!item.homepage.is_empty()).then(|| item.homepage.clone()),
+        github_url: (!item.github.is_empty()).then(|| item.github.clone()),
+        translation_partial: !item.native_theme,
+        fetched_from_api: false,
+    }
+}
+
+fn extract_source_section(source: &str, start: &str, end: &str) -> Option<String> {
+    let start_index = source.find(start)?;
+    let after_start = &source[start_index + start.len()..];
+    let end_index = after_start.find(end)?;
+    let mut body = after_start[..end_index].trim().to_owned();
+    if let Some(rest) = body.strip_prefix("/*") {
+        body = rest.trim_start().to_owned();
+    }
+    if let Some(rest) = body.strip_suffix("*/") {
+        body = rest.trim_end().to_owned();
+    }
+    Some(body.trim().to_owned()).filter(|text| !text.is_empty())
+}
+
+/// Extrai imagens Markdown `![caption](https://...)` de um README.
+pub fn parse_markdown_images(text: &str) -> Vec<ModImage> {
+    let mut images = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("![") {
+        let after = &rest[start + 2..];
+        let Some(close) = after.find(']') else {
+            break;
+        };
+        let caption = after[..close].trim();
+        let after_caption = &after[close + 1..];
+        if let Some(link) = after_caption.strip_prefix('(') {
+            if let Some(end) = link.find(')') {
+                let url = link[..end].trim();
+                if url.starts_with("https://") || url.starts_with("http://") {
+                    images.push(ModImage {
+                        url: url.to_owned(),
+                        caption: (!caption.is_empty()).then(|| caption.to_owned()),
+                    });
+                }
+                rest = &link[end + 1..];
+                continue;
+            }
+        }
+        rest = &after[close + 1..];
+    }
+    images
+}
+
+fn changelog_from_versions(id: &str) -> Option<String> {
+    let versions = fetch_mod_versions(id).ok()?;
+    if versions.is_empty() {
+        return None;
+    }
+    let mut out = String::from("## Versões\n\n");
+    for version in versions.iter().rev().take(30) {
+        let date = if version.timestamp > 0 {
+            format_date_ms(version.timestamp.saturating_mul(1000))
+        } else {
+            "-".to_owned()
+        };
+        out.push_str(&format!("- **v{}** — {date}\n", version.version));
+    }
+    Some(out)
+}
+
+/// Obtém o README, definições, código-fonte, imagens e changelog do mod.
+pub fn fetch_mod_detail(item: &CatalogMod) -> Result<CatalogModDetail, String> {
+    let mut detail = fallback_detail(item);
+    if item.native_theme {
+        detail.translation_partial = false;
+        return Ok(detail);
+    }
+    let source = fetch_mod_source(item)?;
+    if let Some(readme) = extract_source_section(
+        &source,
+        "// ==WindhawkModReadme==",
+        "// ==/WindhawkModReadme==",
+    ) {
+        detail.readme_markdown = readme;
+    }
+    detail.settings_markdown_or_schema = extract_source_section(
+        &source,
+        "// ==WindhawkModSettings==",
+        "// ==/WindhawkModSettings==",
+    );
+    detail.images = parse_markdown_images(&detail.readme_markdown);
+    detail.changelog_markdown = changelog_from_versions(&item.id);
+    detail.translation_partial = paperpc_mod_engine::translate_windhawk_source(&source)
+        .map(|translated| !translated.complete)
+        .unwrap_or(true);
+    detail.source_code = Some(source);
+    detail.fetched_from_api = true;
+    Ok(detail)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1673,5 +1826,49 @@ mod tests {
         assert_eq!(loaded.fetched_at, 42);
         assert_eq!(loaded.mods, mods);
         let _ = fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn parses_mod_readme_images_and_detail_fallback() {
+        let item = CatalogMod {
+            id: "windows-11-settings-styler".to_owned(),
+            name: "Windows 11 Settings Styler".to_owned(),
+            description: "Styles the Settings app".to_owned(),
+            author: "m417z".to_owned(),
+            version: "1.2.1".to_owned(),
+            published: 0,
+            updated: 0,
+            users: 10,
+            rating: 9,
+            include: vec!["SystemSettings.exe".to_owned()],
+            exclude: Vec::new(),
+            architecture: vec!["x86-64".to_owned()],
+            github: "https://github.com/m417z".to_owned(),
+            homepage: String::new(),
+            license: "MIT".to_owned(),
+            external: false,
+            submitted: false,
+            pull_request: None,
+            source_url: None,
+            source_sha256: None,
+            nuked: String::new(),
+            featured: false,
+            category: "Aparência e temas".to_owned(),
+            native_theme: false,
+        };
+        let detail = fallback_detail(&item);
+        assert_eq!(detail.title, "Windows 11 Settings Styler");
+        assert_eq!(detail.process, "SystemSettings.exe");
+        assert!(detail
+            .source_url
+            .as_deref()
+            .unwrap()
+            .ends_with("windows-11-settings-styler.wh.cpp"));
+        let images = parse_markdown_images(
+            "![Dense theme](https://example.com/dense.png) and ![x](relative.png) ![B](http://example.com/b.jpg)",
+        );
+        assert_eq!(images.len(), 2);
+        assert_eq!(images[0].url, "https://example.com/dense.png");
+        assert_eq!(images[0].caption.as_deref(), Some("Dense theme"));
+        assert_eq!(images[1].url, "http://example.com/b.jpg");
     }
 }

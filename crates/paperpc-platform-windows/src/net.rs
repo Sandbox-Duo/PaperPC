@@ -57,13 +57,13 @@ pub fn https_request(
 /// Como [`https_request`], mas devolve também o código HTTP (sem falhar em
 /// respostas fora de 2xx), para permitir fallback explícito (ex.: 404 do
 /// catálogo localizado para o catálogo por omissão).
-pub fn https_request_with_status(
+fn https_request_bytes_with_status(
     method: &str,
     url: &str,
     headers: Option<&str>,
     body: Option<&[u8]>,
     timeout_ms: i32,
-) -> Result<(u16, String), String> {
+) -> Result<(u16, Vec<u8>), String> {
     let (host, path) = split_https_url(url)?;
     let agent = wide("PaperPC/1.0");
     let verb = wide(method);
@@ -175,11 +175,30 @@ pub fn https_request_with_status(
         WinHttpCloseHandle(request);
         WinHttpCloseHandle(connect);
         WinHttpCloseHandle(session);
-        Ok((
-            status as u16,
-            String::from_utf8_lossy(&response).into_owned(),
-        ))
+        Ok((status as u16, response))
     }
+}
+
+/// Como [`https_request`], mas devolve também o código HTTP (sem falhar em
+/// respostas fora de 2xx).
+pub fn https_request_with_status(
+    method: &str,
+    url: &str,
+    headers: Option<&str>,
+    body: Option<&[u8]>,
+    timeout_ms: i32,
+) -> Result<(u16, String), String> {
+    let (status, bytes) = https_request_bytes_with_status(method, url, headers, body, timeout_ms)?;
+    Ok((status, String::from_utf8_lossy(&bytes).into_owned()))
+}
+
+/// Descarrega bytes (imagens, etc.) por HTTPS.
+pub fn https_request_bytes(url: &str, timeout_ms: i32) -> Result<Vec<u8>, String> {
+    let (status, bytes) = https_request_bytes_with_status("GET", url, None, None, timeout_ms)?;
+    if !(200..300).contains(&status) {
+        return Err(format!("HTTP {status}"));
+    }
+    Ok(bytes)
 }
 
 /// Envia um ficheiro por `multipart/form-data` e devolve a resposta textual.

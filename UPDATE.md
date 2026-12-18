@@ -6,6 +6,7 @@
 
 ## Corrigido
 
+- Corrigida a UI de wallpapers: botões de adicionar/pasta traduzidos PT/EN, miniaturas assíncronas (sem bloquear a UI), grelha adaptativa com tiles 158x138, badge Ativo em pill e scrim nos badges de pré-visualização.
 - Corrigida a colocação da janela do wallpaper no ambiente de trabalho, incluindo o fallback `Progman`/`WorkerW`, para o wallpaper permanecer visível com Win+D sem cobrir ícones ou janelas.
 - Corrigida a deteção de visibilidade para não pausar o wallpaper indevidamente ao mostrar o ambiente de trabalho; a pausa continua a aplicar-se a ecrã oculto e aplicações que cobrem quase todo o monitor.
 - Corrigida a persistência das opções de wallpaper e das personalizações Lua ao ativar e restaurar perfis.
@@ -18,8 +19,13 @@
 - O builder inclui estas notas de atualização nos artefactos da release e nos ZIPs portátil e de código-fonte, e verifica que a versão documentada coincide com a versão compilada.
 - Versão beta em SemVer: `1.0.0-beta.10`. A versão estável será `1.0.0`, sem sufixo beta.
 
+- Rework UI/UX com design system centralizado (`Palette` dark/light, `Typography`, `Radii`, `Spacing`) e remoção do global `UI_DARK`; navegação com tabs medidas pelo conteúdo e underline `accent`, Home com dashboard de estado atual e ações rápidas, Configuração com feedback Guardado e Perfis com cards/ativo evidente, proteção segmented e password só quando aplicável.
+- Página Mods com aviso de risco, filtros avançados colapsados por omissão e confirmação explícita ao ativar mods/temas.
+- Nova vista de Detalhes do mod: cabeçalho com versão/autor/processo/arquitetura/licença/slug, descrição, CTA Instalar/Importar ou Ativar/Desativar com confirmação, tabs Detalhes/Definições/Código Fonte/Changelog, renderização Markdown (títulos, listas, negrito, código, links clicáveis), imagens/screenshots carregadas em segundo plano com lightbox, cache em memória e fallback offline com dados locais/retry.
+
 ## Limitações e possíveis problemas
 
+- A vista de Detalhes depende da API pública do Windhawk para README/código-fonte/versões; sem rede mostra o fallback local. Imagens de README são carregadas apenas por HTTPS e o cache de detalhes é em memória (por sessão). A tradução PT/EN de algumas páginas herdadas (Definições/Perfis/Mods) continua a ser consolidada.
 - Esta é uma versão beta: podem existir erros ainda não detetados. A validação visual em diferentes configurações multi-monitor, resoluções 4K e codecs continua dependente do Windows e do hardware.
 - O atualizador automático consulta releases estáveis; as versões beta têm de ser obtidas manualmente na página de releases. A versão estável `1.0.0` pode ser reconhecida como atualização da beta.
 - Shaders `.dxs` e cenas proprietárias do Wallpaper Engine não são executados.
