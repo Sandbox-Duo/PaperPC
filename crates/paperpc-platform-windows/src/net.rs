@@ -44,6 +44,26 @@ pub fn https_request(
     body: Option<&[u8]>,
     timeout_ms: i32,
 ) -> Result<String, String> {
+    let (status, body) = https_request_with_status(method, url, headers, body, timeout_ms)?;
+    if !(200..300).contains(&status) {
+        return Err(format!(
+            "HTTP {status}: {}",
+            body.chars().take(300).collect::<String>()
+        ));
+    }
+    Ok(body)
+}
+
+/// Como [`https_request`], mas devolve também o código HTTP (sem falhar em
+/// respostas fora de 2xx), para permitir fallback explícito (ex.: 404 do
+/// catálogo localizado para o catálogo por omissão).
+pub fn https_request_with_status(
+    method: &str,
+    url: &str,
+    headers: Option<&str>,
+    body: Option<&[u8]>,
+    timeout_ms: i32,
+) -> Result<(u16, String), String> {
     let (host, path) = split_https_url(url)?;
     let agent = wide("PaperPC/1.0");
     let verb = wide(method);
@@ -155,14 +175,10 @@ pub fn https_request(
         WinHttpCloseHandle(request);
         WinHttpCloseHandle(connect);
         WinHttpCloseHandle(session);
-        if !(200..300).contains(&status) {
-            let text = String::from_utf8_lossy(&response);
-            return Err(format!(
-                "HTTP {status}: {}",
-                text.chars().take(300).collect::<String>()
-            ));
-        }
-        Ok(String::from_utf8_lossy(&response).into_owned())
+        Ok((
+            status as u16,
+            String::from_utf8_lossy(&response).into_owned(),
+        ))
     }
 }
 
@@ -191,7 +207,10 @@ pub fn https_upload_file(
     body.extend_from_slice(b"Content-Type: application/octet-stream\r\n\r\n");
     body.extend_from_slice(bytes);
     body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
-    let headers = format!("Content-Type: multipart/form-data; boundary={boundary}\r\n");
+    let headers = format!(
+        "Content-Type: multipart/form-data; boundary={boundary}\r\n{}",
+        extra_headers.unwrap_or("")
+    );
     https_request("POST", url, Some(&headers), Some(&body), timeout_ms)
 }
 

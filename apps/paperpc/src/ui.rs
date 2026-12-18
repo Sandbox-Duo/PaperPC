@@ -12,6 +12,7 @@ use crate::app_settings::AppSettings;
 use crate::customizations;
 use crate::discord_rpc::DiscordRpcController;
 use crate::extension_catalog::{CatalogEntry, PLUGINS, WIDGETS};
+use crate::mod_catalog;
 use crate::paperpc_mods;
 use crate::plugin::{
     extension_requires_host, NotchtivaPlugin, NotchtivaRuntimeState, NOTCHTIVA_PLUGIN_ID,
@@ -360,6 +361,18 @@ struct SettingsApp {
     mods_lua_edit_id: Option<String>,
     mods_job: Option<mpsc::Receiver<Result<String, String>>>,
     mods_job_label: Option<String>,
+    mods_catalog: Vec<mod_catalog::CatalogMod>,
+    mods_catalog_fetched_at: u64,
+    mods_catalog_loaded: bool,
+    mods_catalog_notice: Option<String>,
+    mods_catalog_job: Option<mpsc::Receiver<Result<mod_catalog::CatalogLoad, String>>>,
+    mods_catalog_search: String,
+    mods_catalog_category: Option<String>,
+    mods_catalog_process: Option<String>,
+    mods_catalog_arch: Option<String>,
+    mods_catalog_license: Option<String>,
+    mods_catalog_status: mod_catalog::CatalogStatus,
+    mods_catalog_page: usize,
     startup_profile_mods: Option<profiles::ProfileMods>,
     startup_step: u8,
     startup_next_at: Option<Instant>,
@@ -396,6 +409,7 @@ impl SettingsApp {
             .first()
             .map(|entry| entry.id.clone());
         let mods_state = paperpc_mods::load(&settings_path);
+        let catalog_cache = mod_catalog::load_cache(&settings_path);
         let startup_profile_mods = profiles::active_name(&settings_path)
             .and_then(|name| profiles::load(&settings_path, &name).ok())
             .and_then(|data| data.mods);
@@ -464,6 +478,24 @@ impl SettingsApp {
             mods_lua_edit_id: None,
             mods_job: None,
             mods_job_label: None,
+            mods_catalog: catalog_cache
+                .as_ref()
+                .map(|cache| cache.mods.clone())
+                .unwrap_or_default(),
+            mods_catalog_fetched_at: catalog_cache
+                .as_ref()
+                .map(|cache| cache.fetched_at)
+                .unwrap_or(0),
+            mods_catalog_loaded: catalog_cache.is_some(),
+            mods_catalog_notice: None,
+            mods_catalog_job: None,
+            mods_catalog_search: String::new(),
+            mods_catalog_category: None,
+            mods_catalog_process: None,
+            mods_catalog_arch: None,
+            mods_catalog_license: None,
+            mods_catalog_status: mod_catalog::CatalogStatus::All,
+            mods_catalog_page: 0,
             startup_profile_mods,
             startup_step: 0,
             startup_next_at: None,
@@ -2922,6 +2954,679 @@ impl SettingsApp {
         ui.ctx().request_repaint_after(Duration::from_millis(33));
     }
 
+    fn start_catalog_fetch(&mut self) {
+        let language = self.settings.language.clone();
+        let settings_path = self.settings_path.clone();
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let result = mod_catalog::fetch_catalog(&language);
+            if let Ok(load) = &result {
+                let cache = mod_catalog::CatalogCache {
+                    fetched_at: load.fetched_at,
+                    mods: load.mods.clone(),
+                };
+                let _ = mod_catalog::save_cache(&settings_path, &cache);
+            }
+            let _ = tx.send(result);
+        });
+        self.mods_catalog_job = Some(rx);
+        self.mods_catalog_notice = None;
+    }
+
+    fn poll_catalog_job(&mut self) {
+        let Some(receiver) = self.mods_catalog_job.as_ref() else {
+            return;
+        };
+        match receiver.try_recv() {
+            Ok(result) => {
+                self.mods_catalog_job = None;
+                match result {
+                    Ok(load) => {
+                        self.mods_catalog = load.mods;
+                        self.mods_catalog_fetched_at = load.fetched_at;
+                        self.mods_catalog_loaded = true;
+                        self.mods_catalog_page = 0;
+                        self.mods_catalog_notice = Some(match load.external_error {
+                            Some(error) if load.external_loaded => format!(
+                                "{} ({error})",
+                                self.tr(
+                                    "Catálogo oficial atualizado; catálogo externo indisponível",
+                                    "Official catalog refreshed; external catalog unavailable",
+                                )
+                            ),
+                            Some(error) => format!(
+                                "{}: {error}",
+                                self.tr(
+                                    "Catálogo oficial atualizado, mas o catálogo externo falhou",
+                                    "Official catalog refreshed, but the external catalog failed",
+                                )
+                            ),
+                            None => format!(
+                                "{} ({} {})",
+                                self.tr(
+                                    "Catálogo Windhawk atualizado",
+                                    "Windhawk catalog refreshed"
+                                ),
+                                self.mods_catalog.len(),
+                                self.tr("mods", "mods")
+                            ),
+                        });
+                    }
+                    Err(error) => {
+                        self.mods_catalog_notice = Some(format!(
+                            "{}: {error}",
+                            self.tr("Erro ao carregar o catálogo", "Failed to load the catalog")
+                        ));
+                    }
+                }
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.mods_catalog_job = None;
+                self.mods_catalog_notice = Some(
+                    self.tr(
+                        "O carregamento do catálogo terminou sem resposta.",
+                        "Catalog loading ended without a response.",
+                    )
+                    .to_owned(),
+                );
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+    }
+
+    fn show_mods_catalog(&mut self, ui: &mut egui::Ui, tint: f32, en: bool, busy: bool) {
+        const PAGE_SIZE: usize = 15;
+        self.poll_catalog_job();
+        if self.mods_catalog_job.is_some() {
+            ui.ctx().request_repaint_after(Duration::from_millis(120));
+        }
+        if !self.mods_catalog_loaded && self.mods_catalog_job.is_none() {
+            self.start_catalog_fetch();
+        }
+        ui.add_space(18.0);
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(self.tr(
+                    "CATÁLOGO WINDHAWK (PESQUISA ONLINE)",
+                    "WINDHAWK CATALOG (ONLINE SEARCH)",
+                ))
+                .size(10.0)
+                .strong()
+                .color(Color32::from_rgb(139, 165, 195)),
+            );
+            ui.label(
+                RichText::new(format!("— {} {}", self.mods_catalog.len(), self.tr("mods", "mods")))
+                    .size(10.0)
+                    .color(Color32::from_rgb(151, 172, 197)),
+            );
+            if self.mods_catalog_fetched_at > 0 {
+                ui.label(
+                    RichText::new(format!(
+                        "{} {}",
+                        self.tr("atualizado em", "updated on"),
+                        mod_catalog::format_date_ms(self.mods_catalog_fetched_at)
+                    ))
+                    .size(10.0)
+                    .color(Color32::from_rgb(151, 172, 197)),
+                );
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let label = if self.mods_catalog_job.is_some() {
+                    self.tr("A carregar catálogo…", "Loading catalog…")
+                } else if self.mods_catalog_loaded {
+                    self.tr("Atualizar catálogo", "Refresh catalog")
+                } else {
+                    self.tr("Carregar catálogo", "Load catalog")
+                };
+                let mut button = ui.add_enabled(
+                    self.mods_catalog_job.is_none(),
+                    egui::Button::new(label),
+                );
+                if self.mods_catalog_job.is_none() {
+                    button = button.on_hover_text(self.tr(
+                        "Obtém o catálogo de mods.windhawk.net (com fallback para catalog.json) e o catálogo externo de submissões.",
+                        "Fetches the mods.windhawk.net catalog (falling back to catalog.json) and the external submissions catalog.",
+                    ));
+                }
+                if button.clicked() {
+                    self.start_catalog_fetch();
+                }
+            });
+        });
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(self.tr(
+                "Pesquisa e instalação a partir da API pública do Windhawk (catálogo oficial + submissões externas). Instalar descarrega o .wh.cpp e traduz para o pacote nativo; nunca ativa automaticamente.",
+                "Search and install from the public Windhawk API (official catalog + external submissions). Installing downloads the .wh.cpp and translates it to a native package; it never activates automatically.",
+            ))
+            .size(10.5)
+            .color(Color32::from_rgb(151, 172, 197)),
+        );
+        if let Some(notice) = self.mods_catalog_notice.clone() {
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(notice)
+                    .size(10.5)
+                    .color(Color32::from_rgb(196, 216, 240)),
+            );
+        }
+        if self.mods_catalog_job.is_some() {
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(format!(
+                    "{}…",
+                    self.tr(
+                        "A obter catálogo de mods.windhawk.net",
+                        "Fetching catalog from mods.windhawk.net"
+                    )
+                ))
+                .size(11.0)
+                .color(Color32::from_rgb(210, 228, 248)),
+            );
+        }
+
+        // Pesquisa + filtros combináveis.
+        ui.add_space(8.0);
+        let mut filters_changed = false;
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(self.tr("Pesquisar:", "Search:"))
+                    .size(11.0)
+                    .color(Color32::from_rgb(163, 181, 203)),
+            );
+            let search_hint = self.tr(
+                "nome, ID, descrição ou autor…",
+                "name, ID, description or author…",
+            );
+            if ui
+                .add(
+                    egui::TextEdit::singleline(&mut self.mods_catalog_search)
+                        .desired_width(320.0)
+                        .hint_text(search_hint),
+                )
+                .changed()
+            {
+                filters_changed = true;
+            }
+            let has_filters = !self.mods_catalog_search.trim().is_empty()
+                || self.mods_catalog_category.is_some()
+                || self.mods_catalog_process.is_some()
+                || self.mods_catalog_arch.is_some()
+                || self.mods_catalog_license.is_some()
+                || self.mods_catalog_status != mod_catalog::CatalogStatus::All;
+            if has_filters
+                && ui
+                    .button(self.tr("Limpar filtros", "Clear filters"))
+                    .clicked()
+            {
+                self.mods_catalog_search.clear();
+                self.mods_catalog_category = None;
+                self.mods_catalog_process = None;
+                self.mods_catalog_arch = None;
+                self.mods_catalog_license = None;
+                self.mods_catalog_status = mod_catalog::CatalogStatus::All;
+                filters_changed = true;
+            }
+        });
+        let processes = mod_catalog::process_options(&self.mods_catalog);
+        let architectures = mod_catalog::architecture_options(&self.mods_catalog);
+        let licenses = mod_catalog::license_options(&self.mods_catalog);
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            egui::ComboBox::from_id_salt("mods-catalog-category")
+                .selected_text(
+                    self.mods_catalog_category.clone().unwrap_or_else(|| {
+                        self.tr("Todas as categorias", "All categories").to_owned()
+                    }),
+                )
+                .width(190.0)
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_label(
+                            self.mods_catalog_category.is_none(),
+                            self.tr("Todas as categorias", "All categories"),
+                        )
+                        .clicked()
+                    {
+                        self.mods_catalog_category = None;
+                        filters_changed = true;
+                    }
+                    for category in mod_catalog::category_options() {
+                        let selected = self.mods_catalog_category.as_deref() == Some(*category);
+                        if ui.selectable_label(selected, *category).clicked() {
+                            self.mods_catalog_category = Some((*category).to_owned());
+                            filters_changed = true;
+                        }
+                    }
+                });
+            egui::ComboBox::from_id_salt("mods-catalog-process")
+                .selected_text(
+                    self.mods_catalog_process
+                        .as_deref()
+                        .map(|value| {
+                            if value == "*" {
+                                self.tr("Todos os processos (*)", "All processes (*)")
+                                    .to_owned()
+                            } else {
+                                value.to_owned()
+                            }
+                        })
+                        .unwrap_or_else(|| {
+                            self.tr("Todos os processos", "All processes").to_owned()
+                        }),
+                )
+                .width(185.0)
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_label(
+                            self.mods_catalog_process.is_none(),
+                            self.tr("Todos os processos", "All processes"),
+                        )
+                        .clicked()
+                    {
+                        self.mods_catalog_process = None;
+                        filters_changed = true;
+                    }
+                    for process in &processes {
+                        let label = if process == "*" {
+                            self.tr("Todos os processos (*)", "All processes (*)")
+                                .to_owned()
+                        } else {
+                            process.clone()
+                        };
+                        let selected =
+                            self.mods_catalog_process.as_deref() == Some(process.as_str());
+                        if ui.selectable_label(selected, label).clicked() {
+                            self.mods_catalog_process = Some(process.clone());
+                            filters_changed = true;
+                        }
+                    }
+                });
+            egui::ComboBox::from_id_salt("mods-catalog-arch")
+                .selected_text(self.mods_catalog_arch.clone().unwrap_or_else(|| {
+                    self.tr("Todas as arquiteturas", "All architectures")
+                        .to_owned()
+                }))
+                .width(155.0)
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_label(
+                            self.mods_catalog_arch.is_none(),
+                            self.tr("Todas as arquiteturas", "All architectures"),
+                        )
+                        .clicked()
+                    {
+                        self.mods_catalog_arch = None;
+                        filters_changed = true;
+                    }
+                    for arch in &architectures {
+                        let selected = self.mods_catalog_arch.as_deref() == Some(arch.as_str());
+                        if ui.selectable_label(selected, arch.as_str()).clicked() {
+                            self.mods_catalog_arch = Some(arch.clone());
+                            filters_changed = true;
+                        }
+                    }
+                });
+            egui::ComboBox::from_id_salt("mods-catalog-license")
+                .selected_text(
+                    self.mods_catalog_license
+                        .as_deref()
+                        .map(|value| {
+                            if value.is_empty() {
+                                self.tr("Sem licença indicada", "No license listed")
+                                    .to_owned()
+                            } else {
+                                value.to_owned()
+                            }
+                        })
+                        .unwrap_or_else(|| self.tr("Todas as licenças", "All licenses").to_owned()),
+                )
+                .width(165.0)
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_label(
+                            self.mods_catalog_license.is_none(),
+                            self.tr("Todas as licenças", "All licenses"),
+                        )
+                        .clicked()
+                    {
+                        self.mods_catalog_license = None;
+                        filters_changed = true;
+                    }
+                    for license in &licenses {
+                        let selected =
+                            self.mods_catalog_license.as_deref() == Some(license.as_str());
+                        if ui.selectable_label(selected, license.as_str()).clicked() {
+                            self.mods_catalog_license = Some(license.clone());
+                            filters_changed = true;
+                        }
+                    }
+                    if ui
+                        .selectable_label(
+                            self.mods_catalog_license.as_deref() == Some(""),
+                            self.tr("Sem licença indicada", "No license listed"),
+                        )
+                        .clicked()
+                    {
+                        self.mods_catalog_license = Some(String::new());
+                        filters_changed = true;
+                    }
+                });
+            egui::ComboBox::from_id_salt("mods-catalog-status")
+                .selected_text(self.mods_catalog_status.label(en))
+                .width(175.0)
+                .show_ui(ui, |ui| {
+                    for status in mod_catalog::CatalogStatus::ALL {
+                        if ui
+                            .selectable_label(self.mods_catalog_status == status, status.label(en))
+                            .clicked()
+                        {
+                            self.mods_catalog_status = status;
+                            filters_changed = true;
+                        }
+                    }
+                });
+        });
+        if filters_changed {
+            self.mods_catalog_page = 0;
+        }
+
+        // Filtra e pagina.
+        let installed: HashMap<String, String> = self
+            .mods_state
+            .entries
+            .iter()
+            .map(|entry| (entry.id.clone(), entry.version.clone()))
+            .collect();
+        let active_id = self.mods_state.active_mod.clone();
+        let query = mod_catalog::CatalogQuery {
+            search: self.mods_catalog_search.clone(),
+            category: self.mods_catalog_category.clone(),
+            process: self.mods_catalog_process.clone(),
+            architecture: self.mods_catalog_arch.clone(),
+            license: self.mods_catalog_license.clone(),
+            status: self.mods_catalog_status,
+        };
+        let filtered_indices: Vec<usize> = self
+            .mods_catalog
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| {
+                let installed_version = installed.get(&item.id).map(String::as_str);
+                let active = active_id.as_deref() == Some(item.id.as_str());
+                query.matches(item, installed_version, active)
+            })
+            .map(|(index, _)| index)
+            .collect();
+        let total = filtered_indices.len();
+        let page_count = total.div_ceil(PAGE_SIZE).max(1);
+        if self.mods_catalog_page >= page_count {
+            self.mods_catalog_page = page_count - 1;
+        }
+        let page = self.mods_catalog_page;
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(format!(
+                "{} {} {}",
+                total,
+                self.tr("mods correspondem aos filtros", "mods match the filters"),
+                if self.mods_catalog_loaded {
+                    format!(
+                        "({}/{} {})",
+                        page + 1,
+                        page_count,
+                        self.tr("páginas", "pages")
+                    )
+                } else {
+                    String::new()
+                }
+            ))
+            .size(10.5)
+            .color(Color32::from_rgb(151, 172, 197)),
+        );
+        ui.add_space(6.0);
+
+        if self.mods_catalog.is_empty() && self.mods_catalog_job.is_none() {
+            card_frame(tint).show(ui, |ui| {
+                ui.label(
+                    RichText::new(self.tr(
+                        "Sem catálogo em cache. Clica em 'Carregar catálogo' para pesquisar os mods do Windhawk.",
+                        "No cached catalog. Click 'Load catalog' to search Windhawk mods.",
+                    ))
+                    .size(11.0)
+                    .color(Color32::from_rgb(151, 172, 197)),
+                );
+            });
+            return;
+        }
+        if total == 0 {
+            card_frame(tint).show(ui, |ui| {
+                ui.label(
+                    RichText::new(self.tr(
+                        "Nenhum mod corresponde aos filtros selecionados.",
+                        "No mod matches the selected filters.",
+                    ))
+                    .size(11.0)
+                    .color(Color32::from_rgb(151, 172, 197)),
+                );
+            });
+            return;
+        }
+
+        let start = page * PAGE_SIZE;
+        let end = (start + PAGE_SIZE).min(total);
+        let page_items: Vec<mod_catalog::CatalogMod> = filtered_indices[start..end]
+            .iter()
+            .map(|index| self.mods_catalog[*index].clone())
+            .collect();
+        let mut install_action: Option<mod_catalog::CatalogMod> = None;
+        for item in &page_items {
+            let installed_version = installed.get(&item.id).cloned();
+            let active = active_id.as_deref() == Some(item.id.as_str());
+            card_frame(tint).show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(item.name.as_str()).size(14.0).strong());
+                    if active {
+                        status_badge(ui, self.tr("Ativo", "Active"));
+                    } else if installed_version.is_some() {
+                        status_badge(ui, self.tr("Instalado", "Installed"));
+                    }
+                    if let Some(update) = item.update_info(installed_version.as_deref()) {
+                        ui.label(
+                            RichText::new(format!(
+                                "{}: {update}",
+                                self.tr("Atualização", "Update")
+                            ))
+                            .size(10.5)
+                            .strong()
+                            .color(Color32::from_rgb(140, 220, 180)),
+                        );
+                    }
+                    if item.featured {
+                        ui.label(
+                            RichText::new(self.tr("Destaque", "Featured"))
+                                .size(10.0)
+                                .color(Color32::from_rgb(240, 200, 120)),
+                        );
+                    }
+                    if item.external || item.submitted {
+                        ui.label(
+                            RichText::new(if item.submitted {
+                                self.tr("Submetido (externo)", "Submitted (external)")
+                            } else {
+                                self.tr("Externo", "External")
+                            })
+                            .size(10.0)
+                            .color(Color32::from_rgb(190, 170, 240)),
+                        );
+                    }
+                    if item.is_pre_release() {
+                        ui.label(
+                            RichText::new(self.tr("Pré-lançamento", "Pre-release"))
+                                .size(10.0)
+                                .color(Color32::from_rgb(240, 190, 120)),
+                        );
+                    }
+                    if !item.nuked.is_empty() {
+                        ui.label(
+                            RichText::new(format!(
+                                "{}: {}",
+                                self.tr("Removido", "Nuked"),
+                                item.nuked
+                            ))
+                            .size(10.5)
+                            .strong()
+                            .color(Color32::from_rgb(255, 150, 130)),
+                        );
+                    }
+                });
+                ui.label(
+                    RichText::new(format!(
+                        "{} · v{} · {} · {}",
+                        item.id, item.version, item.author, item.category
+                    ))
+                    .size(10.5)
+                    .color(Color32::from_rgb(151, 172, 197)),
+                );
+                if !item.description.is_empty() {
+                    ui.label(
+                        RichText::new(item.description.as_str())
+                            .size(11.5)
+                            .color(Color32::from_rgb(186, 196, 210)),
+                    );
+                }
+                let processes = item.processes().join(", ");
+                let exclude = if item.exclude.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        " · {}: {}",
+                        self.tr("exclui", "excludes"),
+                        item.exclude.join(", ")
+                    )
+                };
+                let license = if item.license.is_empty() {
+                    self.tr("sem licença", "no license").to_owned()
+                } else {
+                    item.license.clone()
+                };
+                ui.label(
+                    RichText::new(format!(
+                        "{}: {processes}{exclude} · {}: {} · {}: {} · {}: {} · {}: {}",
+                        self.tr("processos", "processes"),
+                        self.tr("arquitetura", "architecture"),
+                        item.architectures().join(", "),
+                        self.tr("licença", "license"),
+                        license,
+                        self.tr("utilizadores", "users"),
+                        item.users,
+                        self.tr("avaliação", "rating"),
+                        format!("{}/10", item.rating),
+                    ))
+                    .size(10.0)
+                    .color(Color32::from_rgb(140, 160, 185)),
+                );
+                ui.label(
+                    RichText::new(format!(
+                        "{}: {} · {}: {}{}",
+                        self.tr("publicado", "published"),
+                        mod_catalog::format_date_ms(item.published),
+                        self.tr("atualizado", "updated"),
+                        mod_catalog::format_date_ms(item.updated),
+                        if item.github.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" · GitHub: {}", item.github)
+                        }
+                    ))
+                    .size(10.0)
+                    .color(Color32::from_rgb(140, 160, 185)),
+                );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    let can_install = !busy && item.nuked.is_empty();
+                    let label = if installed_version.is_none() {
+                        self.tr("Instalar", "Install")
+                    } else if item.update_info(installed_version.as_deref()).is_some() {
+                        self.tr("Atualizar", "Update")
+                    } else {
+                        self.tr("Instalado", "Installed")
+                    };
+                    let button = ui.add_enabled(
+                        can_install && installed_version.as_deref() != Some(item.version.as_str()),
+                        egui::Button::new(label),
+                    );
+                    if button.clicked() {
+                        install_action = Some(item.clone());
+                    }
+                    if installed_version.is_some() {
+                        ui.label(
+                            RichText::new(format!(
+                                "{}: v{}",
+                                self.tr("versão instalada", "installed version"),
+                                installed_version.unwrap_or_default()
+                            ))
+                            .size(10.0)
+                            .color(Color32::from_rgb(151, 172, 197)),
+                        );
+                    }
+                });
+            });
+            ui.add_space(6.0);
+        }
+
+        if let Some(item) = install_action {
+            let store_path = self.store.path().to_path_buf();
+            let settings_path = self.settings_path.clone();
+            let label = format!(
+                "{}: {}",
+                self.tr("A instalar do catálogo", "Installing from catalog"),
+                item.name
+            );
+            self.start_mods_job(label, move || {
+                let store = ConfigStore::new(store_path);
+                mod_catalog::install_from_catalog(&store, &settings_path, &item)
+            });
+        }
+
+        // Paginação.
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(page > 0, egui::Button::new(self.tr("Anterior", "Previous")))
+                .clicked()
+            {
+                self.mods_catalog_page = page.saturating_sub(1);
+            }
+            ui.label(
+                RichText::new(format!(
+                    "{} {} / {}",
+                    self.tr("Página", "Page"),
+                    page + 1,
+                    page_count
+                ))
+                .size(11.0)
+                .color(Color32::from_rgb(163, 181, 203)),
+            );
+            if ui
+                .add_enabled(
+                    page + 1 < page_count,
+                    egui::Button::new(self.tr("Seguinte", "Next")),
+                )
+                .clicked()
+            {
+                self.mods_catalog_page = page + 1;
+            }
+            if total > 0 {
+                ui.label(
+                    RichText::new(format!("({total} {})", self.tr("resultados", "results")))
+                        .size(10.5)
+                        .color(Color32::from_rgb(151, 172, 197)),
+                );
+            }
+        });
+    }
+
     fn show_mods(&mut self, ui: &mut egui::Ui) {
         self.poll_mods_job();
         let busy = self.mods_job.is_some();
@@ -3097,6 +3802,9 @@ impl SettingsApp {
                 );
             }
         }
+
+        // 2. Catálogo Windhawk (pesquisa online).
+        self.show_mods_catalog(ui, tint, en, busy);
 
         // 2. Mods importados.
         let entries = self.mods_state.entries.clone();
@@ -3395,7 +4103,7 @@ impl SettingsApp {
             }
         }
 
-        // 3. Importar (no fim da pagina, abaixo dos mods existentes).
+        // 4. Importar (no fim da pagina, abaixo dos mods existentes).
         ui.add_space(18.0);
         card_frame(tint).show(ui, |ui| {
             section_title(ui, UiIcon::Mods, self.tr("Importar mods", "Import mods"));

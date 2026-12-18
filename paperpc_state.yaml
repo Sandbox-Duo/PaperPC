@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 80
+current_turn: 81
 branch: liquid-glass-ui
 
 status:
@@ -44,6 +44,7 @@ status:
     - "Secção **Modificações** nas Definições com opt-in explícito: `modifications_acknowledged` + `modifications_enabled` (ambos false por omissão; ativar exige aceitar o aviso de risco; retirar o acknowledgement desliga a opção); desbloqueia o motor nativo de hooking/DLL injection da PaperPC."
     - "**config.lua por mod e editor integrado**: cada mod de hooks pode ter `config.lua` no mesmo diretório de `mod.lua`; o motor executa-o depois do script do mod com `settings`, `engine.log`, `engine.hook_function` e `engine.resolve_symbol`. A página Mods tem Editar Lua/Guardar com validação de sintaxe (`paperpc_mod_engine::check_lua_syntax`, mlua) e template gerado quando ainda não existe ficheiro."
     - "**Fallback em segundo plano reforçado**: segunda instância escreve pedidos em `%APPDATA%\PaperPC\control-requests` (`show`/`quit`) que a instância com a UI consome; se nem ativar a janela nem escrever o pedido funcionar, abre o diálogo Win32 nativo com Abrir interface / Terminar / Cancelar e checkboxes de componentes."
+    - "**Pesquisa de mods via API Windhawk**: novo módulo Rust `mod_catalog.rs` centraliza os URLs (`catalogs/<idioma>.json` com fallback `catalog.json`, `catalog_external*.json`, `mods/<id>.wh.cpp`, `mods/<id>/versions.json`), normaliza todos os campos do catálogo (id, nome, descrição, autor, versão, datas, utilizadores, avaliação, include/exclude, arquitetura, GitHub, licença, externo/submetido, `pullRequest`, `source.url`/`sha256`, atualização, `nuked`, destaque), deriva as 16 categorias pedidas e classifica cada mod pela descrição e processos incluídos. A página Mods ganhou a secção **Catálogo Windhawk (pesquisa online)** com pesquisa por nome/ID/descrição/autor, filtros combináveis (categoria, processo afetado, arquitetura, licença, estado: instalado/não instalado/atualização/externo/oficial/pré-lançamento/ativo/desativado), paginação, cache local `mod-catalog-cache.json`, botão Atualizar, e instalação/atualização a partir do catálogo (descarrega `.wh.cpp`, verifica sha256 nos externos e importa sem ativar). `fetchModVersions` disponível via `versions.json`."
     - "**Exportar/importar .ppc completo**: opções de proteção (Sem proteção / Ofuscação XOR / Criptografia ChaCha20 com password opcional; password obrigatória só na criptografia e MAC SHA-256), opção de incluir todos os ficheiros dentro do arquivo (customizations, mods e meios de wallpapers em `files/...`, restaurados na importação com atualização de caminhos da biblioteca), snapshot de mods no `mods.json`, password no importador e, quando o `.ppc` excede 20 MiB, convite para enviar pela API pública do Gofile (`api.gofile.io/servers` + conta guest + upload multipart via WinHTTP, link com expiração 24h)."
     - "**Arranque com perfil ativo**: no início do comando UI, se houver perfil ativo com `mods` (tema nativo/mod importado), o `paperpc.exe` relança-se elevado via `ShellExecuteExW runas` (UAC) antes de abrir a interface; a interface agenda então as tarefas por ordem wallpaper → mods → widgets → plugins (`drive_startup_queue`, ~250 ms entre passos). A página Perfis ganhou o botão **Desativar** no perfil ativo (`profiles::clear_active`, para mods e wallpaper)."
     - "**Perfis aplicam mods e wallpaper**: `ProfileFile`/`ProfileData` guardam `ProfileMods { active_builtin_theme, active_mod }`; ao ativar um perfil a UI aplica o tema nativo da taskbar/mod importado (com UAC se necessário), para/reinicia o wallpaper configurado, volta a sincronizar o host embutido e recarrega o estado de mods — sem esperar por outra ação."
@@ -131,16 +132,13 @@ known_issues:
   - "`.ppc` sem password/AES e sem diálogo de gravação nativo; gofile API e RICE/terminal continuam adiados."
   - "A PaperPC não executa C++ arbitrário de mods Windhawk; traduz apenas o subconjunto suportado para Lua/YAML (metadados, definições e guardas booleanas simples). A página Mods e o motor nativo não foram validados manualmente com processos reais do sistema (Explorer/taskbar); o smoke de injeção foi validado com um fixture próprio."
 last_change:
-  summary: "Exportador/importador .ppc com proteção opcional (XOR/ChaCha20+password+MAC), incluir todos os ficheiros (mods/customizations/wallpapers) com restauro na importação, snapshot de mods, e upload opcional para Gofile quando pesado com link 24h."
+  summary: "Pesquisa de mods passou a usar a API pública do Windhawk (catálogo oficial localizado + externo) com todos os campos normalizados, 16 categorias derivadas, filtros combináveis, cache local, paginação e instalação/atualização de .wh.cpp a partir do catálogo."
   files:
-    - "apps/paperpc/src/profiles.rs"
+    - "apps/paperpc/src/mod_catalog.rs"
+    - "apps/paperpc/src/main.rs"
     - "apps/paperpc/src/ui.rs"
-    - "apps/paperpc/Cargo.toml"
-    - "Cargo.lock"
     - "crates/paperpc-platform-windows/src/net.rs"
-    - "crates/paperpc-platform-windows/src/lib.rs"
-    - "crates/paperpc-platform-windows/Cargo.toml"
     - "paperpc_state.yaml"
-  tests: "`cargo fmt --all -- --check`; `cargo test --workspace` verde (paperpc 81 com testes de encriptação/ofuscação/ficheiros embutidos, platform-windows 39, etc.)."
-  limitations: "O upload real para o Gofile não foi testado automaticamente (API validada para /servers e /accounts); ficheiros muito grandes podem demorar e o link expira em 24h. Wallpapers restaurados usam caminhos de imports locais."
-  next_prompt: "Validar manualmente exportar com password/ofuscação, importar com password errada/certa, incluir ficheiros e enviar um .ppc pesado para o Gofile."
+  tests: "`cargo fmt --all -- --check`; `cargo test --workspace` verde (paperpc 88, platform-windows 39, mod-engine 11, notchtiva 5, etc.); smoke test `live_catalog_smoke` (ignorado por omissão, requer rede) validou fetch real do catálogo pt/en, catálogo externo, sha256 de fonte externa, `versions.json` e `.wh.cpp`."
+  limitations: "A UI do catálogo (paginação, filtros, instalar/atualizar) precisa de confirmação visual manual; o catálogo externo vem de URLs de submissões e pode falhar sem afetar o catálogo oficial; atualizar um mod ativo remove-o primeiro (desativando com UAC se aplicável) antes de importar a nova versão."
+  next_prompt: "Validar na máquina: abrir Mods, carregar/atualizar catálogo, testar filtros combinados e categorias, instalar um mod do catálogo (ex.: alt-tab-delayer) e confirmar que não ativa sozinho; testar atualização de um mod instalado."

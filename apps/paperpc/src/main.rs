@@ -27,6 +27,7 @@ mod discord_rpc;
 mod extension_catalog;
 mod gif;
 mod library;
+mod mod_catalog;
 mod paperpc_mods;
 mod plugin;
 mod profiles;
