@@ -44,6 +44,13 @@ const LARGE_WALLPAPER_BYTES: u64 = 100 * 1024 * 1024;
 static UI_DARK: AtomicBool = AtomicBool::new(true);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ShutdownAction {
+    Cancel,
+    StopSelected,
+    StopAndQuit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ShutdownSelection {
     widgets: bool,
     plugins: bool,
@@ -900,7 +907,7 @@ impl SettingsApp {
     /// Diálogo Win32 nativo mostrado antes de terminar: checkboxes já ativas
     /// para widgets, plugins, wallpaper e mods. Devolve `true` se o utilizador
     /// confirmou a terminação com os componentes assinalados.
-    fn confirm_shutdown(&mut self) -> bool {
+    fn confirm_shutdown(&mut self) -> ShutdownAction {
         use paperpc_platform_windows::native_ui::{DialogButton, DialogItem};
 
         let title = self.tr("PaperPC — terminar", "PaperPC — Quit").to_owned();
@@ -959,18 +966,51 @@ impl SettingsApp {
                 id: 2,
             },
             DialogButton {
-                label: self.tr("Terminar", "Quit").to_owned(),
+                label: self
+                    .tr("Terminar componentes", "Stop selected components")
+                    .to_owned(),
                 id: 1,
+            },
+            DialogButton {
+                label: self.tr("Fechar aplicação", "Close application").to_owned(),
+                id: 3,
             },
         ];
         let result =
             paperpc_platform_windows::native_ui::show_dialog(&title, &message, &items, &buttons);
-        if result.button != 1 {
+        if result.button == 0 || result.button == 2 {
             self.shutdown_selection = None;
-            return false;
+            return ShutdownAction::Cancel;
         }
-        self.shutdown_selection = Some(ShutdownSelection::from_checked(&result.checked));
-        true
+        let selection = ShutdownSelection::from_checked(&result.checked);
+        if result.button == 1 {
+            self.apply_shutdown_selection(selection);
+            self.shutdown_selection = None;
+            return ShutdownAction::StopSelected;
+        }
+        self.shutdown_selection = Some(selection);
+        ShutdownAction::StopAndQuit
+    }
+
+    /// Termina agora os componentes assinalados sem fechar a aplicação.
+    fn apply_shutdown_selection(&mut self, selection: ShutdownSelection) {
+        if selection.widgets || selection.plugins {
+            if let Err(error) = self.notchtiva.stop() {
+                self.notice = Some(format!("Widgets/Plugins: {error}"));
+            }
+        }
+        if selection.wallpaper {
+            if let Err(error) = self.wallpaper.stop() {
+                self.notice = Some(format!("Wallpaper: {error}"));
+            }
+            self.wallpaper_status = self.wallpaper.poll();
+        }
+        if selection.mods {
+            if let Err(error) = paperpc_mods::stop_all(&self.store, &self.settings_path) {
+                self.notice = Some(format!("Mods: {error}"));
+            }
+            self.mods_state = paperpc_mods::load(&self.settings_path);
+        }
     }
 
     /// Consome pedidos de uma segunda instância que não conseguiu abrir a UI.
@@ -5347,11 +5387,18 @@ impl eframe::App for SettingsApp {
             self.tray_panel = false;
         } else if close_requested && !self.shutdown_prompt_done {
             self.shutdown_prompt_done = true;
-            if self.confirm_shutdown() {
-                self.quit_requested.store(true, Ordering::Release);
-            } else {
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                self.quit_requested.store(false, Ordering::Release);
+            match self.confirm_shutdown() {
+                ShutdownAction::StopAndQuit => {
+                    self.quit_requested.store(true, Ordering::Release);
+                }
+                ShutdownAction::StopSelected => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                    self.quit_requested.store(false, Ordering::Release);
+                }
+                ShutdownAction::Cancel => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                    self.quit_requested.store(false, Ordering::Release);
+                }
             }
         }
 

@@ -83,6 +83,9 @@ pub struct AudioState {
     pub mic_active: bool,
     pub mic_app_name: Option<String>,
     pub mic_supported: bool,
+    /// Audiosrv/AudioEndpointBuilder em execução (consulta independente de WASAPI).
+    pub audio_service_running: bool,
+    pub audio_service_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

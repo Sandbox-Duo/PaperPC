@@ -656,10 +656,11 @@ impl Window {
         // Atrás dos ícones do desktop quando o shell está presente. O
         // SetParent entre processos pode repor GWLP_USERDATA, por isso o
         // sinal de geometria é restaurado/recriado logo a seguir.
-        // Por omissão mantém-se top-level em HWND_BOTTOM: o modo anterior
-        // (filho de Progman/WorkerW) escondia o wallpaper em alguns sistemas.
-        // Quem quiser tentar ficar atrás dos ícones pode ativar esta opção.
-        if std::env::var_os("PAPERPC_WALLPAPER_BEHIND_ICONS").is_some() {
+        // Por omissão passa a ser filho do desktop (Progman/WorkerW) para
+        // continuar visível em "Mostrar área de trabalho"/Win+D, atrás dos
+        // ícones. Se esse modo esconder o wallpaper, desativa com
+        // PAPERPC_WALLPAPER_TOPLEVEL=1 (volta a HWND_BOTTOM top-level).
+        if std::env::var_os("PAPERPC_WALLPAPER_TOPLEVEL").is_none() {
             if let Some(parent) = desktop_icons_parent() {
                 unsafe {
                     SetParent(hwnd, parent);

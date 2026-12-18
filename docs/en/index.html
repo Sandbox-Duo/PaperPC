@@ -552,7 +552,7 @@ cargo build --release -p paperpc</code></pre>
             <h2 id="trouble-issues">Known issues</h2>
             <ul>
               <li>High-resolution video and high FPS may be limited by codecs, CPU and frame uploads to the GPU.</li>
-              <li>The overlay ignores mouse/keyboard input and does not change the persistent Windows wallpaper; PAPERPC_WALLPAPER_BEHIND_ICONS=1 opts into placing it behind desktop icons.</li>
+              <li>The overlay ignores mouse/keyboard input, stays behind desktop icons and remains visible on Show Desktop; PAPERPC_WALLPAPER_TOPLEVEL=1 disables that mode.</li>
               <li>RePKG conversion runs locally and is not sandboxed from filesystem/network access.</li>
             </ul>
           </section>

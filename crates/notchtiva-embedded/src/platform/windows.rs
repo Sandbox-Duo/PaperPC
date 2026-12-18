@@ -57,6 +57,10 @@ use windows::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
     HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ,
 };
+use windows::Win32::System::Services::{
+    CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatus, SC_MANAGER_CONNECT,
+    SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_STATUS,
+};
 use windows::Win32::System::Threading::{
     CreateEventW, GetCurrentProcess, OpenProcess, SetEvent, PROCESS_QUERY_LIMITED_INFORMATION,
     PROCESS_SET_QUOTA,
@@ -1104,6 +1108,37 @@ pub fn media_action(action: &str, seek_sec: Option<f64>) -> Result<(), String> {
     Ok(())
 }
 
+/// Consulta o estado de um serviço Win32 sem depender de WASAPI/COM.
+unsafe fn service_running(name: &str) -> bool {
+    let Ok(manager) = OpenSCManagerW(None, None, SC_MANAGER_CONNECT) else {
+        return false;
+    };
+    let service_name = HSTRING::from(name);
+    let name_ptr = PCWSTR(service_name.as_wide().as_ptr());
+    let Ok(service) = OpenServiceW(manager, name_ptr, SERVICE_QUERY_STATUS) else {
+        let _ = CloseServiceHandle(manager);
+        return false;
+    };
+    let mut status = SERVICE_STATUS::default();
+    let running = QueryServiceStatus(service, &mut status).is_ok()
+        && status.dwCurrentState == SERVICE_RUNNING;
+    let _ = CloseServiceHandle(service);
+    let _ = CloseServiceHandle(manager);
+    running
+}
+
+/// Estado dos serviços de áudio do Windows (Audiosrv / AudioEndpointBuilder).
+pub fn audio_service_status() -> (bool, Option<String>) {
+    unsafe {
+        for name in ["Audiosrv", "AudioEndpointBuilder"] {
+            if service_running(name) {
+                return (true, Some(name.to_owned()));
+            }
+        }
+    }
+    (false, None)
+}
+
 unsafe fn endpoint_volume(
     flow: windows::Win32::Media::Audio::EDataFlow,
 ) -> Result<IAudioEndpointVolume, String> {
@@ -1121,6 +1156,12 @@ unsafe fn endpoint_volume(
 pub fn get_audio_state() -> AudioState {
     ensure_com();
     let mut state = AudioState::default();
+    let (service_running, service_name) = audio_service_status();
+    state.audio_service_running = service_running;
+    state.audio_service_name = service_name;
+    if service_running {
+        state.mic_supported = true;
+    }
     unsafe {
         let Ok(enumerator) =
             CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)

@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 73
+current_turn: 74
 branch: liquid-glass-ui
 
 status:
@@ -15,7 +15,7 @@ status:
     - "Widget WindowsNoBarHelper em React: painel lateral configurável (lado, tamanho, fonte), lançadores/ícones configuráveis, `ShellExecuteW`, lixeira por arrastar com `SHFileOperationW`/`FOF_ALLOWUNDO`, abrir/esvaziar lixeira (`SHEmptyRecycleBinW` com confirmação) e última captura de ecrã."
     - "Wallpaper GPU persistente por monitor com imagens BMP/PNG/JPEG e vídeo MP4/M4V/MOV (Windows Media Foundation RGB32→RGBA em loop) e áudio de vídeo opcional via `Windows.Media.Playback.MediaPlayer` com volume; overlay não altera resolução nem wallpaper persistente do Windows."
     - "Aba **Wallpapers** dedicada na navegação (ícone próprio) com todos os controlos de wallpaper, efeitos WGSL e RePKG; página Configuração focada nas definições gerais, aparência e Material Lab."
-    - "Wallpaper GPU por monitor: janela `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT` (sem WS_EX_LAYERED, para não ficar invisível), `WM_NCHITTEST` = `HTTRANSPARENT`, rato/teclado/foco descartados e `HWND_BOTTOM` reaplicado por frame. Por omissão mantém-se top-level (visível); `PAPERPC_WALLPAPER_BEHIND_ICONS=1` tenta colocar como filha de Progman/WorkerW atrás dos ícones."
+    - "Wallpaper GPU por monitor: janela `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT`, sem `WS_EX_LAYERED`, input totalmente descartado e `HWND_BOTTOM` reaplicado por frame. Por omissão é filha de `Progman`/`WorkerW` (atrás dos ícones), o que mantém o wallpaper visível em Win+D/"Mostrar área de trabalho"; `PAPERPC_WALLPAPER_TOPLEVEL=1` desativa o parent para resolver sistemas onde a janela fica invisível."
     - "Painel da bandeja apresenta controlos textuais em largura completa; a janela ampliada reproduz vídeo em loop num worker de Media Foundation; `settings.json` guarda e restaura a última aba selecionada."
     - "Builder `builder.bat` + `builder.py` com `.venv` Python 3.14 (via py -3.14/C:\\Python314): corre testes Python/Rust, fmt/build release e gera pacote portátil ZIP, source ZIP, PaperPC.exe, PaperPC-Setup.exe PyWebView/PyInstaller, notas de release, latest.json e SHA256SUMS em `dist/github/`; os intermediários do Setup são removidos em diretório temporário."
     - "Os ficheiros de documentação AI existentes e `PaperPC.md` são ignorados individualmente e retirados do índice, mantendo as cópias locais; `docs/.gitkeep` conserva a pasta e ficheiros futuros não são ignorados. ZIPs do builder excluem estes documentos."
@@ -44,6 +44,8 @@ status:
     - "Secção **Modificações** nas Definições com opt-in explícito: `modifications_acknowledged` + `modifications_enabled` (ambos false por omissão; ativar exige aceitar o aviso de risco; retirar o acknowledgement desliga a opção); desbloqueia o motor nativo de hooking/DLL injection da PaperPC."
     - "**config.lua por mod e editor integrado**: cada mod de hooks pode ter `config.lua` no mesmo diretório de `mod.lua`; o motor executa-o depois do script do mod com `settings`, `engine.log`, `engine.hook_function` e `engine.resolve_symbol`. A página Mods tem Editar Lua/Guardar com validação de sintaxe (`paperpc_mod_engine::check_lua_syntax`, mlua) e template gerado quando ainda não existe ficheiro."
     - "**Fallback em segundo plano reforçado**: segunda instância escreve pedidos em `%APPDATA%\PaperPC\control-requests` (`show`/`quit`) que a instância com a UI consome; se nem ativar a janela nem escrever o pedido funcionar, abre o diálogo Win32 nativo com Abrir interface / Terminar / Cancelar e checkboxes de componentes."
+    - "**Notchtiva / áudio do Windows**: `get_audio_state` consulta agora os serviços Audiosrv e AudioEndpointBuilder com APIs do Service Control Manager (independentemente de WASAPI/COM), expõe `audioServiceRunning`/`audioServiceName` e usa o resultado como fallback para `micSupported`; a Voice to Text aborta com erro claro se o serviço de áudio não estiver a correr."
+    - "**Diálogo de terminação com Fechar aplicação**: além de Cancelar e Terminar componentes, o diálogo nativo passou a ter o botão Fechar aplicação no fim das checkboxes; Terminar para só os assinalados e mantém a PaperPC aberta, Fechar aplicação para terminar os assinalados e sair."
     - "**Fecho controlado**: antes de terminar aparece um diálogo Win32 nativo (`paperpc-platform-windows::native_ui`) com checkboxes já ativas para Widgets, Plugins, Wallpaper e Mods (com estado ativo/parado) e botões Terminar/Cancelar; `Drop` termina só os assinalados (widgets/plugins partilham o host Notchtiva), para o wallpaper e chama `paperpc_mods::stop_all` para hooks/tema da taskbar. Se a UI egui não consegue abrir, o mesmo diálogo nativo serve de fallback com Tentar novamente / Terminar / Cancelar, em PT ou EN conforme as definições."
     - "**Mods: elevação UAC, animação e desempenho**: ativar/desativar mods e temas nativos corre em thread em segundo plano com indicador animado (spinner + reticências, repaint ~30 fps) e pede elevação de privilégios via ShellExecuteExW `runas` (helper interno `--elevated-inject` do próprio paperpc.exe); a página Mods mostra os 54 temas numa grelha de 2 colunas (sem scroll aninhado), com a secção Importar movida para o fim da página; o Taskbar Styler deixou de escrever `Wh_Log` em disco por chamada (log detalhado só com `PAPERPC_TASKBAR_DEBUG_LOG=1`), reduzindo o slowdown da taskbar."
     - "**Temas nativos da barra de tarefas (Windows 11)**: source GPL-3.0 do Windows 11 Taskbar Styler v1.11.2 (com os 54 temas/variantes do guia, incluindo SimplyTransparent, DockLike, FluentGlass, LayerMicaUI, LiquidGlass, OS26, One UI 8.5, Minecraft Hotbar) adaptado para MSVC em `crates/paperpc-hook-host/cpp/paperpc_taskbar_styler.cpp`, com shim `Wh_*` (`paperpc_wh_shim.cpp`) sobre MinHook e subclassing proprio sem comctl32; a pagina Mods lista/pesquisa os 54 temas e ativa/desativa injetando em explorer.exe com `taskbar_theme=<id>` (troca via `Wh_ModSettingsChanged`)."
@@ -122,20 +124,16 @@ known_issues:
   - "`.ppc` sem password/AES e sem diálogo de gravação nativo; gofile API e RICE/terminal continuam adiados."
   - "A PaperPC não executa C++ arbitrário de mods Windhawk; traduz apenas o subconjunto suportado para Lua/YAML (metadados, definições e guardas booleanas simples). A página Mods e o motor nativo não foram validados manualmente com processos reais do sistema (Explorer/taskbar); o smoke de injeção foi validado com um fixture próprio."
 last_change:
-  summary: "Corrigida a invisibilidade do wallpaper (removido WS_EX_LAYERED; parent behind-icons passou a opcional), adicionado config.lua editável na própria PaperPC com validação e carregado pelo motor, e reforçado o fallback de interface em segundo plano via ficheiros de pedido show/quit com diálogo Win32 nativo."
+  summary: "Corrigida a deteção dos serviços de áudio do Windows no Notchtiva (SCM Audiosrv/AudioEndpointBuilder), reposta a visibilidade do wallpaper em Win+D com parent ao desktop por omissão, e adicionado o botão Fechar aplicação ao diálogo de checkboxes de terminação."
   files:
+    - "crates/notchtiva-embedded/Cargo.toml"
+    - "crates/notchtiva-embedded/src/types.rs"
+    - "crates/notchtiva-embedded/src/platform/windows.rs"
+    - "crates/notchtiva-embedded/src/speech.rs"
     - "crates/paperpc-platform-windows/src/window.rs"
-    - "crates/paperpc-platform-windows/src/single_instance.rs"
-    - "crates/paperpc-mod-engine/src/lua_config.rs"
-    - "crates/paperpc-mod-engine/src/runtime.rs"
-    - "crates/paperpc-mod-engine/src/lib.rs"
-    - "crates/paperpc-mod-engine/Cargo.toml"
-    - "crates/paperpc-hook-host/src/lib.rs"
-    - "apps/paperpc/src/control_request.rs"
-    - "apps/paperpc/src/main.rs"
-    - "apps/paperpc/src/paperpc_mods.rs"
     - "apps/paperpc/src/ui.rs"
+    - "apps/paperpc/src/main.rs"
     - "paperpc_state.yaml"
-  tests: "`cargo fmt --all -- --check`; `cargo test --workspace` verde (paperpc 78, platform-windows 38, mod-engine 11); smokes de injeção/hook e Taskbar Styler 2/2; Python 8/8."
-  limitations: "A visibilidade do wallpaper, o editor de config.lua com hooks reais e o fallback em segundo plano precisam de validação manual na máquina do utilizador; a opção PAPERPC_WALLPAPER_BEHIND_ICONS pode esconder o wallpaper em alguns sistemas."
-  next_prompt: "Confirmar visualmente que o wallpaper voltou a aparecer, editar/guardar config.lua num mod e ativar para ver os hooks aplicados, e testar uma segunda instância com a PaperPC em segundo plano para ver o fallback Abrir interface/Terminar."
+  tests: "`cargo fmt --all -- --check`; `cargo test --workspace` verde (paperpc 78, platform-windows 38, notchtiva 5, mod-engine 11, etc.); Python 8/8."
+  limitations: "A consulta SCM确认 apenas que os serviços estão a correr, não garante que exista um dispositivo de captura; o parent ao desktop do wallpaper e o botão Fechar aplicação exigem validação manual no Windows real."
+  next_prompt: "Validar manualmente Win+D/"Mostrar área de trabalho" com o wallpaper visível, a Voice to Text com Audiosrv parado (erro claro) e os três botões do diálogo de terminação (Cancelar / Terminar componentes / Fechar aplicação)."

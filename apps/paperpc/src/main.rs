@@ -276,7 +276,12 @@ fn fallback_control(error: &str, store_path: &Path, settings_path: &Path) -> Fal
             id: 1,
         },
         DialogButton {
-            label: if english { "Quit" } else { "Terminar" }.to_owned(),
+            label: if english {
+                "Close application"
+            } else {
+                "Fechar aplicação"
+            }
+            .to_owned(),
             id: 3,
         },
     ];
@@ -347,9 +352,9 @@ fn background_fallback(error: &str, settings_path: &Path) -> FallbackChoice {
         },
         DialogButton {
             label: if english {
-                "Quit PaperPC"
+                "Close PaperPC"
             } else {
-                "Terminar PaperPC"
+                "Fechar aplicação"
             }
             .to_owned(),
             id: 3,

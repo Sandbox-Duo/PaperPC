@@ -77,6 +77,14 @@ fn run_recognition(app: AppHandle, stop: Arc<AtomicBool>) {
     use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
 
     let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
+    let audio = crate::platform::get_audio_state();
+    if !audio.audio_service_running {
+        emit_error(
+            &app,
+            "O serviço de áudio do Windows (Audiosrv/AudioEndpointBuilder) não está a correr.",
+        );
+        return;
+    }
     let recognizer = match SpeechRecognizer::new() {
         Ok(recognizer) => recognizer,
         Err(error) => {
