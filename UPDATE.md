@@ -40,7 +40,7 @@ O proprietário do repositório é a organização **Sandbox-Duo**:
 - [Seguir o perfil proprietário/organização Sandbox-Duo](https://github.com/Sandbox-Duo)
 - [Perfis dos contribuidores do PaperPC](https://github.com/Sandbox-Duo/PaperPC/graphs/contributors)
 
-**Full Changelog**: https://github.com/Sandbox-Duo/PaperPC/commits/beta-v1.0.x
+**Full Changelog**: https://github.com/Sandbox-Duo/PaperPC/commits/1.0.0-beta.10
 
 # Proximos Objetivos
 - `Otimização` interface do aplicativo e melhoria de interpretação a nível de `design` e `intuição` no projeto.
