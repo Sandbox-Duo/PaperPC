@@ -344,6 +344,12 @@ struct SettingsApp {
     profile_export_plugins: bool,
     profile_export_wallpapers: bool,
     profile_export_settings: bool,
+    profile_export_include_all: bool,
+    profile_export_protection: u8,
+    profile_export_password: String,
+    profile_import_password: String,
+    profile_gofile_offer: Option<(PathBuf, u64)>,
+    profile_gofile_link: Option<String>,
     profile_delete_confirm: Option<String>,
     profile_import: Option<profiles::PpcArchive>,
     mods_state: paperpc_mods::ModsState,
@@ -442,6 +448,12 @@ impl SettingsApp {
             profile_export_plugins: true,
             profile_export_wallpapers: true,
             profile_export_settings: true,
+            profile_export_include_all: false,
+            profile_export_protection: 0,
+            profile_export_password: String::new(),
+            profile_import_password: String::new(),
+            profile_gofile_offer: None,
+            profile_gofile_link: None,
             profile_delete_confirm: None,
             profile_import: None,
             mods_state,
@@ -3594,6 +3606,33 @@ impl SettingsApp {
                     tr("Definições", "Settings"),
                 );
             });
+            ui.add_space(6.0);
+            ui.checkbox(
+                &mut self.profile_export_include_all,
+                tr(
+                    "Incluir tudo dentro do arquivo (mods, personalizações e wallpapers — fica pesado)",
+                    "Include everything inside the archive (mods, customizations and wallpapers — gets heavy)",
+                ),
+            );
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(tr("Proteção:", "Protection:")).size(11.0));
+                ui.radio_value(&mut self.profile_export_protection, 0, tr("Sem proteção", "No protection"));
+                ui.radio_value(&mut self.profile_export_protection, 1, tr("Ofuscação", "Obfuscation"));
+                ui.radio_value(&mut self.profile_export_protection, 2, tr("Criptografia", "Encryption"));
+            });
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(tr("Password (opcional):", "Password (optional):")).size(11.0));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.profile_export_password)
+                        .password(true)
+                        .desired_width(240.0)
+                        .hint_text(tr(
+                            "vazia = sem password (obrigatória só para criptografia)",
+                            "empty = no password (required only for encryption)",
+                        )),
+                );
+            });
+            ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.profile_export_path)
@@ -3609,6 +3648,47 @@ impl SettingsApp {
                     self.export_profile_ppc();
                 }
             });
+            if let Some((path, size)) = self.profile_gofile_offer.clone() {
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(format!(
+                        "{} ({:.1} MB). {}",
+                        tr("O arquivo .ppc é muito pesado", "The .ppc archive is very heavy"),
+                        size as f64 / (1024.0 * 1024.0),
+                        tr(
+                            "Queres enviá-lo para o Gofile (API pública, o ficheiro é apagado após 24h)?",
+                            "Do you want to upload it to Gofile (public API, file is deleted after 24h)?"
+                        )
+                    ))
+                    .size(11.0)
+                    .color(Color32::from_rgb(240, 190, 120)),
+                );
+                ui.horizontal(|ui| {
+                    if action_button(ui, UiIcon::Star, tr("Enviar para Gofile", "Upload to Gofile")).clicked() {
+                        let result = profiles::upload_to_gofile(&path);
+                        self.profile_gofile_offer = None;
+                        match result {
+                            Ok(link) => {
+                                self.profile_gofile_link = Some(link.clone());
+                                self.notice = Some(format!("{}: {link} (24h)", tr("Link Gofile", "Gofile link")));
+                            }
+                            Err(error) => self.notice = Some(format!("Gofile: {error}")),
+                        }
+                    }
+                    if ui.button(tr("Não", "No")).clicked() {
+                        self.profile_gofile_offer = None;
+                    }
+                });
+            }
+            if let Some(link) = self.profile_gofile_link.clone() {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(tr("Link Gofile:", "Gofile link:")).size(11.0));
+                    ui.label(RichText::new(link.as_str()).monospace().size(11.0).color(Color32::from_rgb(190, 218, 255)));
+                    if action_button(ui, UiIcon::Code, tr("Copiar", "Copy")).clicked() {
+                        ui.ctx().copy_text(link);
+                    }
+                });
+            }
 
             ui.add_space(12.0);
             ui.separator();
@@ -3617,6 +3697,15 @@ impl SettingsApp {
             // Importar .ppc.
             ui.label(RichText::new(tr("Importar .ppc", "Import .ppc")).strong());
             ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(tr("Password (se protegido):", "Password (if protected):")).size(11.0));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.profile_import_password)
+                        .password(true)
+                        .desired_width(240.0)
+                        .hint_text(tr("vazia se não tiver", "empty if none")),
+                );
+            });
             ui.horizontal(|ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.profile_import_path)
@@ -3801,13 +3890,30 @@ impl SettingsApp {
             wallpapers: self.profile_export_wallpapers,
             settings: self.profile_export_settings,
         };
+        let protection = match self.profile_export_protection {
+            1 => profiles::ExportProtection::Obfuscate,
+            2 => profiles::ExportProtection::Encrypt,
+            _ => profiles::ExportProtection::None,
+        };
+        let options = profiles::ExportOptions {
+            protection,
+            password: self.profile_export_password.clone(),
+            include_all_files: self.profile_export_include_all,
+        };
+        let mods = profiles::ProfileMods {
+            active_builtin_theme: self.mods_state.active_builtin_theme.clone(),
+            active_mod: self.mods_state.active_mod.clone(),
+        };
         let config = self.current_config();
-        match profiles::export_ppc(
+        match profiles::export_ppc_with_options(
             &path,
             &selection,
             config.as_ref(),
             &self.settings,
             Some(&self.wallpaper_library),
+            Some(&mods),
+            Some(&self.settings_path),
+            &options,
         ) {
             Ok(includes) => {
                 let text = if includes.is_empty() {
@@ -3815,9 +3921,17 @@ impl SettingsApp {
                 } else {
                     includes.join(", ")
                 };
+                let size = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+                self.profile_gofile_link = None;
+                if size >= profiles::GOFILE_HEAVY_THRESHOLD_BYTES {
+                    self.profile_gofile_offer = Some((path, size));
+                } else {
+                    self.profile_gofile_offer = None;
+                }
                 self.notice = Some(format!(
-                    "{} ({text})",
-                    self.tr("Exportação concluída", "Export complete")
+                    "{} ({text}) — {:.1} MB",
+                    self.tr("Exportação concluída", "Export complete"),
+                    size as f64 / (1024.0 * 1024.0)
                 ));
             }
             Err(error) => self.notice = Some(error),
@@ -3826,7 +3940,7 @@ impl SettingsApp {
 
     fn import_profile_ppc(&mut self) {
         let path = PathBuf::from(self.profile_import_path.trim());
-        match profiles::read_ppc(&path) {
+        match profiles::read_ppc_with_password(&path, &self.profile_import_password) {
             Ok(archive) => self.profile_import = Some(archive),
             Err(error) => self.notice = Some(error),
         }
@@ -3837,17 +3951,40 @@ impl SettingsApp {
             return;
         };
         let summary = archive.summary();
-        if let Some(config) = archive.config {
+        if let Some(config) = archive.config.clone() {
             self.apply_config(config, "");
         }
-        if let Some(library) = archive.wallpaper_library {
-            self.wallpaper_library = library;
-            self.save_wallpaper_library();
-        }
-        if let Some(settings) = archive.settings {
+        if let Some(settings) = archive.settings.clone() {
             let before = self.settings.clone();
             self.settings = settings;
             self.persist_settings(&before);
+        }
+        let mut library = archive.wallpaper_library.clone();
+        match profiles::restore_embedded_files(
+            &self.settings_path,
+            &archive.embedded_files,
+            library.as_mut(),
+        ) {
+            Ok(0) => {}
+            Ok(count) => {
+                self.mods_state = paperpc_mods::load(&self.settings_path);
+                self.notice = Some(format!(
+                    "{} {} {}",
+                    count,
+                    self.tr("ficheiro(s) restaurado(s);", "file(s) restored;"),
+                    self.tr("mods recarregados.", "mods reloaded.")
+                ));
+            }
+            Err(error) => {
+                self.notice = Some(format!("Ficheiros embutidos: {error}"));
+            }
+        }
+        if let Some(library) = library {
+            self.wallpaper_library = library;
+            self.save_wallpaper_library();
+        }
+        if let Some(mods) = archive.mods.clone() {
+            self.apply_profile_mods(&mods, true);
         }
         self.notice = Some(format!(
             "{} ({summary})",
