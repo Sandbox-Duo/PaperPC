@@ -2,7 +2,7 @@
 
 use std::ffi::c_void;
 use std::io;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -22,16 +22,17 @@ use windows_sys::Win32::UI::HiDpi::{
     SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, GetAncestor,
-    GetClassNameW, GetClientRect, GetForegroundWindow, GetWindowLongPtrW, GetWindowLongW,
-    GetWindowRect, IsIconic, IsWindowVisible, PeekMessageW, PostMessageW, PostQuitMessage,
-    RegisterClassExW, SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, CREATESTRUCTW,
-    CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, GA_ROOT, GWLP_USERDATA, GWL_EXSTYLE, HTTRANSPARENT,
-    HWND_BOTTOM, PM_REMOVE, SC_MINIMIZE, SIZE_MINIMIZED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SWP_SHOWWINDOW, SW_SHOWNOACTIVATE, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE,
-    WM_KEYFIRST, WM_KEYLAST, WM_MOUSEFIRST, WM_MOUSELAST, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST,
-    WM_QUIT, WM_SETFOCUS, WM_SIZE, WM_SYSCOMMAND, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, FindWindowExW,
+    FindWindowW, GetAncestor, GetClassNameW, GetClientRect, GetForegroundWindow, GetWindowLongPtrW,
+    GetWindowLongW, GetWindowRect, IsIconic, PeekMessageW, PostMessageW, PostQuitMessage,
+    RegisterClassExW, SendMessageTimeoutW, SetParent, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    TranslateMessage, CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, GA_ROOT, GWLP_USERDATA,
+    GWL_EXSTYLE, HTTRANSPARENT, HWND_BOTTOM, PM_REMOVE, SC_MINIMIZE, SIZE_MINIMIZED, SMTO_NORMAL,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_SHOWNOACTIVATE,
+    WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_KEYFIRST, WM_KEYLAST, WM_MOUSEFIRST, WM_MOUSELAST,
+    WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_QUIT, WM_SETFOCUS, WM_SIZE, WM_SYSCOMMAND,
+    WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW,
+    WS_POPUP, WS_VISIBLE,
 };
 
 use crate::image::{Fit, StaticImage};
@@ -235,6 +236,7 @@ fn is_taskbar_window_class(class: Option<&str>) -> bool {
     matches!(class, Some("Shell_TrayWnd" | "Shell_SecondaryTrayWnd"))
 }
 
+#[allow(dead_code)]
 fn taskbar_window_anchor(window: HWND) -> Result<Option<HWND>, String> {
     struct TaskbarSearch {
         monitor: HMONITOR,
@@ -274,55 +276,53 @@ fn is_wallpaper_window(hwnd: HWND) -> bool {
     ex & mask == mask
 }
 
-/// True quando nenhuma janela normal de aplicação está visível (por exemplo
-/// depois de Win+D / "Mostrar área de trabalho").
-fn has_visible_app_window() -> bool {
-    struct Search {
-        found: bool,
-    }
-    unsafe extern "system" fn enumerate(hwnd: HWND, data: LPARAM) -> windows_sys::core::BOOL {
-        let search = unsafe { &mut *(data as *mut Search) };
-        if search.found {
-            return 0;
-        }
-        if unsafe { IsWindowVisible(hwnd) } == 0 || unsafe { IsIconic(hwnd) } != 0 {
-            return 1;
-        }
-        let class = window_class_name(hwnd);
-        let class_name = class.as_deref().unwrap_or("");
-        if class_name == CLASS_NAME
-            || is_desktop_window(hwnd)
-            || is_taskbar_window_class(Some(class_name))
-        {
-            return 1;
-        }
-        let ex = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
-        if ex & (WS_EX_TOOLWINDOW as u32) != 0 {
-            return 1;
-        }
-        let mut rect = RECT::default();
-        if unsafe { GetWindowRect(hwnd, &mut rect) } != 0
-            && rect.right > rect.left
-            && rect.bottom > rect.top
-        {
-            search.found = true;
-            return 0;
-        }
-        1
-    }
-    let mut search = Search { found: false };
+/// Encontra o `WorkerW` que desenha o fundo do ambiente de trabalho (abaixo
+/// do `SHELLDLL_DefView` dos ícones). O wallpaper como filho deste WorkerW em
+/// `HWND_BOTTOM` fica sempre atrás de ícones, taskbar, widgets e plugins, e
+/// continua visível em Win+D.
+fn desktop_wallpaper_parent() -> Option<HWND> {
     unsafe {
+        let progman = FindWindowW(wide("Progman").as_ptr() as PCWSTR, std::ptr::null());
+        if !progman.is_null() {
+            let mut result = 0usize;
+            let _ = SendMessageTimeoutW(progman, 0x052C, 0, 0, SMTO_NORMAL, 1000, &mut result);
+        }
+        struct Search {
+            parent: HWND,
+        }
+        unsafe extern "system" fn enumerate(top: HWND, data: LPARAM) -> windows_sys::core::BOOL {
+            let search = unsafe { &mut *(data as *mut Search) };
+            let defview = unsafe {
+                FindWindowExW(
+                    top,
+                    std::ptr::null_mut(),
+                    wide("SHELLDLL_DefView").as_ptr() as PCWSTR,
+                    std::ptr::null(),
+                )
+            };
+            if defview.is_null() {
+                return 1;
+            }
+            let worker = unsafe {
+                FindWindowExW(
+                    std::ptr::null_mut(),
+                    top,
+                    wide("WorkerW").as_ptr() as PCWSTR,
+                    std::ptr::null(),
+                )
+            };
+            search.parent = if worker.is_null() { top } else { worker };
+            0
+        }
+        let mut search = Search {
+            parent: std::ptr::null_mut(),
+        };
         EnumWindows(Some(enumerate), &mut search as *mut _ as LPARAM);
+        if !search.parent.is_null() {
+            return Some(search.parent);
+        }
+        None
     }
-    search.found
-}
-
-fn desktop_is_shown() -> bool {
-    let foreground = unsafe { GetForegroundWindow() };
-    let foreground_is_shell = foreground.is_null()
-        || is_desktop_window(foreground)
-        || is_taskbar_window_class(window_class_name(foreground).as_deref());
-    foreground_is_shell || !has_visible_app_window()
 }
 
 fn geometry_flag(hwnd: HWND) -> Option<&'static AtomicBool> {
@@ -492,8 +492,6 @@ pub fn collect_visibility_with_pause(hwnd: HWND, user_paused: bool) -> Visibilit
 pub struct Window {
     hwnd: HWND,
     is_wallpaper: bool,
-    wallpaper_raised: AtomicBool,
-    wallpaper_anchor: AtomicIsize,
 }
 
 impl Window {
@@ -549,8 +547,6 @@ impl Window {
         Ok(Self {
             hwnd,
             is_wallpaper: false,
-            wallpaper_raised: AtomicBool::new(false),
-            wallpaper_anchor: AtomicIsize::new(0),
         })
     }
 
@@ -665,6 +661,18 @@ impl Window {
         // Atrás dos ícones do desktop quando o shell está presente. O
         // SetParent entre processos pode repor GWLP_USERDATA, por isso o
         // sinal de geometria é restaurado/recriado logo a seguir.
+        // Adota o WorkerW do desktop (atrás dos ícones) quando disponível.
+        // O SetParent entre processos pode repor GWLP_USERDATA; o sinal de
+        // geometria é restaurado/recriado logo a seguir.
+        if let Some(parent) = desktop_wallpaper_parent() {
+            unsafe {
+                SetParent(hwnd, parent);
+                if GetWindowLongPtrW(hwnd, GWLP_USERDATA) == 0 {
+                    let fresh = alloc_geometry_flag();
+                    SetWindowLongPtrW(hwnd, GWLP_USERDATA, fresh as isize);
+                }
+            }
+        }
         if unsafe {
             SetWindowPos(
                 hwnd,
@@ -691,12 +699,11 @@ impl Window {
         Ok(Self {
             hwnd,
             is_wallpaper: true,
-            wallpaper_raised: AtomicBool::new(false),
-            wallpaper_anchor: AtomicIsize::new(0),
         })
     }
 
-    /// Mantém o wallpaper no fundo da ordem Z (nunca à frente de janelas normais).
+    /// Mantém o wallpaper no fundo da ordem Z do seu parent (WorkerW) ou do
+    /// ambiente de trabalho. Nunca sobe acima da taskbar/janelas.
     fn place_at_bottom(&self) -> Result<(), String> {
         if !self.is_wallpaper {
             return Ok(());
@@ -717,54 +724,6 @@ impl Window {
                 "SetWindowPos falhou ao repor o wallpaper no fundo: {}",
                 io::Error::last_os_error()
             ));
-        }
-        self.wallpaper_raised.store(false, Ordering::Release);
-        self.wallpaper_anchor.store(0, Ordering::Release);
-        Ok(())
-    }
-
-    /// Em "Mostrar área de trabalho"/Win+D, o desktop fica em primeiro plano;
-    /// coloca o wallpaper imediatamente atrás da taskbar desse monitor para
-    /// continuar visível, voltando a HWND_BOTTOM quando outra app fica ativa.
-    fn keep_visible_on_desktop(&self) -> Result<(), String> {
-        if !self.is_wallpaper {
-            return Ok(());
-        }
-        let desktop_visible = desktop_is_shown();
-        let raised = self.wallpaper_raised.load(Ordering::Acquire);
-        if desktop_visible {
-            // Nunca usar HWND_TOP: sem taskbar encontrada o wallpaper fica em
-            // HWND_BOTTOM para jamais se sobrepor à barra de tarefas.
-            let Some(anchor_window) = taskbar_window_anchor(self.hwnd)? else {
-                if raised {
-                    self.place_at_bottom()?;
-                }
-                return Ok(());
-            };
-            let anchor = anchor_window as isize;
-            if !raised || self.wallpaper_anchor.load(Ordering::Acquire) != anchor {
-                if unsafe {
-                    SetWindowPos(
-                        self.hwnd,
-                        anchor_window,
-                        0,
-                        0,
-                        0,
-                        0,
-                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
-                    )
-                } == 0
-                {
-                    return Err(format!(
-                        "SetWindowPos falhou ao colocar o wallpaper atrás da taskbar: {}",
-                        io::Error::last_os_error()
-                    ));
-                }
-                self.wallpaper_raised.store(true, Ordering::Release);
-                self.wallpaper_anchor.store(anchor, Ordering::Release);
-            }
-        } else if raised {
-            self.place_at_bottom()?;
         }
         Ok(())
     }
@@ -939,7 +898,7 @@ impl Window {
                     DispatchMessageW(&message);
                 }
             }
-            self.keep_visible_on_desktop()?;
+            self.place_at_bottom()?;
 
             if !prepare()? {
                 return Ok(cycle.into_stats(started.elapsed()));

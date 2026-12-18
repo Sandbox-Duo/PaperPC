@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 77
+current_turn: 78
 branch: liquid-glass-ui
 
 status:
@@ -15,7 +15,7 @@ status:
     - "Widget WindowsNoBarHelper em React: painel lateral configurável (lado, tamanho, fonte), lançadores/ícones configuráveis, `ShellExecuteW`, lixeira por arrastar com `SHFileOperationW`/`FOF_ALLOWUNDO`, abrir/esvaziar lixeira (`SHEmptyRecycleBinW` com confirmação) e última captura de ecrã."
     - "Wallpaper GPU persistente por monitor com imagens BMP/PNG/JPEG e vídeo MP4/M4V/MOV (Windows Media Foundation RGB32→RGBA em loop) e áudio de vídeo opcional via `Windows.Media.Playback.MediaPlayer` com volume; overlay não altera resolução nem wallpaper persistente do Windows."
     - "Aba **Wallpapers** dedicada na navegação (ícone próprio) com todos os controlos de wallpaper, efeitos WGSL e RePKG; página Configuração focada nas definições gerais, aparência e Material Lab."
-    - "Wallpaper GPU por monitor: janela top-level `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT` sem parent/layered; input descartado; `desktop_is_shown` deteta Win+D por foreground do shell ou ausência de janelas normais visíveis; quando mostrado, ancora atrás da taskbar do monitor e repõe `HWND_BOTTOM` quando outra app fica ativa. Nunca usa `HWND_TOP` como fallback (sem taskbar encontrada fica em `HWND_BOTTOM`, para nunca cobrir a barra de tarefas)."
+    - "Wallpaper GPU por monitor: janela `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT` adotada como filha do `WorkerW` de fundo do desktop (técnica `Progman 0x052C` + `SHELLDLL_DefView` -> `WorkerW` seguinte), em `HWND_BOTTOM`; fica sempre atrás de ícones, taskbar, widgets e plugins e visível em Win+D sem qualquer subida de z-order. Input de rato/teclado/foco descartado."
     - "Painel da bandeja apresenta controlos textuais em largura completa; a janela ampliada reproduz vídeo em loop num worker de Media Foundation; `settings.json` guarda e restaura a última aba selecionada."
     - "Builder `builder.bat` + `builder.py` com `.venv` Python 3.14 (via py -3.14/C:\\Python314): corre testes Python/Rust, fmt/build release e gera pacote portátil ZIP, source ZIP, PaperPC.exe, PaperPC-Setup.exe PyWebView/PyInstaller, notas de release, latest.json e SHA256SUMS em `dist/github/`; os intermediários do Setup são removidos em diretório temporário."
     - "Os ficheiros de documentação AI existentes e `PaperPC.md` são ignorados individualmente e retirados do índice, mantendo as cópias locais; `docs/.gitkeep` conserva a pasta e ficheiros futuros não são ignorados. ZIPs do builder excluem estes documentos."
@@ -44,6 +44,8 @@ status:
     - "Secção **Modificações** nas Definições com opt-in explícito: `modifications_acknowledged` + `modifications_enabled` (ambos false por omissão; ativar exige aceitar o aviso de risco; retirar o acknowledgement desliga a opção); desbloqueia o motor nativo de hooking/DLL injection da PaperPC."
     - "**config.lua por mod e editor integrado**: cada mod de hooks pode ter `config.lua` no mesmo diretório de `mod.lua`; o motor executa-o depois do script do mod com `settings`, `engine.log`, `engine.hook_function` e `engine.resolve_symbol`. A página Mods tem Editar Lua/Guardar com validação de sintaxe (`paperpc_mod_engine::check_lua_syntax`, mlua) e template gerado quando ainda não existe ficheiro."
     - "**Fallback em segundo plano reforçado**: segunda instância escreve pedidos em `%APPDATA%\PaperPC\control-requests` (`show`/`quit`) que a instância com a UI consome; se nem ativar a janela nem escrever o pedido funcionar, abre o diálogo Win32 nativo com Abrir interface / Terminar / Cancelar e checkboxes de componentes."
+    - "**Perfis aplicam mods e wallpaper**: `ProfileFile`/`ProfileData` guardam `ProfileMods { active_builtin_theme, active_mod }`; ao ativar um perfil a UI aplica o tema nativo da taskbar/mod importado (com UAC se necessário), para/reinicia o wallpaper configurado, volta a sincronizar o host embutido e recarrega o estado de mods — sem esperar por outra ação."
+    - "**Notchtiva polling em segundo plano**: WebView2 passa a usar `--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows` (além de `CalculateNativeWinOcclusion` já desativado), para o `setInterval` da UI continuar a consultar `get_audio_state` quando a janela PaperPC a tapa/oculta."
     - "**Notchtiva áudio fallback sem COM**: quando `CoCreateInstance`/WASAPI falha (ex.: mudança de apartment provocada por outro subsistema), `get_audio_state` usa `waveOutGetNumDevs`/`waveOutGetVolume` para master volume/mudo e presença de dispositivos, e `set_master_volume` usa `waveOutSetVolume` como fallback; o comando Tauri continua a consultar fresco em `spawn_blocking`."
     - "**Notchtiva áudio (causa provável do bug ao abrir a UI)**: `ensure_com` passou a inicializar COM MTA uma única vez por thread (`thread_local`), e o comando Tauri `get_audio_state` faz agora uma consulta fresca em `spawn_blocking` (com fallback para a cache) em vez de devolver apenas a cache do loop de fundo; assim a UI continua a ver o áudio mesmo se o loop falhar."
     - "**Correções de 18/12**: corrigida a lifetime do HSTRING em `service_running` (o Notchtiva detetava áudio uma vez e depois falhava); o diálogo Win32 de terminação passou a usar `AdjustWindowRectEx` (os botões ficavam cortados abaixo da área de cliente), fonte `DEFAULT_GUI_FONT` e três botões visíveis (Cancelar / Terminar componentes / Fechar aplicação); desativar/remover mods desliga os hooks (`MH_DisableHook` + `MH_Uninitialize`), limpa o estado Lua e tenta `FreeLibrary` remoto no processo alvo (com fallback elevado UAC)."
@@ -127,11 +129,15 @@ known_issues:
   - "`.ppc` sem password/AES e sem diálogo de gravação nativo; gofile API e RICE/terminal continuam adiados."
   - "A PaperPC não executa C++ arbitrário de mods Windhawk; traduz apenas o subconjunto suportado para Lua/YAML (metadados, definições e guardas booleanas simples). A página Mods e o motor nativo não foram validados manualmente com processos reais do sistema (Explorer/taskbar); o smoke de injeção foi validado com um fixture próprio."
 last_change:
-  summary: "Removido o fallback HWND_TOP do wallpaper em Win+D (nunca se sobrepõe à taskbar; sem taskbar fica em HWND_BOTTOM); Notchtiva ganhou fallback waveOut sem COM/WASAPI para detetar e controlar o áudio mesmo quando o COM falha após a UI abrir."
+  summary: "Perfis guardam/aplicam mods ativos e reiniciam o wallpaper imediatamente; wallpaper adotado no WorkerW de fundo (nunca sobrepõe taskbar/widgets/plugins e mantém-se em Win+D); Notchtiva deixa de ter polling estrangulado pelo WebView2 quando a UI PaperPC o tapa (browser args anti-throttling + fallback waveOut sem COM)."
   files:
+    - "apps/paperpc/src/profiles.rs"
+    - "apps/paperpc/src/ui.rs"
     - "crates/paperpc-platform-windows/src/window.rs"
+    - "crates/notchtiva-embedded/tauri.conf.json"
+    - "crates/notchtiva-embedded/src/lib.rs"
     - "crates/notchtiva-embedded/src/platform/windows.rs"
     - "paperpc_state.yaml"
   tests: "`cargo fmt --all -- --check`; `cargo test --workspace` verde (paperpc 78, platform-windows 38, notchtiva 5, mod-engine 11, etc.)."
-  limitations: "O fallback waveOut não controla mute por endpoint (só volume/zero) e pode não refletir dispositivos exclusivos; o Win+D real e o áudio na UI continuam a exigir validação manual."
-  next_prompt: "Confirmar na máquina: Win+D mantém o wallpaper sem tocar na taskbar; Notchtiva continua a mostrar/controlar áudio depois de abrir a interface PaperPC."
+  limitations: "O WorkerW de fundo depende do shell do Windows; se não for encontrado o wallpaper fica top-level em HWND_BOTTOM. O polling da UI depende dos flags WebView2 serem aplicados à janela principal; validação visual/manual necessária."
+  next_prompt: "Validar manualmente: ativar perfil 'tste' e ver a taskbar/wallpaper mudarem logo; Win+D e uso normal sem o wallpaper tapar taskbar/widgets; Notchtiva a atualizar áudio depois de abrir a interface PaperPC."

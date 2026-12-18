@@ -472,7 +472,7 @@ fn get_screen_bounds(app: AppHandle) -> ScreenBounds {
     }
 }
 
-const WEBVIEW2_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationHints,MediaRouter,CalculateNativeWinOcclusion,HeavyAdIntervention,InterestFeedContentSuggestions --js-flags=--optimize-for-size --disable-background-networking --disable-component-update --disable-domain-reliability";
+const WEBVIEW2_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationHints,MediaRouter,CalculateNativeWinOcclusion,HeavyAdIntervention,InterestFeedContentSuggestions --js-flags=--optimize-for-size --disable-background-networking --disable-component-update --disable-domain-reliability --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
 
 fn now_ms() -> u128 {
     SystemTime::now()

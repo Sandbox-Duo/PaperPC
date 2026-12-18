@@ -142,6 +142,14 @@ impl Default for ProfileIndex {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileMods {
+    #[serde(default)]
+    pub active_builtin_theme: Option<String>,
+    #[serde(default)]
+    pub active_mod: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct ProfileFile {
     #[serde(default = "default_schema")]
@@ -154,6 +162,8 @@ struct ProfileFile {
     settings: AppSettings,
     #[serde(default)]
     wallpaper_library: Option<WallpaperLibrary>,
+    #[serde(default)]
+    mods: Option<ProfileMods>,
 }
 
 fn load_index(settings_path: &Path) -> ProfileIndex {
@@ -201,6 +211,7 @@ pub struct ProfileData {
     pub config: Option<Config>,
     pub settings: AppSettings,
     pub wallpaper_library: Option<WallpaperLibrary>,
+    pub mods: Option<ProfileMods>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -250,6 +261,7 @@ pub fn create(settings_path: &Path, name: &str, data: &ProfileData) -> Result<()
         config: data.config.clone(),
         settings: data.settings.clone(),
         wallpaper_library: data.wallpaper_library.clone(),
+        mods: data.mods.clone(),
     };
     let path = profile_file(settings_path, &name)?;
     let text = serde_json::to_string_pretty(&file)
@@ -273,6 +285,7 @@ pub fn load(settings_path: &Path, name: &str) -> Result<ProfileData, String> {
         config: file.config,
         settings: file.settings.sanitized(),
         wallpaper_library: file.wallpaper_library,
+        mods: file.mods,
     })
 }
 
@@ -564,6 +577,10 @@ mod tests {
             config: Some(minimal_config()),
             settings: AppSettings::default(),
             wallpaper_library: Some(WallpaperLibrary::default()),
+            mods: Some(ProfileMods {
+                active_builtin_theme: Some("FluentGlass".to_owned()),
+                active_mod: None,
+            }),
         }
     }
 
@@ -602,6 +619,10 @@ mod tests {
         let loaded = load(&settings, "Casa").unwrap();
         assert_eq!(loaded.config, Some(minimal_config()));
         assert_eq!(loaded.settings, AppSettings::default());
+        assert_eq!(
+            loaded.mods.and_then(|mods| mods.active_builtin_theme),
+            Some("FluentGlass".to_owned())
+        );
 
         assert!(remove(&settings, "Casa").unwrap());
         assert!(list(&settings).iter().all(|s| !s.active));

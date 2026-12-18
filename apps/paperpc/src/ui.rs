@@ -3609,6 +3609,10 @@ impl SettingsApp {
             config: self.current_config(),
             settings: self.settings.clone(),
             wallpaper_library: Some(self.wallpaper_library.clone()),
+            mods: Some(profiles::ProfileMods {
+                active_builtin_theme: self.mods_state.active_builtin_theme.clone(),
+                active_mod: self.mods_state.active_mod.clone(),
+            }),
         };
         match profiles::create(&self.settings_path, &name, &data) {
             Ok(()) => {
@@ -3641,10 +3645,54 @@ impl SettingsApp {
             self.notice = Some(error);
             return;
         }
+        if let Some(mods) = data.mods {
+            self.apply_profile_mods(&mods);
+        }
+        // Reaplica já o wallpaper do perfil (parar o atual e arrancar o novo).
+        let _ = self.wallpaper.stop();
+        self.wallpaper_status = self.wallpaper.poll();
+        self.start_configured_wallpaper();
+        self.sync_embedded_host();
         self.notice = Some(format!(
             "{} '{name}'.",
             self.tr("Perfil ativado", "Profile activated")
         ));
+    }
+
+    /// Aplica o estado de mods guardado no perfil (tema nativo da taskbar e
+    /// mod importado ativo), desligando/ligando o que for necessário.
+    fn apply_profile_mods(&mut self, mods: &profiles::ProfileMods) {
+        let current_theme = self.mods_state.active_builtin_theme.clone();
+        if current_theme != mods.active_builtin_theme {
+            let result = match &mods.active_builtin_theme {
+                Some(id) => paperpc_mods::activate_builtin_theme(
+                    &self.settings_path,
+                    id,
+                    self.settings.modifications_enabled,
+                ),
+                None => paperpc_mods::deactivate_builtin_theme(&self.settings_path),
+            };
+            if let Err(error) = result {
+                self.mods_notice = Some(format!("Tema do perfil: {error}"));
+            }
+        }
+        let current_mod = self.mods_state.active_mod.clone();
+        if current_mod != mods.active_mod {
+            let result = match &mods.active_mod {
+                Some(id) => paperpc_mods::activate(
+                    &self.store,
+                    &self.settings_path,
+                    id,
+                    self.settings.modifications_enabled,
+                ),
+                None => paperpc_mods::deactivate(&self.store, &self.settings_path),
+            };
+            if let Err(error) = result {
+                self.mods_notice = Some(format!("Mod do perfil: {error}"));
+            }
+        }
+        self.reload();
+        self.mods_state = paperpc_mods::load(&self.settings_path);
     }
 
     fn delete_profile(&mut self, name: &str) {
