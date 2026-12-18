@@ -4,7 +4,7 @@ An open-source Windows desktop customization app for animated wallpapers, widget
 
 [Website](https://sandbox-duo.github.io/PaperPC/) · [Full documentation](https://sandbox-duo.github.io/PaperPC/en/) · [Releases](https://github.com/Sandbox-Duo/PaperPC/releases) · [Source code](https://github.com/Sandbox-Duo/PaperPC)
 
-**Languages:** [Português (Portugal)](README.md) · [Português (Brasil)](README.pt-BR.md) · [English](README.en.md) · [简体中文](README.zh-CN.md)
+**Languages:** [Português (Portugal)](../README.md) · [Português (Brasil)](README.pt-BR.md) · [English](README.en.md) · [简体中文](README.zh-CN.md)
 
 ## Features
 
@@ -51,7 +51,7 @@ Lua files return a table with `schema_version = 1`. Validate before applying:
 .\target\release\paperpc.exe config apply examples/minimal.lua
 ```
 
-Examples: [general configurations](examples/) and [Notchtiva/WindowsNoBarHelper templates](examples/lua-templates/). Lua changes only explicitly supported options; it does not create plugins or widgets or control every application setting. Copy a template into the extension's customization folder and equip it using the **Lua** option in the UI.
+Examples: [general configurations](../examples/) and [Notchtiva/WindowsNoBarHelper templates](../examples/lua-templates/). Lua changes only explicitly supported options; it does not create plugins or widgets or control every application setting. Copy a template into the extension's customization folder and equip it using the **Lua** option in the UI.
 
 ## CLI and tests
 

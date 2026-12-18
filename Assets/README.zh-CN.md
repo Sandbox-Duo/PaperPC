@@ -4,7 +4,7 @@
 
 [官方网站](https://sandbox-duo.github.io/PaperPC/) · [完整文档](https://sandbox-duo.github.io/PaperPC/zh-CN/) · [发行版](https://github.com/Sandbox-Duo/PaperPC/releases) · [源代码](https://github.com/Sandbox-Duo/PaperPC)
 
-**语言：** [Português (Portugal)](README.md) · [Português (Brasil)](README.pt-BR.md) · [English](README.en.md) · [简体中文](README.zh-CN.md)
+**语言：** [Português (Portugal)](../README.md) · [Português (Brasil)](README.pt-BR.md) · [English](README.en.md) · [简体中文](README.zh-CN.md)
 
 ## 功能
 
@@ -51,7 +51,7 @@ Lua 文件返回一个包含 `schema_version = 1` 的表。应用前先校验：
 .\target\release\paperpc.exe config apply examples/minimal.lua
 ```
 
-示例：[通用配置](examples/)和 [Notchtiva/WindowsNoBarHelper 模板](examples/lua-templates/)。Lua 只能修改明确支持的选项；不能创建插件或小组件，也不能控制应用的所有设置。将模板复制到对应扩展的自定义目录，再通过界面中的 **Lua** 选项启用。
+示例：[通用配置](../examples/)和 [Notchtiva/WindowsNoBarHelper 模板](../examples/lua-templates/)。Lua 只能修改明确支持的选项；不能创建插件或小组件，也不能控制应用的所有设置。将模板复制到对应扩展的自定义目录，再通过界面中的 **Lua** 选项启用。
 
 ## 命令行与测试
 

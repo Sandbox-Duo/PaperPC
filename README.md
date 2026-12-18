@@ -4,7 +4,7 @@ Aplicação open source para personalizar o ambiente de trabalho no Windows, com
 
 [Site oficial](https://sandbox-duo.github.io/PaperPC/) · [Documentação PT-PT](https://sandbox-duo.github.io/PaperPC/pt-PT/) · [Versões](https://github.com/Sandbox-Duo/PaperPC/releases) · [Código-fonte](https://github.com/Sandbox-Duo/PaperPC)
 
-**Idiomas:** [Português (Portugal)](README.md) · [Português (Brasil)](README.pt-BR.md) · [English](README.en.md) · [简体中文](README.zh-CN.md)
+**Idiomas:** [Português (Portugal)](README.md) · [Português (Brasil)](Assets/README.pt-BR.md) · [English](Assets/README.en.md) · [简体中文](Assets/README.zh-CN.md)
 
 ## Funcionalidades
 
@@ -82,3 +82,10 @@ Consulte a [documentação em quatro idiomas](https://sandbox-duo.github.io/Pape
 - Ao fechar, a PaperPC apresenta um diálogo Windows nativo com checkboxes já ativas (widgets, plugins, wallpaper, mods) para escolher o que terminar; se a interface egui não abrir, o mesmo painel nativo Serve de fallback com Tentar novamente / Terminar / Cancelar.
 
 - Cada mod de hooks pode ter um `config.lua` editado dentro da própria PaperPC (botão Editar Lua na página Mods), com validação de sintaxe; o motor carrega-o ao ativar o mod. Se a aplicação estiver em segundo plano e não abrir a interface, uma segunda instância usa um painel Win32 nativo com Abrir interface / Terminar / Cancelar.
+
+## Estrutura do repositório
+
+- `README.md` é o README principal em português de Portugal e permanece na raiz.
+- `Assets/README.*.md` contém os READMEs traduzidos.
+- `Assets/PaperPC-32x32.ico` é o ícone oficial usado pela aplicação, pelo instalador e pelo builder; `Assets/PaperPC.png` guarda a imagem de marca do projeto.
+- `docs/` contém o site e a documentação publicada; os seus recursos web mantêm-se em `docs/assets/`.

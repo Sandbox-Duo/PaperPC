@@ -6839,8 +6839,10 @@ fn build_tray(icon_rgba: Vec<u8>, icon_width: u32, icon_height: u32) -> Result<T
 }
 
 fn official_icon_rgba() -> Result<(Vec<u8>, u32, u32), String> {
-    let icon = ico::IconDir::read(Cursor::new(include_bytes!("../../../PaperPC-32x32.ico")))
-        .map_err(|error| format!("não foi possível ler o ícone PaperPC: {error}"))?;
+    let icon = ico::IconDir::read(Cursor::new(include_bytes!(
+        "../../../Assets/PaperPC-32x32.ico"
+    )))
+    .map_err(|error| format!("não foi possível ler o ícone PaperPC: {error}"))?;
     let entry = icon
         .entries()
         .iter()

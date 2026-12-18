@@ -4,7 +4,7 @@ Aplicativo open source para personalizar a área de trabalho do Windows, com wal
 
 [Site oficial](https://sandbox-duo.github.io/PaperPC/) · [Documentação completa](https://sandbox-duo.github.io/PaperPC/pt-BR/) · [Versões](https://github.com/Sandbox-Duo/PaperPC/releases) · [Código-fonte](https://github.com/Sandbox-Duo/PaperPC)
 
-**Idiomas:** [Português (Portugal)](README.md) · [Português (Brasil)](README.pt-BR.md) · [English](README.en.md) · [简体中文](README.zh-CN.md)
+**Idiomas:** [Português (Portugal)](../README.md) · [Português (Brasil)](README.pt-BR.md) · [English](README.en.md) · [简体中文](README.zh-CN.md)
 
 ## Recursos
 
@@ -51,7 +51,7 @@ Os arquivos Lua retornam uma tabela com `schema_version = 1`. Valide antes de ap
 .\target\release\paperpc.exe config apply examples/minimal.lua
 ```
 
-Exemplos: [configurações gerais](examples/) e [templates Notchtiva/WindowsNoBarHelper](examples/lua-templates/). Lua só altera opções explicitamente permitidas; não cria plugins ou widgets nem controla todas as configurações do aplicativo. Copie os templates para a pasta de personalizações da extensão e ative-os pela opção **Lua** na interface.
+Exemplos: [configurações gerais](../examples/) e [templates Notchtiva/WindowsNoBarHelper](../examples/lua-templates/). Lua só altera opções explicitamente permitidas; não cria plugins ou widgets nem controla todas as configurações do aplicativo. Copie os templates para a pasta de personalizações da extensão e ative-os pela opção **Lua** na interface.
 
 ## CLI e testes
 

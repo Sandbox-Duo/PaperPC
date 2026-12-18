@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 82
+current_turn: 83
 branch: liquid-glass-ui
 
 status:
@@ -164,3 +164,19 @@ task_updates:
     tests: "`cargo test -p notchtiva-embedded -p paperpc-config -p paperpc` e `npm run build` da frontend Notchtiva."
     limitations: "A interface e as acções nativas ainda precisam de validação visual manual no Windows. A pesquisa limita cada localização a 12 000 entradas e não segue links simbólicos/reparse points."
     next_step: "Validar as três fontes, ícones e acções numa máquina Windows e experimentar desactivar fontes/alterar cores através do template Lua."
+  - summary: "README principal mantido na raiz; READMEs traduzidos e recursos de marca movidos para Assets. Actualizadas as referências do ícone nos builds, instalador e interface."
+    files:
+      - "README.md"
+      - "Assets/README.en.md"
+      - "Assets/README.pt-BR.md"
+      - "Assets/README.zh-CN.md"
+      - "Assets/PaperPC-32x32.ico"
+      - "Assets/PaperPC.png"
+      - "builder.py"
+      - "crates/notchtiva-embedded/tauri.conf.json"
+      - "apps/paperpc/src/ui.rs"
+      - "setup_app/index.html"
+      - "paperpc_state.yaml"
+    tests: "`cargo test -p paperpc` (89 passaram, 3 ignorados); `py -3.14 -m unittest tests.test_builder` (5 passaram); `cargo fmt --all -- --check`; `git diff --check`; referências verificadas por pesquisa."
+    limitations: "O site mantém a sua cópia do ícone em docs/assets, pois os HTML publicados usam esse caminho."
+    next_step: "Confirmar os READMEs traduzidos e os recursos de marca na branch remota liquid-glass-ui."
