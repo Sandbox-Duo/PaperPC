@@ -59,3 +59,19 @@ npm run webpack
 
 O editor integrado do PaperPC (`Mods → Criar mod PaperPC`) não depende do VS
 Code nem de npm.
+
+## Frontend da interface (`mod-creator/frontend`)
+
+A pasta `frontend/` contém o projeto React/Nx original do `windhawk-frontend`,
+renomeado para PaperPC (`paperpc-frontend`, `@paperpc/webview-ipc-contract`),
+necessário para gerar a pasta `vscode/webview/` usada pela extensão:
+
+```powershell
+cd mod-creator/frontend
+npm install
+npm run build-ext
+# copiar dist/apps/paperpc-frontend/* para mod-creator/vscode/webview/
+```
+
+O `builder.py` inclui toda a pasta `mod-creator/` no ZIP portátil; o ZIP de
+código-fonte já inclui os ficheiros versionados.

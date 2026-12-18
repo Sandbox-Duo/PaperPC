@@ -1,0 +1,726 @@
+{
+  "general": {
+    "status": {
+      "loading": "加载中...",
+      "loadingFailed": "加载失败，请检查您的网络连接",
+      "loadingFailedTitle": "加载失败",
+      "loadingFailedSubtitle": "请检查您的网络连接并重试",
+      "tryAgain": "请重试",
+      "updating": "更新中...",
+      "installing": "安装中...",
+      "compiling": "编译中...",
+      "canceling": "正在取消…",
+      "loggingEnabled": "调试日志已启用"
+    },
+    "contextMenu": {
+      "cut": "剪切",
+      "copy": "复制",
+      "paste": "粘贴",
+      "selectAll": "全选"
+    },
+    "actions": {
+      "cancel": "取消",
+      "close": "关闭",
+      "save": "保存",
+      "update": "更新",
+      "download": "下载"
+    },
+    "modAuthor": {
+      "title": "模组开发者",
+      "homepage": "主页",
+      "github": "GitHub主页",
+      "twitter": "X (Twitter)主页"
+    }
+  },
+  "errors": {
+    "commandFailed": "操作失败"
+  },
+  "appHeader": {
+    "home": "主页",
+    "explore": "探索",
+    "settings": "设置",
+    "about": "关于"
+  },
+  "logPane": {
+    "title": "调试日志",
+    "clear": "清除输出",
+    "wrapOn": "开启自动换行",
+    "wrapOff": "关闭自动换行",
+    "autoScrollOn": "开启自动滚动",
+    "autoScrollOff": "关闭自动滚动"
+  },
+  "mod": {
+    "updateAvailable": "更新可用",
+    "installed": "已安装",
+    "details": "详情",
+    "downgrade": "降级",
+    "install": "安装",
+    "compile": "编译",
+    "disable": "禁用",
+    "enable": "启用",
+    "edit": "编辑",
+    "fork": "克隆",
+    "remove": "移除",
+    "removeConfirm": "您确定要移除此模组吗？",
+    "removeConfirmOk": "确认移除",
+    "donate": "捐赠",
+    "notCompiled": "模组需要编译",
+    "editedLocally": "模组已在本地编辑",
+    "noDescription": "（无描述）",
+    "users_other": "{{formattedCount}} 用户",
+    "reviews_other": "{{formattedCount}} 条评价",
+    "reviews": {
+      "label": "评价",
+      "title": "{{name}} 的评价",
+      "none": "暂无评价",
+      "showMore": "显示更多",
+      "loadFailed": "无法加载评价",
+      "write": "撰写评价",
+      "reply": "回复",
+      "collapse": "折叠 {{name}} 的评价",
+      "expand": "展开 {{name}} 的评价",
+      "vote": "有帮助",
+      "voted": "你认为这条评价有帮助",
+      "voteFailed": "无法记录投票",
+      "undo": "再次点击可撤销",
+      "undoFailed": "无法撤销投票",
+      "sort": {
+        "label": "排序方式",
+        "top": "最有帮助",
+        "newest": "最新"
+      },
+      "form": {
+        "name": "名称",
+        "email": "电子邮件",
+        "emailHint": "不会公开显示",
+        "contentHint": "支持 Markdown 格式",
+        "submit": "发布",
+        "nameRequired": "请输入你的名称",
+        "nameTooLong": "名称过长",
+        "emailInvalid": "请输入有效的电子邮件地址",
+        "review": {
+          "purpose": "分享你使用此模组的体验，帮助其他人决定是否安装。发现问题或有功能建议？请<0>在 GitHub 上提交议题</0>。",
+          "content": "评价",
+          "version": "评价版本 {{version}}",
+          "posted": "感谢你的评价，审核通过后将公开显示",
+          "failed": "无法发布评价",
+          "contentRequired": "请填写评价",
+          "contentTooShort": "请补充使用细节，也可以给模组评分，或为你认同的评价投票",
+          "contentTooLong": "评价过长",
+          "contentInvalid": "评价包含无法发布的字符"
+        },
+        "reply": {
+          "content": "回复",
+          "version": "使用已安装的版本 {{version}} 回复",
+          "posted": "感谢你的回复，审核通过后将公开显示",
+          "failed": "无法发布回复",
+          "contentRequired": "请填写回复",
+          "contentTooShort": "请补充回复内容。如果你认同这条评价，也可以为它投票",
+          "contentTooLong": "回复过长",
+          "contentInvalid": "回复包含无法发布的字符"
+        }
+      }
+    },
+    "notRated": "此模组暂无评分",
+    "loggingEnabledInAdvancedTab": "已在模组的高级选项卡中启用调试日志",
+    "nuked": {
+      "badge": "已被模组目录禁用",
+      "title": "已被 PaperPC 模组目录禁用",
+      "restoredByUpdate": "更新至最新版本即可恢复模组。",
+      "staysDisabled": "问题解决后才能启用此模组。"
+    }
+  },
+  "modDetails": {
+    "header": {
+      "installedVersion": "已安装版本",
+      "latestVersion": "最新版本",
+      "loading": "加载中...",
+      "loadingFailed": "加载失败",
+      "otherVersions": "其他版本",
+      "selectedVersion": "已选：{{version}}",
+      "modId": "模组 ID",
+      "modVersion": "模组版本",
+      "lastUpdated": "最后更新",
+      "processes": {
+        "all": "全部进程",
+        "allBut": "全部进程，除了{{list}}",
+        "except": "{{included}}除了{{excluded}}",
+        "tooltip": {
+          "targets": "目标进程",
+          "excluded": "不包括",
+          "customListsNote": "已在“高级”选项卡中为此模组定义了自定义进程包含/排除列表",
+          "patternsMatchCriticalSystemProcessesNote": "包含列表模式将应用于此模组的关键系统进程（在“高级”选项卡中设置）"
+        }
+      }
+    },
+    "userConfig": {
+      "label": "用户配置",
+      "tooltip": "此模组显示的设置和配置仅适用于当前用户 {{userName}}",
+      "unknownUserName": "（未知）"
+    },
+    "version": {
+      "title": "选择版本",
+      "preRelease": "预览版",
+      "select": "选择"
+    },
+    "updates": {
+      "disableForVersion": "跳过版本 {{version}}",
+      "disableAll": "不再提示更新",
+      "allow": "允许更新"
+    },
+    "details": {
+      "title": "详情",
+      "noData": "无详情"
+    },
+    "modLink": {
+      "openInBrowser": "在浏览器中打开",
+      "copyLink": "复制链接",
+      "copied": "已复制",
+      "share": "分享",
+      "linkCopied": "链接已复制"
+    },
+    "settings": {
+      "title": "设置",
+      "noData": "当前模组无设置。",
+      "saveButton": "保存",
+      "sampleValue": "示例值",
+      "pickColor": "选择颜色",
+      "browseFile": "浏览文件",
+      "browseFolder": "浏览文件夹",
+      "hotkeyEmpty": "点击设置快捷键",
+      "hotkeyNotSet": "未设置",
+      "hotkeyPressKey": "请按下快捷键…",
+      "hotkeyClear": "清除",
+      "hotkeyEdit": "编辑快捷键",
+      "hotkeyKey": "按键",
+      "hotkeyStoredAs": "保存格式",
+      "hotkeyNotRecorded": "快捷键未通过录制设置",
+      "hotkeyCaptureUnavailable": "无法录制此快捷键，请手动设置。",
+      "arrayItemAdd": "增加新的条目",
+      "arrayItemMoveUp": "上移条目",
+      "arrayItemMoveDown": "下移条目",
+      "arrayItemRemove": "移除条目",
+      "arrayItemCollapse": "折叠第 {{number}} 项",
+      "arrayItemExpand": "展开第 {{number}} 项",
+      "arrayItemNumber": "第 {{number}} 项",
+      "arrayItemsRemoveAll": "清除全部条目",
+      "arrayItemsRemoveAllConfirm": "确定要清除这项设置的全部条目吗？",
+      "nonDefault": "非默认值",
+      "unsaved": "未保存",
+      "nonDefaultUnsaved": "非默认值，未保存",
+      "descriptionOf": "{{name}} 的说明",
+      "resetToDefault": "恢复默认值",
+      "resetToDefaultValue": "恢复默认值（{{value}}）",
+      "resetToDefaultOf": "恢复 {{name}} 的默认值",
+      "resetToDefaultValueOf": "恢复 {{name}} 的默认值（{{value}}）",
+      "resetAll": "全部恢复默认值",
+      "resetAllConfirm": "确定要将所有设置恢复为此模组的默认值吗？",
+      "yamlMode": "文本模式",
+      "uiMode": "可视化模式",
+      "yamlInvalid": "无效的 YAML 格式",
+      "yamlParseError": "YAML 解析错误：{{error}}",
+      "yamlInvalidKey": "YAML 中的键无效：'{{key}}' 不是有效的设置项",
+      "yamlTypeMismatch": "'{{key}}' 类型不匹配：预期 {{expected}}，但得到 {{actual}}",
+      "unsavedChangesTitle": "未保存的设置",
+      "unsavedChangesMessage": "您有未保存的设置更改。确定要放弃它们吗？",
+      "unsavedChangesLeave": "放弃更改",
+      "unsavedChangesStay": "继续编辑",
+      "readOnlyPreview": "正在预览模组设置，安装模组以进行配置。",
+      "compactView": "紧凑视图",
+      "wordWrap": "自动换行",
+      "expand": "展开",
+      "collapse": "折叠",
+      "expandSetting": "展开 {{name}}",
+      "collapseSetting": "折叠 {{name}}",
+      "foldedItems_other": "{{count}} 个条目",
+      "foldedSettings_other": "{{count}} 项设置"
+    },
+    "code": {
+      "title": "源代码",
+      "noData": "无源代码",
+      "collapseExtra": "折叠README和设置",
+      "copy": "复制源代码",
+      "copied": "已复制",
+      "editor": {
+        "find": "查找",
+        "next": "下一个",
+        "previous": "上一个",
+        "matchCase": "区分大小写",
+        "regexp": "正则表达式",
+        "byWord": "全字匹配",
+        "close": "关闭",
+        "currentMatch": "当前匹配项",
+        "onLine": "所在行",
+        "goToLine": "跳转到行",
+        "go": "跳转",
+        "controlCharacter": "控制字符"
+      }
+    },
+    "changelog": {
+      "title": "更新日志",
+      "loadingFailed": "无法加载更新日志。<0>点击此处</0>访问Github。",
+      "olderEntries": "更早的记录"
+    },
+    "advanced": {
+      "title": "高级设置",
+      "debugLogging": {
+        "title": "调试日志",
+        "description": "可以帮我们迅速定位模组存在的问题。",
+        "none": "无",
+        "modLogs": "模组日志",
+        "detailedLogs": "调试日志详情",
+        "showLogButton": "查看日志"
+      },
+      "modSettings": {
+        "title": "模组设置",
+        "description": "便捷的导出和分享您的模组设置。",
+        "loadButton": "加载",
+        "loadFormattedButton": "格式化后加载",
+        "invalidData": "无效的JSON数据"
+      },
+      "customList": {
+        "titleInclusion": "自定义进程包含列表",
+        "descriptionInclusion": "模组将作用于此自定义列表中的可执行文件/路径。该列表被添加到模组开发者定义的包含列表中，以确定目标进程。对于每个进程，如果可执行文件/路径匹配一个包含项，而不匹配任何排除项，则加载模组。",
+        "titleExclusion": "自定义进程排除列表",
+        "descriptionExclusion": "模组将作用于不在此自定义列表中的可执行文件/路径。该列表被添加到模组开发者定义的包含列表中，以确定目标进程。对于每个进程，如果可执行文件/路径匹配一个包含项，而不匹配任何排除项，则加载模组。",
+        "processListPlaceholder": "进程名称/路径，每行一条内容，例如：",
+        "invalidCharactersWarning": "进程列表包含无效字符，这些字符将会被去除：{{invalidCharacters}}"
+      },
+      "includeExcludeCustomOnly": {
+        "title": "忽略模组包含/排除列表",
+        "description": "忽略该模组的进程包含/排除列表，仅使用上述自定义列表。"
+      },
+      "patternsMatchCriticalSystemProcesses": {
+        "title": "匹配系统关键进程",
+        "description": "为了安全起见，PaperPC 默认仅在明确指定了系统关键进程名称时（即不使用通配符，如 <0>critical.exe</0> 时）才会在相应的关键进程中加载模组，对于通配符（如 <0>*</0> 或 <0>*.exe</0>）默认是不会匹配到系统关键进程的。有关系统关键进程的详细信息，请参阅 <1>相关文档</1>。"
+      },
+      "userScope": {
+        "title": "为当前用户使用独立配置",
+        "description": "启用后，可为当前 Windows 用户单独调整模组设置、启用状态和此选项卡上的其他选项。",
+        "currentUser": "当前用户：{{userName}}",
+        "confirmTitle": "为当前用户使用独立配置吗？",
+        "confirmDescription": "模组的设置、启用状态以及此选项卡上的其他选项将仅适用于当前 Windows 用户。PaperPC 会复制全局配置作为初始配置。",
+        "confirmDescriptionOthers": "其他用户将继续使用全局配置。启用期间，全局配置的变更不会影响当前用户。PaperPC 会在当前用户正在运行的程序中重新加载此模组。",
+        "confirmOk": "使用独立配置",
+        "delete": "删除当前用户的配置",
+        "deleteConfirm": "确定要删除当前用户对此模组的配置吗？该用户的设置和选项将被清除，之后将使用全局配置。",
+        "deleteConfirmOk": "删除配置"
+      }
+    },
+    "changes": {
+      "title": "新版本更新内容",
+      "noData": "安装的版本与所选版本相同。",
+      "splitView": "拆分视图",
+      "oldSource": "已安装的源代码",
+      "newSource": "待安装的源代码",
+      "expandLines_other": "展开{{count}}行隐藏行"
+    }
+  },
+  "modUpdates": {
+    "bar": {
+      "message_other": "有 {{count}} 个模组可更新",
+      "openButton": "查看更新"
+    },
+    "title": "更新模组",
+    "selectAll": "全选",
+    "columns": {
+      "mod": "模组",
+      "installed": "已安装版本",
+      "new": "新版本"
+    },
+    "sourceFailed": "无法加载此模组的更新",
+    "updateButton_other": "更新 {{count}} 个模组",
+    "runningStatus": "正在更新第 {{current}} 个模组，共 {{total}} 个",
+    "modStatus": {
+      "updated": "已更新",
+      "failed": "失败",
+      "aborted": "未更新"
+    },
+    "doneTitle": "更新完成",
+    "doneWithFailuresTitle": "更新结束，部分操作失败",
+    "doneSubtitle": "已更新 {{updated}} 个，失败 {{failed}} 个。",
+    "abortedTitle": "更新已取消",
+    "abortedSubtitle": "更新在处理完 {{done}} 个模组后取消，共 {{total}} 个。其余模组未改动。",
+    "failedTitle": "更新失败",
+    "failedSubtitle": "无法完成更新。本机需要安装开发工具才能编译模组。请安装开发工具后重试。"
+  },
+  "modSelection": {
+    "selected_other": "已选择 {{count}} 个模组",
+    "selectMod": "选择 {{name}}",
+    "selectAll": "全选",
+    "clear": "清除选择",
+    "enableCount_other": "启用 {{count}} 个模组",
+    "disableCount_other": "禁用 {{count}} 个模组",
+    "removeCount_other": "移除 {{count}} 个模组",
+    "nothingToEnable": "所选模组中没有可启用的模组",
+    "nothingToDisable": "所选模组中没有可禁用的模组",
+    "removeConfirm_other": "确定要移除 {{count}} 个模组吗？",
+    "removeConfirmOk": "移除模组"
+  },
+  "modGroups": {
+    "moveToGroup": "移至分组",
+    "moveTitle_other": "将 {{count}} 个模组移至分组",
+    "moveOk": "移动",
+    "noGroup": "未分组",
+    "newGroup": "新建分组",
+    "groupName": "分组名称",
+    "nameTaken": "此分组名称已存在",
+    "selectGroup": "选择 {{name}}",
+    "expandGroup": "展开 {{name}}",
+    "collapseGroup": "折叠 {{name}}",
+    "groupActions": "{{name}} 的操作",
+    "modCount_other": "{{count}} 个模组",
+    "empty": "此分组暂无模组",
+    "moveUp": "上移分组",
+    "moveDown": "下移分组",
+    "rename": "重命名分组",
+    "renameTitle": "重命名分组",
+    "renameOk": "重命名",
+    "delete": "删除分组",
+    "deleteConfirm_other": "删除此分组吗？其中的 {{count}} 个模组将移至未分组。",
+    "deleteConfirmEmpty": "删除此分组吗？",
+    "deleteOk": "删除分组"
+  },
+  "modSearch": {
+    "placeholder": "搜索您想要的模组...",
+    "placeholderWithHint": "搜索您想要的模组... 按 / 键聚焦",
+    "noResults": "没有模组匹配当前的筛选条件"
+  },
+  "home": {
+    "browse": "浏览模组",
+    "filter": {
+      "enabled": "已启用的模组",
+      "disabled": "已禁用的模组",
+      "updateAvailable": "有可用更新的模组",
+      "clearFilters": "清除筛选"
+    },
+    "installedMods": {
+      "title": "已安装的模组",
+      "noMods": "尚未安装任何模组",
+      "grid": {
+        "name": "名称",
+        "description": "描述",
+        "author": "作者",
+        "version": "版本",
+        "status": "状态"
+      }
+    },
+    "featuredMods": {
+      "title": "精选模组",
+      "noMods": "尚未安装任何精选模组",
+      "explore": "浏览更多模组"
+    }
+  },
+  "explore": {
+    "search": {
+      "popularAndTopRated": "高分且热门的模组",
+      "trending": "热门趋势",
+      "popular": "受欢迎的模组",
+      "topRated": "高分模组",
+      "newest": "最新模组",
+      "lastUpdated": "最近更新",
+      "alphabeticalOrder": "按字母排序"
+    },
+    "filter": {
+      "installationStatus": "安装状态",
+      "installed": "已安装",
+      "notInstalled": "未安装",
+      "author": "模组作者",
+      "process": "目标进程",
+      "showMore": "显示更多...",
+      "clearFilters": "清除筛选"
+    }
+  },
+  "settings": {
+    "language": {
+      "title": "语言",
+      "description": "选择PaperPC首选的显示语言",
+      "contribute": "<0>协助我们贡献您的翻译</0>.",
+      "credits": "简体中文翻译由<0>Shifeng Zhao 和 Kevin Wang</0>提供。",
+      "creditsLink": "mailto:1193008599@qq.com,wmk153024@gmail.com"
+    },
+    "theme": {
+      "title": "主题",
+      "description": "选择浅色、深色主题，或跟随系统设置。",
+      "dark": "深色",
+      "light": "浅色",
+      "system": "跟随系统"
+    },
+    "updates": {
+      "title": "检查软件更新",
+      "description": "定期检查最新版本的PaperPC和模组"
+    },
+    "devMode": {
+      "title": "开发者选项",
+      "description": "为开发者显示的操作，例如创建和修改模组。"
+    },
+    "advancedSettings": "高级设置",
+    "hideTrayIcon": {
+      "title": "隐藏托盘图标",
+      "description": "您必须禁用此选项才能退出PaperPC。"
+    },
+    "alwaysCompileModsLocally": {
+      "title": "始终在本地编译模组",
+      "description": "默认情况下，PaperPC 会在可用时从 PaperPC 服务器下载预编译的模组二进制文件。启用此选项以始终在本地编译模组。"
+    },
+    "requireElevation": {
+      "title": "需要管理员权限（UAC）来运行PaperPC",
+      "description": "PaperPC需要管理员权限，但当您电脑只有一个账户时，每次都弹出用户账户控制（UAC）或许很影响您的正常使用，所以PaperPC选择绕过它。启用此选项可在运行PaperPC时要求用户账户控制（UAC）提升权限。"
+    },
+    "dontAutoShowToolkit": {
+      "title": "禁止自动显示Toolkit窗口。",
+      "description": "默认情况下，当PaperPC检测到任务栏无法访问时（可能是由于系统不稳定或其他原因），会自动显示Toolkit窗口。Toolkit窗口允许退出PaperPC，切换到安全模式和进行其他操作。禁用后仍可以使用Ctrl+Win+W键盘快捷键显示Toolkit窗口。"
+    },
+    "disableToolkitHotkey": {
+      "title": "禁用工具箱窗口快捷键",
+      "description": "默认按 Ctrl+Win+W 可打开工具箱窗口。启用此选项后将不再注册该快捷键，可用于解决与其他程序的快捷键冲突。"
+    },
+    "modInitDialogDelay": {
+      "title": "Mod初始化对话延迟",
+      "description": "在显示Mod初始化进度对话框之前需要等待的毫秒数。"
+    },
+    "moreAdvancedSettings": {
+      "title": "更多高级设置",
+      "restartNotice": "PaperPC将重启以应用软件设置。",
+      "saveButton": "保存并重启PaperPC",
+      "unsavedChangesTitle": "有未保存的设置",
+      "unsavedChangesMessage": "高级设置中有未保存的更改。确定要放弃这些更改吗？",
+      "unsavedChangesLeave": "放弃更改",
+      "unsavedChangesStay": "继续编辑"
+    },
+    "loggingVerbosity": {
+      "appLoggingTitle": "PaperPC日志等级",
+      "engineLoggingTitle": "PaperPC引擎的日志等级",
+      "description": "可以使用DebugView等工具查看日志。",
+      "none": "无",
+      "error": "错误",
+      "verbose": "详细日志信息"
+    },
+    "processList": {
+      "titleExclusion": "排除的进程列表",
+      "descriptionExclusion": "这是一个PaperPC不会注入的进程名称/路径列表。当PaperPC与某个特定程序不兼容时，该列表可能会很有用。需要注意的是，将某个进程添加到这个列表中，不仅会阻止PaperPC对其进行自定义设置，还会阻止PaperPC拦截该进程所创建的子进程。在这种情况下，这将导致PaperPC加载模组时会稍有延迟。",
+      "descriptionExclusionWiki": "如需了解有关排除进程以及内置进程排除列表的更多详细信息，请参阅<0> 相关文档 </0>。",
+      "excludeCriticalProcesses": "排除关键系统进程",
+      "excludeIncompatiblePrograms": "排除已知不兼容的程序",
+      "excludeGames": "排除知名游戏",
+      "titleInclusion": "包含的进程列表",
+      "descriptionInclusion": "PaperPC将注入的进程名/路径列表，即使它们在排除列表中。",
+      "inclusionWithoutExclusionNotice": "进程包含列表对于空的进程排除列表无效。",
+      "inclusionWithoutTotalExclusionNotice": "如果您打算排除除这些之外的所有进程，您可以用“*”在进程排除列表中设置。",
+      "processListPlaceholder": "进程名/路径，每行一个，例如:",
+      "invalidCharactersWarning": "进程列表中包含无效字符，这些无效字符将会被去除：{{invalidCharacters}}"
+    },
+    "userData": {
+      "title": "备份与还原",
+      "description": "将 PaperPC 的应用设置、模组以及各模组的设置和配置备份到文件，或从文件还原。",
+      "exportAction": "导出…",
+      "importAction": "导入…",
+      "appSettings": "应用设置",
+      "notInArchive": "备份中不包含此项",
+      "mods": "模组",
+      "settings": "设置",
+      "config": "配置",
+      "applyToAll": "应用到全部",
+      "noMods": "没有可包含的模组。",
+      "local": "本地",
+      "alreadyInstalled": "此模组已安装，导入会替换当前设置和配置。勾选的部分使用备份中的值，未勾选的部分恢复为模组默认值。",
+      "export": {
+        "title": "导出用户数据",
+        "description": "选择要包含的内容。每个模组的设置是可调选项，配置则包括启用状态、自定义进程包含和排除列表、调试日志等高级选项。",
+        "exportButton": "导出",
+        "doneButton": "完成",
+        "doneTitle": "导出完成",
+        "doneSubtitle": "PaperPC 用户数据已保存到所选文件。",
+        "warningsTitle": "部分数据已跳过",
+        "offlineTitle": "包含源码以便离线还原",
+        "offlineDescription": "在备份中包含各模组的源码，以便离线还原。备份文件会变大，本地模组的源码始终会包含在内。"
+      },
+      "importSource": {
+        "description": "选择要导入的备份。",
+        "fileOption": "从备份文件导入",
+        "textOption": "从文本导入",
+        "textPlaceholder": "在此粘贴备份文件的内容",
+        "browseButton": "浏览…",
+        "continueButton": "继续"
+      },
+      "import": {
+        "title": "导入用户数据",
+        "trustTitle": "请谨慎继续",
+        "trustDescription": "导入会在你的电脑上安装并运行此文件中的所有模组，效果与手动安装相同。恶意模组可能损坏设备或侵犯隐私，请仅导入可信的文件。",
+        "importButton": "导入",
+        "overwriteWarning_other": "有 {{count}} 个所选模组已安装，导入时会覆盖这些模组。",
+        "installedUnknownWarning": "无法检查哪些模组已安装，部分模组可能直接被覆盖。",
+        "noPrecompiledTitle": "在本机编译模组",
+        "noPrecompiledDescription": "在本机编译每个模组。",
+        "network": {
+          "none": "导入无需联网",
+          "source": "导入需要联网下载模组源码",
+          "precompiled": "导入需要联网下载预编译的模组文件",
+          "sourceAndPrecompiled": "导入需要联网下载模组源码和预编译的模组文件"
+        },
+        "runningStatus": "正在导入第 {{current}} 个模组，共 {{total}} 个",
+        "compilingFor": "正在为 {{target}} 编译 {{mod}}…",
+        "modStatus": {
+          "installed": "已安装",
+          "skipped": "已跳过",
+          "aborted": "已取消",
+          "failed": "失败"
+        },
+        "appSettingsStatus": {
+          "pending": "等待中",
+          "applying": "正在应用…",
+          "applied": "已应用",
+          "aborted": "未应用"
+        },
+        "doneTitle": "导入完成",
+        "doneWithFailuresTitle": "导入结束，部分操作失败",
+        "doneSubtitle": "已安装 {{installed}} 个，跳过 {{skipped}} 个，失败 {{failed}} 个。",
+        "abortedTitle": "导入已取消",
+        "abortedSubtitle": "导入在处理完 {{done}} 个模组后取消，共 {{total}} 个。其余模组未导入，已安装的内容予以保留。",
+        "failedTitle": "导入失败",
+        "failedSubtitle": "无法完成导入，请查看错误详情。"
+      }
+    }
+  },
+  "about": {
+    "title": "PaperPC版本{{version}}",
+    "beta": "beta版本",
+    "subtitle": "Windows 和程序的自定义插件市场",
+    "credit": "<0>{{author}}团队倾情巨献</0>",
+    "update": {
+      "title": "更新可用",
+      "subtitle": "更新PaperPC以获得最新功能和错误修复",
+      "changelogButton": "更新日志",
+      "modal": {
+        "title": "正在更新 PaperPC",
+        "downloading": "正在下载更新...",
+        "installing": "正在安装更新...",
+        "installingNote": "安装完成后，PaperPC 将自动重启。",
+        "failed": "更新失败"
+      }
+    },
+    "changelog": {
+      "title": "PaperPC 新版变化"
+    },
+    "links": {
+      "title": "链接",
+      "homepage": "主页",
+      "documentation": "文档"
+    },
+    "builtWith": {
+      "title": "使用以下项目",
+      "tauri": "用于构建轻量、快速的 Web 前端应用的框架",
+      "vscodium": "由社区维护的 Microsoft VSCode 编辑器",
+      "llvmMingw": "基于LLVM、Clang和LLD的mingw-w64工具链",
+      "minHook": "Windows平台下简单好用的API钩子库",
+      "others": "以及其他工具和库、一些开源代码"
+    }
+  },
+  "installModal": {
+    "title": "安装{{mod}}",
+    "warningTitle": "请谨慎安装模组",
+    "warningDescription": "恶意的模组可能会破坏您的电脑系统或侵犯您的个人隐私。确保只从您信任的开发者那里安装模组。",
+    "verified": "已验证",
+    "verifiedTooltip": "我们已验证此配置文件属于此模组开发者，但请您注意<0>已验证</0>不等于<0>可信</0>。请确保您信任对应的模组开发者，或仔细检查源代码后再进行安装。",
+    "acceptButton": "接受风险并安装"
+  },
+  "createNewModButton": {
+    "title": "新建模组"
+  },
+  "devTools": {
+    "install": {
+      "description": "创建、编辑或派生模组需要安装开发工具。",
+      "installButton": "安装开发工具",
+      "modal": {
+        "title": "需要开发工具",
+        "downloading": "正在下载开发工具…",
+        "installing": "正在安装开发工具…",
+        "installingNote": "安装完成后，PaperPC 将自动重启。",
+        "failed": "安装失败"
+      }
+    }
+  },
+  "devModeAction": {
+    "message": "创建和修改模组需要一定的Windows C/C++开发知识。如果您不了解相关知识，建议您不要进行相关操作。",
+    "hideOptionsCheckbox": "隐藏所有与开发相关的选项",
+    "hideOptionsButton": "隐藏选项",
+    "beginCodingButton": "开始编写代码"
+  },
+  "safeMode": {
+    "alert": "PaperPC正在安全模式下运行，所有代码注入功能已关闭。",
+    "offButton": "退出安全模式",
+    "offConfirm": "PaperPC 将重新启动以应用设置。",
+    "offConfirmOk": "重启PaperPC"
+  },
+  "modPreview": {
+    "notCompiled": "模组需要编译后才可预览"
+  },
+  "sidebar": {
+    "modId": "模组 ID",
+    "enableMod": "启用模组",
+    "enableLogging": "启用日志",
+    "notCompiled": "模组需要编译",
+    "compile": "编译模组",
+    "compilationFailed": "编译失败",
+    "stopCompilation": "停止编译",
+    "preview": "预览模组",
+    "showLogOutput": "显示输出的日志",
+    "remove": "移除模组",
+    "exit": "退出编辑模式",
+    "exitConfirmation": "确认退出？自上次成功编译以来的更改将丢失",
+    "exitButtonOk": "退出",
+    "exitButtonCancel": "停留"
+  },
+  "website": {
+    "appHeader": {
+      "mods": "模组",
+      "links": "链接",
+      "language": "语言",
+      "toggleTheme": "切换浅色或深色主题",
+      "contributeTranslation": "贡献新的翻译"
+    },
+    "home": {
+      "tagline": "Windows 和程序的自定义插件市场",
+      "getInvolved": "参与项目",
+      "joinDiscord": "加入 PaperPC 的 Discord 群组",
+      "discussPaperPC": "在 Github 仓库的 Discussions 分区上讨论 PaperPC",
+      "discussMods": "在 Github 仓库的 Discussions 分区上讨论 PaperPC 模组",
+      "browseLinks": "浏览其他有用链接",
+      "highlights": "亮点",
+      "robust": "稳健",
+      "robustDescription": "稳定性和性能是 PaperPC 的重中之重。它的设计初衷是在后台持续运行，同时不对系统产生任何明显的性能影响。",
+      "simple": "简易",
+      "simpleDescription": "使用 PaperPC 无需具备专业的电脑知识，它适合所有人。只需点击几下即可安装功能强大的模组，并通过简洁明了的选项进行自定义。",
+      "transparent": "透明",
+      "transparentDescription": "PaperPC 提供的模组绝非“黑箱”。每个模组都提供源代码，用户可以查阅代码，确保模组的功能与其描述完全一致。"
+    },
+    "modDetails": {
+      "getPaperPC": "获取 PaperPC 以安装此模组",
+      "openInPaperPC": "在 PaperPC 中打开",
+      "notInstalled": "似乎还没有安装 PaperPC。请先<0>获取 PaperPC</0>，再安装此模组。"
+    },
+    "links": {
+      "news": "新闻",
+      "paperpcNews": "PaperPC 新闻 - Ramen Software",
+      "paperpcChangelog": "PaperPC 更新日志",
+      "community": "社区",
+      "discord": "Discord",
+      "paperpcDiscussions": "PaperPC - GitHub Discussions",
+      "modsDiscussions": "PaperPC 模组 - GitHub Discussions",
+      "documentation": "文档",
+      "creatingNewMod": "创建新模组",
+      "otherTopics": "其他主题",
+      "feedback": "反馈",
+      "reportIssue": "报告问题",
+      "contactRamenSoftware": "联系 Ramen Software"
+    },
+    "download": {
+      "title": "更新 PaperPC",
+      "newVersionAvailable": "有新的 PaperPC 版本可用",
+      "whatsNew": "更新内容"
+    },
+    "footer": {
+      "copyright": "版权所有"
+    }
+  }
+}

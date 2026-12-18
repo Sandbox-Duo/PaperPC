@@ -1,0 +1,55 @@
+{
+  "name": "paperpc-frontend",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "apps/paperpc-frontend/src",
+  "projectType": "application",
+  "tags": [],
+  "targets": {
+    "build": {
+      "outputs": [
+        "{workspaceRoot}/dist/apps/paperpc-frontend"
+      ],
+      "defaultConfiguration": "production",
+      "inputs": [
+        "default",
+        "^default",
+        {
+          "env": "BUILD_MODE"
+        }
+      ],
+      "configurations": {
+        "development": {},
+        "production": {}
+      }
+    },
+    "serve": {
+      "defaultConfiguration": "development",
+      "configurations": {
+        "development": {},
+        "production": {}
+      }
+    },
+    "serve-e2e": {
+      "continuous": true,
+      "command": "webpack-cli serve --port={args.port}",
+      "readyWhen": {
+        "url": "http://localhost:{options.port ?? 4201}",
+        "timeout": 180000
+      },
+      "options": {
+        "args": "--port=4201",
+        "cwd": "apps/paperpc-frontend",
+        "env": {
+          "NODE_ENV": "development"
+        }
+      }
+    },
+    "lint": {
+      "options": {
+        "args": [
+          "**/*.{ts,tsx,js,jsx}"
+        ]
+      }
+    }
+  }
+}

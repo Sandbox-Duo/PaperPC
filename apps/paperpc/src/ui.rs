@@ -5059,6 +5059,7 @@ impl SettingsApp {
         }
     }
 
+    #[allow(dead_code)]
     fn show_mod_creator(&mut self, ui: &mut egui::Ui, tint: f32, en: bool, busy: bool) {
         ui.add_space(18.0);
         card_frame(ui.visuals().dark_mode, tint).show(ui, |ui| {
@@ -5829,8 +5830,6 @@ impl SettingsApp {
                 }
             }
         });
-
-        self.show_mod_creator(ui, tint, en, busy);
 
         ui.add_space(18.0);
         card_frame(ui.visuals().dark_mode, tint).show(ui, |ui| {
@@ -8646,6 +8645,51 @@ impl eframe::App for SettingsApp {
                             });
                     });
             });
+        if !self.tray_panel {
+            let dark = self.ui_dark(ctx);
+            let palette = Palette::from_dark(dark);
+            let label = self.tr("Criar um mod", "Create a mod");
+            let mut open_creator = false;
+            egui::Area::new(egui::Id::new("paperpc-create-mod-button"))
+                .order(egui::Order::Foreground)
+                .anchor(egui::Align2::RIGHT_BOTTOM, [-18.0, -18.0])
+                .show(ctx, |ui| {
+                    egui::Frame::new()
+                        .fill(palette.bg_panel)
+                        .stroke(Stroke::new(1.0_f32, palette.border_strong))
+                        .corner_radius(CornerRadius::same(Radii::LG))
+                        .inner_margin(6.0)
+                        .shadow(egui::epaint::Shadow {
+                            offset: [0, 3],
+                            blur: 10,
+                            spread: 0,
+                            color: Color32::from_black_alpha(90),
+                        })
+                        .show(ui, |ui| {
+                            let button = egui::Button::new(
+                                RichText::new(label)
+                                    .size(Typography::BODY)
+                                    .strong()
+                                    .color(Color32::WHITE),
+                            )
+                            .fill(palette.accent)
+                            .corner_radius(CornerRadius::same(Radii::MD));
+                            let response = ui.add(button).on_hover_text(self.tr(
+                                "Abre o PaperPC Mod Creator (extensão VS Code incluída no pacote)",
+                                "Opens PaperPC Mod Creator (VS Code extension included in the package)",
+                            ));
+                            if response.clicked() {
+                                open_creator = true;
+                            }
+                        });
+                });
+            if open_creator {
+                match crate::mod_creator::launch_mod_creator() {
+                    Ok(message) => self.notice = Some(message),
+                    Err(error) => self.notice = Some(format!("PaperPC Mod Creator: {error}")),
+                }
+            }
+        }
         self.show_details_modal(ctx);
         self.show_mod_details_window(ctx);
         self.show_mods_activate_confirm(ctx);

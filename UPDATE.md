@@ -16,6 +16,8 @@
 
 ## Novidades
 
+- **Botão estático "Criar um mod"**: removido o criador integrado da página Mods; no canto inferior direito da interface principal existe agora um botão fixo que abre o **PaperPC Mod Creator** (extensão VS Code), incluída pelo `builder.py` no ZIP portátil.
+- **Ficheiros em falta do Mod Creator**: adicionado o projeto frontend completo (`mod-creator/frontend`, React/Nx renomeado para PaperPC) necessário para gerar a pasta `vscode/webview/`, além do contrato IPC e da extensão VS Code já incluídos.
 - **PaperPC Mod Creator (extensão VS Code integrada)**: pasta `mod-creator/vscode` copiada do `windhawk-vscode` e renomeada para PaperPC (`paperpc.*`, PaperPC Mod Creator, template PaperPC_*/PaperPCMod, contrato `@paperpc/webview-ipc-contract`); o template/realce aceitam também os nomes Windhawk.
 - **Chunks de redesenho mais pequenos**: imagens estáticas com cobertura parcial usam blocos de 96×96 píxeis e até 16 blocos por frame (33 ms), redesenhando progressivamente áreas recém-expostas ao arrastar janelas sobre a textura persistente.
 - **Configurar mods**: mods com hooking/definições têm botão **Configurar** na página Mods, com formulário gerado a partir do esquema original (`$name`, `$description`, `$options` — checkboxes, números, ComboBox, listas de texto e objetos aninhados) e gravação das definições no estado do mod; continua disponível **Editar Lua** (`config.lua`). O criador de mods passou a ter abas Metadados / Código / Definições / README, com edição separada dos blocos YAML e Markdown.

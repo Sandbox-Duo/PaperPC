@@ -121,6 +121,104 @@ pub fn replace_settings(source: &str, settings: &str) -> String {
     }
 }
 
+/// Encontra a pasta `mod-creator` junto ao executável, no diretório atual
+/// ou no repositório (durante desenvolvimento).
+pub fn find_mod_creator_dir() -> Option<std::path::PathBuf> {
+    let mut candidates = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("mod-creator"));
+            if let Some(parent) = dir.parent() {
+                candidates.push(parent.join("mod-creator"));
+            }
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.join("mod-creator"));
+    }
+    candidates.into_iter().find(|path| path.is_dir())
+}
+
+fn find_vscode_executable() -> Option<std::path::PathBuf> {
+    let mut candidates = Vec::new();
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        candidates.push(
+            std::path::PathBuf::from(local)
+                .join("Programs")
+                .join("Microsoft VS Code")
+                .join("Code.exe"),
+        );
+    }
+    for variable in ["ProgramFiles", "ProgramFiles(x86)"] {
+        if let Ok(program_files) = std::env::var(variable) {
+            candidates.push(
+                std::path::PathBuf::from(program_files)
+                    .join("Microsoft VS Code")
+                    .join("Code.exe"),
+            );
+        }
+    }
+    for candidate in candidates {
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    let output = std::process::Command::new("where.exe")
+        .arg("code")
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(std::path::PathBuf::from)
+        .find(|path| path.is_file())
+}
+
+/// Abre a aplicação PaperPC Mod Creator (extensão VS Code adaptada) incluída
+/// em `mod-creator/vscode`.
+pub fn launch_mod_creator() -> Result<String, String> {
+    let root = find_mod_creator_dir().ok_or_else(|| {
+        "pasta 'mod-creator' não encontrada junto ao PaperPC; usa o pacote portátil completo ou o repositório"
+            .to_owned()
+    })?;
+    let extension = root.join("vscode");
+    if !extension.is_dir() {
+        return Err(format!(
+            "extensão PaperPC Mod Creator em falta: '{}'",
+            extension.display()
+        ));
+    }
+    let Some(code) = find_vscode_executable() else {
+        return Err(
+            "VS Code não encontrado; instala o Visual Studio Code para abrir o PaperPC Mod Creator"
+                .to_owned(),
+        );
+    };
+    let extension_arg = extension.to_string_lossy().into_owned();
+    let mut command = if code
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"))
+    {
+        let mut command = std::process::Command::new("cmd.exe");
+        command.arg("/C").arg(&code);
+        command
+    } else {
+        std::process::Command::new(&code)
+    };
+    command
+        .arg("--extensionDevelopmentPath")
+        .arg(&extension_arg)
+        .arg("--new-window")
+        .spawn()
+        .map_err(|error| format!("não foi possível abrir o VS Code: {error}"))?;
+    Ok("PaperPC Mod Creator aberto no VS Code.".to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

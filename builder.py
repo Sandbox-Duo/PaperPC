@@ -241,6 +241,19 @@ Para auto-arranque usa a opcao Auto Run na UI (regista HKCU\\Software\\Microsoft
                 arc = f"{prefix}/examples/{relative}"
                 add_file_to_zip(archive, path, arc)
                 entries.append(f"examples/{relative}")
+        # Inclui o PaperPC Mod Creator (extensão VS Code + frontend + contrato).
+        mod_creator = ROOT / "mod-creator"
+        if mod_creator.is_dir():
+            for path in sorted(mod_creator.rglob("*")):
+                if not path.is_file() or path.name == ".gitkeep":
+                    continue
+                relative_parts = path.relative_to(mod_creator).parts
+                if any(part in {"node_modules", "target", ".git", "__pycache__"} for part in relative_parts):
+                    continue
+                relative = path.relative_to(mod_creator).as_posix()
+                arc = f"{prefix}/mod-creator/{relative}"
+                add_file_to_zip(archive, path, arc)
+                entries.append(f"mod-creator/{relative}")
     log(f"Pacote portatil criado: {output.name} ({len(entries)} ficheiros)")
     return entries
 
