@@ -90,7 +90,7 @@ class BuilderTests(unittest.TestCase):
                 ["examples/minimal.lua", "src/main.rs"],
             )
 
-    def test_portable_zip_has_examples_and_link_files_but_no_docs(self):
+    def test_portable_zip_has_only_compiled_artifacts_links_and_mod_creator(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "examples" / "lua-templates").mkdir(parents=True)
@@ -107,16 +107,27 @@ class BuilderTests(unittest.TestCase):
             setup = root / "PaperPC-Setup.exe"
             setup.write_bytes(b"setup")
             output = root / "portable.zip"
+            compiled = root / "compiled_creator"
+            compiled_vscode = compiled / "mod-creator" / "vscode"
+            (compiled_vscode / "dist").mkdir(parents=True)
+            (compiled_vscode / "dist" / "extension.js").write_text("// bundle", encoding="utf-8")
+            (compiled_vscode / "webview").mkdir()
+            (compiled_vscode / "webview" / "index.html").write_text("<html></html>", encoding="utf-8")
+            (root / "mod-creator" / "frontend").mkdir(parents=True)
+            (root / "mod-creator" / "frontend" / "source.ts").write_text("// source", encoding="utf-8")
             with (
                 mock.patch.object(builder, "ROOT", root),
                 mock.patch.object(builder, "TARGET_EXE", exe),
                 mock.patch.object(builder, "TARGET_HOST_DLL", dll),
             ):
-                builder.create_portable_zip("1.2.3", output, setup)
+                builder.create_portable_zip("1.2.3", output, setup, compiled)
             prefix = "PaperPC-1.2.3-windows-x64"
             with zipfile.ZipFile(output) as archive:
                 names = archive.namelist()
-                self.assertIn(f"{prefix}/examples/lua-templates/demo.lua", names)
+                self.assertNotIn(f"{prefix}/examples/lua-templates/demo.lua", names)
+                self.assertIn(f"{prefix}/mod-creator/vscode/dist/extension.js", names)
+                self.assertIn(f"{prefix}/mod-creator/vscode/webview/index.html", names)
+                self.assertFalse(any(name.endswith("source.ts") for name in names))
                 self.assertIn(f"{prefix}/Tool Website.txt", names)
                 self.assertIn(f"{prefix}/Tool Docs Website.txt", names)
                 self.assertIn(f"{prefix}/UPDATE.md", names)
