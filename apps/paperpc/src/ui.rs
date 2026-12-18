@@ -6,7 +6,7 @@ use std::sync::{
     mpsc, Arc, Mutex,
 };
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::app_settings::AppSettings;
 use crate::customizations;
@@ -354,6 +354,9 @@ struct SettingsApp {
     mods_lua_edit_id: Option<String>,
     mods_job: Option<mpsc::Receiver<Result<String, String>>>,
     mods_job_label: Option<String>,
+    startup_profile_mods: Option<profiles::ProfileMods>,
+    startup_step: u8,
+    startup_next_at: Option<Instant>,
     notice: Option<String>,
     tray: TrayIcon,
     tray_command: Arc<Mutex<Option<TrayCommand>>>,
@@ -387,6 +390,9 @@ impl SettingsApp {
             .first()
             .map(|entry| entry.id.clone());
         let mods_state = paperpc_mods::load(&settings_path);
+        let startup_profile_mods = profiles::active_name(&settings_path)
+            .and_then(|name| profiles::load(&settings_path, &name).ok())
+            .and_then(|data| data.mods);
         let mut app = Self {
             store: ConfigStore::new(store_path),
             settings_path,
@@ -446,6 +452,9 @@ impl SettingsApp {
             mods_lua_edit_id: None,
             mods_job: None,
             mods_job_label: None,
+            startup_profile_mods,
+            startup_step: 0,
+            startup_next_at: None,
             notice: None,
             tray,
             tray_command: Arc::new(Mutex::new(None)),
@@ -458,8 +467,9 @@ impl SettingsApp {
         app.reload();
         app.select_active_library_entry();
         app.start_auto_update_check();
-        app.sync_embedded_host();
-        app.start_configured_wallpaper();
+        // Arranque agendado: wallpaper -> mods -> widgets -> plugins.
+        app.startup_step = 0;
+        app.startup_next_at = Some(Instant::now() + Duration::from_millis(150));
         app
     }
 
@@ -750,6 +760,54 @@ impl SettingsApp {
             self.notice = Some(format!("Wallpaper configurado não arrancou: {error}"));
         }
         self.wallpaper_status = self.wallpaper.poll();
+    }
+
+    /// Agenda de arranque pela ordem: wallpaper -> mods -> widgets -> plugins.
+    fn drive_startup_queue(&mut self, ctx: &egui::Context) {
+        let Some(next_at) = self.startup_next_at else {
+            return;
+        };
+        let now = Instant::now();
+        if now < next_at {
+            ctx.request_repaint_after(next_at - now);
+            return;
+        }
+        match self.startup_step {
+            0 => {
+                self.start_configured_wallpaper();
+            }
+            1 => {
+                if let Some(mods) = self.startup_profile_mods.clone() {
+                    self.apply_profile_mods(&mods, true);
+                }
+            }
+            2 => {
+                if let Some(config) = self.current_config() {
+                    if config.widgets.contains(WINDOWS_NO_BAR_HELPER_ID) {
+                        self.sync_embedded_host();
+                    }
+                }
+            }
+            3 => {
+                if let Some(config) = self.current_config() {
+                    if config.plugins.contains(NOTCHTIVA_PLUGIN_ID) {
+                        self.sync_embedded_host();
+                    }
+                }
+            }
+            _ => {
+                self.startup_next_at = None;
+                return;
+            }
+        }
+        self.startup_step = self.startup_step.saturating_add(1);
+        if self.startup_step >= 4 {
+            self.startup_next_at = None;
+        } else {
+            let next = Instant::now() + Duration::from_millis(250);
+            self.startup_next_at = Some(next);
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
     }
 
     fn reload(&mut self) {
@@ -3489,6 +3547,11 @@ impl SettingsApp {
                                     .size(11.0)
                                     .color(Color32::from_rgb(79, 143, 247)),
                             );
+                            if action_button(ui, UiIcon::Star, tr("Desativar", "Deactivate"))
+                                .clicked()
+                            {
+                                self.deactivate_profile();
+                            }
                         }
                         let deleting =
                             self.profile_delete_confirm.as_deref() == Some(summary.name.as_str());
@@ -3646,7 +3709,7 @@ impl SettingsApp {
             return;
         }
         if let Some(mods) = data.mods {
-            self.apply_profile_mods(&mods);
+            self.apply_profile_mods(&mods, false);
         }
         // Reaplica já o wallpaper do perfil (parar o atual e arrancar o novo).
         let _ = self.wallpaper.stop();
@@ -3659,9 +3722,33 @@ impl SettingsApp {
         ));
     }
 
+    fn deactivate_profile(&mut self) {
+        if let Err(error) = profiles::clear_active(&self.settings_path) {
+            self.notice = Some(error);
+            return;
+        }
+        self.startup_profile_mods = None;
+        self.startup_next_at = None;
+        let _ = paperpc_mods::stop_all(&self.store, &self.settings_path);
+        self.mods_state = paperpc_mods::load(&self.settings_path);
+        let _ = self.wallpaper.stop();
+        self.wallpaper_status = self.wallpaper.poll();
+        self.notice = Some(
+            self.tr(
+                "Perfil desativado (mods e wallpaper parados).",
+                "Profile deactivated (mods and wallpaper stopped).",
+            )
+            .to_owned(),
+        );
+    }
+
     /// Aplica o estado de mods guardado no perfil (tema nativo da taskbar e
     /// mod importado ativo), desligando/ligando o que for necessário.
-    fn apply_profile_mods(&mut self, mods: &profiles::ProfileMods) {
+    fn apply_profile_mods(&mut self, mods: &profiles::ProfileMods, force: bool) {
+        if force {
+            let _ = paperpc_mods::stop_all(&self.store, &self.settings_path);
+            self.mods_state = paperpc_mods::load(&self.settings_path);
+        }
         let current_theme = self.mods_state.active_builtin_theme.clone();
         if current_theme != mods.active_builtin_theme {
             let result = match &mods.active_builtin_theme {
@@ -5407,6 +5494,7 @@ impl eframe::App for SettingsApp {
         }
         self.poll_update_quit_request(ctx);
         self.poll_control_requests(ctx);
+        self.drive_startup_queue(ctx);
         if self.hide_on_start {
             self.hide_on_start = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));

@@ -387,6 +387,84 @@ pub fn attach_parent_console() -> bool {
     false
 }
 
+/// True se o processo atual corre com token elevado (Administrador).
+pub fn is_elevated() -> bool {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION};
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+        let mut token = std::ptr::null_mut();
+        if OpenProcessToken(GetCurrentProcess(), 0x0008, &mut token) == 0 {
+            return false;
+        }
+        let mut elevation: TOKEN_ELEVATION = std::mem::zeroed();
+        let mut length = 0u32;
+        let ok = GetTokenInformation(
+            token,
+            TokenElevation,
+            &mut elevation as *mut _ as *mut _,
+            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+            &mut length,
+        );
+        CloseHandle(token);
+        ok != 0 && elevation.TokenIsElevated != 0
+    }
+    #[cfg(not(windows))]
+    false
+}
+
+fn quote_shell_argument(argument: &str) -> String {
+    if argument.is_empty() || argument.contains([' ', '\t']) {
+        format!("\"{}\"", argument.replace('"', ""))
+    } else {
+        argument.to_owned()
+    }
+}
+
+/// Reinicia o proprio executavel elevado (UAC `runas`), preservando os
+/// argumentos atuais. Devolve erro se o utilizador cancelar o UAC.
+pub fn relaunch_elevated() -> Result<(), String> {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::UI::Shell::{
+            ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let exe = std::env::current_exe()
+            .map_err(|error| format!("nao foi possivel localizar o executavel: {error}"))?;
+        let parameters = std::env::args_os()
+            .skip(1)
+            .map(|argument| quote_shell_argument(&argument.to_string_lossy()))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let exe_wide = wide(&exe.to_string_lossy());
+        let params_wide = wide(&parameters);
+        let verb = wide("runas");
+        let mut info: SHELLEXECUTEINFOW = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+        info.fMask = SEE_MASK_NOCLOSEPROCESS;
+        info.lpVerb = verb.as_ptr();
+        info.lpFile = exe_wide.as_ptr();
+        info.lpParameters = params_wide.as_ptr();
+        info.nShow = SW_SHOWNORMAL;
+        if ShellExecuteExW(&mut info) == 0 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() == Some(1223) {
+                return Err("elevacao cancelada pelo utilizador (UAC)".to_owned());
+            }
+            return Err(format!("pedido de elevacao falhou: {error}"));
+        }
+        if !info.hProcess.is_null() {
+            CloseHandle(info.hProcess);
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    Err("elevacao requer Windows".to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::valid_web_url;

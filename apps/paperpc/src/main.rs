@@ -100,35 +100,63 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Command::Ui { minimized }) => {
-            let _instance = match paperpc_platform_windows::single_instance::acquire_ui_instance() {
-                Ok(Some(instance)) => instance,
-                Ok(None) => {
-                    // Já existe uma instância em segundo plano. Pedimos-lhe que
-                    // mostre a interface; se nem a janela nem o pedido
-                    // funcionarem, abrimos o painel Win32 de emergência.
-                    let settings = app_settings::default_settings_path();
-                    let activated =
-                        paperpc_platform_windows::single_instance::activate_existing_ui();
-                    let requested = control_request::write_show(&settings);
-                    if activated || requested.is_ok() {
-                        return ExitCode::SUCCESS;
-                    }
-                    let error = requested.unwrap_err();
-                    eprintln!(
+            let mut instance_guard =
+                match paperpc_platform_windows::single_instance::acquire_ui_instance() {
+                    Ok(Some(instance)) => instance,
+                    Ok(None) => {
+                        // Já existe uma instância em segundo plano. Pedimos-lhe que
+                        // mostre a interface; se nem a janela nem o pedido
+                        // funcionarem, abrimos o painel Win32 de emergência.
+                        let settings = app_settings::default_settings_path();
+                        let activated =
+                            paperpc_platform_windows::single_instance::activate_existing_ui();
+                        let requested = control_request::write_show(&settings);
+                        if activated || requested.is_ok() {
+                            return ExitCode::SUCCESS;
+                        }
+                        let error = requested.unwrap_err();
+                        eprintln!(
                         "Não foi possível pedir a interface à instância em segundo plano: {error}"
                     );
-                    return match background_fallback(&error, &settings) {
-                        FallbackChoice::Retry | FallbackChoice::Quit => ExitCode::SUCCESS,
-                        FallbackChoice::Cancel => ExitCode::FAILURE,
-                    };
-                }
-                Err(error) => {
-                    eprintln!("Não foi possível garantir uma única interface: {error}");
-                    return ExitCode::FAILURE;
-                }
-            };
+                        return match background_fallback(&error, &settings) {
+                            FallbackChoice::Retry | FallbackChoice::Quit => ExitCode::SUCCESS,
+                            FallbackChoice::Cancel => ExitCode::FAILURE,
+                        };
+                    }
+                    Err(error) => {
+                        eprintln!("Não foi possível garantir uma única interface: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                };
             let store = store_path();
             let settings = app_settings::default_settings_path();
+            // Antes de abrir a interface: se houver um perfil ativo que usa mods,
+            // reinicia elevado (UAC) para garantir que o agendamento de arranque
+            // consegue terminar wallpaper/mods/widgets/plugins.
+            if !paperpc_platform_windows::system::is_elevated() {
+                let profile_uses_mods = profiles::active_name(&settings)
+                    .and_then(|name| profiles::load(&settings, &name).ok())
+                    .is_some_and(|data| profiles::uses_mods(&data));
+                if profile_uses_mods {
+                    drop(instance_guard);
+                    match paperpc_platform_windows::system::relaunch_elevated() {
+                        Ok(()) => return ExitCode::SUCCESS,
+                        Err(error) => {
+                            eprintln!("Elevação para o perfil ativo falhou: {error}");
+                            instance_guard =
+                                match paperpc_platform_windows::single_instance::acquire_ui_instance(
+                                ) {
+                                    Ok(Some(instance)) => instance,
+                                    Ok(None) => return ExitCode::SUCCESS,
+                                    Err(error) => {
+                                        eprintln!("Não foi possível garantir uma única interface: {error}");
+                                        return ExitCode::FAILURE;
+                                    }
+                                };
+                        }
+                    }
+                }
+            }
             loop {
                 match ui::run(store.clone(), minimized, settings.clone()) {
                     Ok(()) => return ExitCode::SUCCESS,

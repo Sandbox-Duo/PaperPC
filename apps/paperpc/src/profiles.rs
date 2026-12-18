@@ -220,6 +220,25 @@ pub struct ProfileSummary {
     pub active: bool,
 }
 
+/// Nome do perfil ativo, se existir.
+pub fn active_name(settings_path: &Path) -> Option<String> {
+    load_index(settings_path).active
+}
+
+/// Remove o perfil ativo (desativa o perfil sem apagar ficheiros nem config).
+pub fn clear_active(settings_path: &Path) -> Result<(), String> {
+    let mut index = load_index(settings_path);
+    index.active = None;
+    save_index(settings_path, &index)
+}
+
+/// True se o perfil tem mods/tema nativo para aplicar (exige elevação).
+pub fn uses_mods(data: &ProfileData) -> bool {
+    data.mods
+        .as_ref()
+        .is_some_and(|mods| mods.active_builtin_theme.is_some() || mods.active_mod.is_some())
+}
+
 /// Lista os perfis existentes (por nome, ordenados), marcando o ativo.
 pub fn list(settings_path: &Path) -> Vec<ProfileSummary> {
     let root = profiles_root(settings_path);
@@ -582,6 +601,27 @@ mod tests {
                 active_mod: None,
             }),
         }
+    }
+
+    #[test]
+    fn active_profile_can_be_read_cleared_and_reports_mods() {
+        let settings = temp_settings_path("active-mods").join("settings.json");
+        let data = sample_data();
+        assert!(uses_mods(&data));
+        create(&settings, "tste", &data).unwrap();
+        assert_eq!(active_name(&settings), None);
+        set_active(&settings, "tste").unwrap();
+        assert_eq!(active_name(&settings).as_deref(), Some("tste"));
+        clear_active(&settings).unwrap();
+        assert_eq!(active_name(&settings), None);
+        let no_mods = ProfileData {
+            config: None,
+            settings: AppSettings::default(),
+            wallpaper_library: None,
+            mods: Some(ProfileMods::default()),
+        };
+        assert!(!uses_mods(&no_mods));
+        let _ = fs::remove_dir_all(settings.parent().unwrap());
     }
 
     #[test]

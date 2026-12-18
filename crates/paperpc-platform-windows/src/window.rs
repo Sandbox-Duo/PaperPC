@@ -11,10 +11,10 @@ use paperpc_renderer::frame_loop::RenderLoop;
 pub use paperpc_renderer::stats::FrameStats;
 use paperpc_renderer::surface::Surface;
 use windows_sys::core::PCWSTR;
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    EnumDisplayMonitors, GetDC, GetMonitorInfoW, MonitorFromWindow, ReleaseDC, HMONITOR,
-    MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    EnumDisplayMonitors, GetDC, GetMonitorInfoW, MapWindowPoints, MonitorFromWindow, ReleaseDC,
+    HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
@@ -23,16 +23,16 @@ use windows_sys::Win32::UI::HiDpi::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, FindWindowExW,
-    FindWindowW, GetAncestor, GetClassNameW, GetClientRect, GetForegroundWindow, GetWindowLongPtrW,
-    GetWindowLongW, GetWindowRect, IsIconic, PeekMessageW, PostMessageW, PostQuitMessage,
-    RegisterClassExW, SendMessageTimeoutW, SetParent, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    TranslateMessage, CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, GA_ROOT, GWLP_USERDATA,
-    GWL_EXSTYLE, HTTRANSPARENT, HWND_BOTTOM, PM_REMOVE, SC_MINIMIZE, SIZE_MINIMIZED, SMTO_NORMAL,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_SHOWNOACTIVATE,
-    WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_KEYFIRST, WM_KEYLAST, WM_MOUSEFIRST, WM_MOUSELAST,
-    WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_QUIT, WM_SETFOCUS, WM_SIZE, WM_SYSCOMMAND,
-    WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW,
-    WS_POPUP, WS_VISIBLE,
+    FindWindowW, GetAncestor, GetClassNameW, GetClientRect, GetForegroundWindow, GetParent,
+    GetWindowLongPtrW, GetWindowLongW, GetWindowRect, IsIconic, PeekMessageW, PostMessageW,
+    PostQuitMessage, RegisterClassExW, SendMessageTimeoutW, SetParent, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, TranslateMessage, CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW,
+    CW_USEDEFAULT, GA_ROOT, GWLP_USERDATA, GWL_EXSTYLE, HTTRANSPARENT, HWND_BOTTOM, PM_REMOVE,
+    SC_MINIMIZE, SIZE_MINIMIZED, SMTO_NORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SWP_SHOWWINDOW, SW_SHOWNOACTIVATE, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_KEYFIRST,
+    WM_KEYLAST, WM_MOUSEFIRST, WM_MOUSELAST, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_QUIT,
+    WM_SETFOCUS, WM_SIZE, WM_SYSCOMMAND, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
 };
 
 use crate::image::{Fit, StaticImage};
@@ -581,12 +581,13 @@ impl Window {
             .map_err(|_| "largura do monitor excede o limite do Windows".to_owned())?;
         let height = i32::try_from(height)
             .map_err(|_| "altura do monitor excede o limite do Windows".to_owned())?;
+        let (x, y) = Self::screen_to_parent(self.hwnd, rect.left, rect.top);
         let placed = unsafe {
             SetWindowPos(
                 self.hwnd,
                 std::ptr::null_mut(),
-                rect.left,
-                rect.top,
+                x,
+                y,
                 width,
                 height,
                 SWP_NOZORDER | SWP_NOACTIVATE,
@@ -599,6 +600,20 @@ impl Window {
             ));
         }
         Ok(())
+    }
+
+    /// Converte coordenadas de ecrã para coordenadas relativas ao parent
+    /// (quando o wallpaper é filho do WorkerW do desktop).
+    fn screen_to_parent(hwnd: HWND, x: i32, y: i32) -> (i32, i32) {
+        unsafe {
+            let parent = GetParent(hwnd);
+            if parent.is_null() {
+                return (x, y);
+            }
+            let mut point = POINT { x, y };
+            MapWindowPoints(std::ptr::null_mut(), parent, &mut point, 1);
+            (point.x, point.y)
+        }
     }
 
     /// Janela de wallpaper sem moldura que cobre um monitor.
@@ -673,15 +688,16 @@ impl Window {
                 }
             }
         }
+        let (x, y) = Self::screen_to_parent(hwnd, rect.left, rect.top);
         if unsafe {
             SetWindowPos(
                 hwnd,
                 HWND_BOTTOM,
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                x,
+                y,
+                width,
+                height,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
             )
         } == 0
         {

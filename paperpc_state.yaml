@@ -1,6 +1,6 @@
 project: PaperPC
 version: 0.1.0
-current_turn: 78
+current_turn: 79
 branch: liquid-glass-ui
 
 status:
@@ -44,6 +44,7 @@ status:
     - "Secção **Modificações** nas Definições com opt-in explícito: `modifications_acknowledged` + `modifications_enabled` (ambos false por omissão; ativar exige aceitar o aviso de risco; retirar o acknowledgement desliga a opção); desbloqueia o motor nativo de hooking/DLL injection da PaperPC."
     - "**config.lua por mod e editor integrado**: cada mod de hooks pode ter `config.lua` no mesmo diretório de `mod.lua`; o motor executa-o depois do script do mod com `settings`, `engine.log`, `engine.hook_function` e `engine.resolve_symbol`. A página Mods tem Editar Lua/Guardar com validação de sintaxe (`paperpc_mod_engine::check_lua_syntax`, mlua) e template gerado quando ainda não existe ficheiro."
     - "**Fallback em segundo plano reforçado**: segunda instância escreve pedidos em `%APPDATA%\PaperPC\control-requests` (`show`/`quit`) que a instância com a UI consome; se nem ativar a janela nem escrever o pedido funcionar, abre o diálogo Win32 nativo com Abrir interface / Terminar / Cancelar e checkboxes de componentes."
+    - "**Arranque com perfil ativo**: no início do comando UI, se houver perfil ativo com `mods` (tema nativo/mod importado), o `paperpc.exe` relança-se elevado via `ShellExecuteExW runas` (UAC) antes de abrir a interface; a interface agenda então as tarefas por ordem wallpaper → mods → widgets → plugins (`drive_startup_queue`, ~250 ms entre passos). A página Perfis ganhou o botão **Desativar** no perfil ativo (`profiles::clear_active`, para mods e wallpaper)."
     - "**Perfis aplicam mods e wallpaper**: `ProfileFile`/`ProfileData` guardam `ProfileMods { active_builtin_theme, active_mod }`; ao ativar um perfil a UI aplica o tema nativo da taskbar/mod importado (com UAC se necessário), para/reinicia o wallpaper configurado, volta a sincronizar o host embutido e recarrega o estado de mods — sem esperar por outra ação."
     - "**Notchtiva polling em segundo plano**: WebView2 passa a usar `--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows` (além de `CalculateNativeWinOcclusion` já desativado), para o `setInterval` da UI continuar a consultar `get_audio_state` quando a janela PaperPC a tapa/oculta."
     - "**Notchtiva áudio fallback sem COM**: quando `CoCreateInstance`/WASAPI falha (ex.: mudança de apartment provocada por outro subsistema), `get_audio_state` usa `waveOutGetNumDevs`/`waveOutGetVolume` para master volume/mudo e presença de dispositivos, e `set_master_volume` usa `waveOutSetVolume` como fallback; o comando Tauri continua a consultar fresco em `spawn_blocking`."
@@ -129,15 +130,14 @@ known_issues:
   - "`.ppc` sem password/AES e sem diálogo de gravação nativo; gofile API e RICE/terminal continuam adiados."
   - "A PaperPC não executa C++ arbitrário de mods Windhawk; traduz apenas o subconjunto suportado para Lua/YAML (metadados, definições e guardas booleanas simples). A página Mods e o motor nativo não foram validados manualmente com processos reais do sistema (Explorer/taskbar); o smoke de injeção foi validado com um fixture próprio."
 last_change:
-  summary: "Perfis guardam/aplicam mods ativos e reiniciam o wallpaper imediatamente; wallpaper adotado no WorkerW de fundo (nunca sobrepõe taskbar/widgets/plugins e mantém-se em Win+D); Notchtiva deixa de ter polling estrangulado pelo WebView2 quando a UI PaperPC o tapa (browser args anti-throttling + fallback waveOut sem COM)."
+  summary: "Arranque com perfil ativo que usa mods relança elevado (UAC) antes da UI e agenda wallpaper→mods→widgets→plugins; perfis têm botão Desativar; wallpaper no WorkerW converte coordenadas para o parent (corrige posição em multi-monitor/testes)."
   files:
-    - "apps/paperpc/src/profiles.rs"
-    - "apps/paperpc/src/ui.rs"
+    - "crates/paperpc-platform-windows/src/system.rs"
     - "crates/paperpc-platform-windows/src/window.rs"
-    - "crates/notchtiva-embedded/tauri.conf.json"
-    - "crates/notchtiva-embedded/src/lib.rs"
-    - "crates/notchtiva-embedded/src/platform/windows.rs"
+    - "apps/paperpc/src/profiles.rs"
+    - "apps/paperpc/src/main.rs"
+    - "apps/paperpc/src/ui.rs"
     - "paperpc_state.yaml"
-  tests: "`cargo fmt --all -- --check`; `cargo test --workspace` verde (paperpc 78, platform-windows 38, notchtiva 5, mod-engine 11, etc.)."
-  limitations: "O WorkerW de fundo depende do shell do Windows; se não for encontrado o wallpaper fica top-level em HWND_BOTTOM. O polling da UI depende dos flags WebView2 serem aplicados à janela principal; validação visual/manual necessária."
-  next_prompt: "Validar manualmente: ativar perfil 'tste' e ver a taskbar/wallpaper mudarem logo; Win+D e uso normal sem o wallpaper tapar taskbar/widgets; Notchtiva a atualizar áudio depois de abrir a interface PaperPC."
+  tests: "`cargo fmt --all -- --check`; `cargo test --workspace` verde (paperpc 79, platform-windows 38, mod-engine 11, notchtiva 5, etc.); Python 8/8."
+  limitations: "O pedido UAC no arranque e a ordem visual do agendamento precisam de confirmação manual; perfis antigos sem `mods` têm de ser recriados para guardar o tema/mod ativo."
+  next_prompt: "Validar: com perfil ativo que usa mods, abrir PaperPC -> pede administrador -> wallpaper aparece primeiro, depois tema da taskbar, widgets e plugins; testar botão Desativar no perfil."
