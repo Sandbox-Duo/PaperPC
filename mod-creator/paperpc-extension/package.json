@@ -1,0 +1,29 @@
+{
+  "name": "paperpc-mod-creator",
+  "displayName": "PaperPC Mod Creator",
+  "description": "Create PaperPC mods (.wh.cpp) with PaperPC_* and Wh_* compatibility",
+  "version": "1.0.0",
+  "publisher": "Sandbox-Duo",
+  "engines": {
+    "vscode": "^1.74.2"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onCommand:paperpc.createMod"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "paperpc.createMod",
+        "title": "PaperPC: Criar um mod"
+      }
+    ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Sandbox-Duo/PaperPC"
+  }
+}

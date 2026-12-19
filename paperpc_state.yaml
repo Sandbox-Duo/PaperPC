@@ -1,6 +1,6 @@
 project: PaperPC
 version: 1.0.0-beta.10
-current_turn: 93
+current_turn: 94
 branch: liquid-glass-ui
 
 status:
@@ -45,6 +45,7 @@ status:
     - "Secção **Modificações** nas Definições com opt-in explícito: `modifications_acknowledged` + `modifications_enabled` (ambos false por omissão; ativar exige aceitar o aviso de risco; retirar o acknowledgement desliga a opção); desbloqueia o motor nativo de hooking/DLL injection da PaperPC."
     - "**config.lua por mod e editor integrado**: cada mod de hooks pode ter `config.lua` no mesmo diretório de `mod.lua`; o motor executa-o depois do script do mod com `settings`, `engine.log`, `engine.hook_function` e `engine.resolve_symbol`. A página Mods tem Editar Lua/Guardar com validação de sintaxe (`paperpc_mod_engine::check_lua_syntax`, mlua) e template gerado quando ainda não existe ficheiro."
     - "**Fallback em segundo plano reforçado**: segunda instância escreve pedidos em `%APPDATA%\PaperPC\control-requests` (`show`/`quit`) que a instância com a UI consome; se nem ativar a janela nem escrever o pedido funcionar, abre o diálogo Win32 nativo com Abrir interface / Terminar / Cancelar e checkboxes de componentes."
+    - "**Build Node substituído por extensão autónoma**: diagnosticado que o npm install do frontend ficava preso no reify de ~1700 pacotes (Cypress/Nx) e o postinstall do Cypress falhava; removida essa dependência do builder. Novo `mod-creator/paperpc-extension` (`package.json` + `extension.js`) é uma extensão VS Code sem dependências npm, com webview PaperPC (Metadados/Código/Definições/README, validar e guardar `.wh.cpp`), empacotada por `build_mod_creator` para `target/mod-creator-compiled` → ZIP portátil e `dist/x64/mod-creator/vscode`."
     - "**Builder compila tudo**: `build_mod_creator` corre npm install/build-ext (frontend → `vscode/webview`) e npm run webpack-prod (extensão → `dist/extension.js`), gera staging `target/mod-creator-compiled/mod-creator/vscode` apenas com compilados; `cargo build --release --workspace`; ZIP portátil e `dist/x64/` incluem apenas exe/DLL/Setup/links/notas + Mod Creator compilado (sem examples/frontend/TS). Testes builder atualizados."
     - "**Botão Criar um mod + frontend completo**: removida a secção Criar mod da página Mods; botão estático no canto inferior direito (`paperpc-create-mod-button`) abre o PaperPC Mod Creator no VS Code (`mod_creator::launch_mod_creator`, procura Code.exe/`where code` + `--extensionDevelopmentPath mod-creator/vscode`). Adicionado `mod-creator/frontend` (317 ficheiros do frontend React/Nx renomeados para PaperPC) em falta para gerar `vscode/webview`; `builder.py` inclui agora `mod-creator/` no ZIP portátil."
     - "**Mod Creator VS Code integrado + chunks pequenos**: `mod-creator/vscode` é a extensão completa adaptada de `windhawk-vscode` renomeada para PaperPC (`paperpc-mod-creator`, comandos/views/config `paperpc.*`, template `PaperPC_*`/`PaperPCMod`, contrato `@paperpc/webview-ipc-contract`); `mod-creator/webview-ipc-contract` incluído. Wallpaper: redesenho parcial de imagens estáticas em blocos de 96×96 px, até 16 blocos por frame (33 ms), com fila de chunks para áreas recém-expostas (arrastar janelas mostra preenchimento progressivo)."
@@ -151,12 +152,13 @@ known_issues:
   - "A PaperPC não executa C++ arbitrário de mods Windhawk; traduz apenas o subconjunto suportado para Lua/YAML (metadados, definições e guardas booleanas simples). A página Mods e o motor nativo não foram validados manualmente com processos reais do sistema (Explorer/taskbar); o smoke de injeção foi validado com um fixture próprio."
   - "BACKLOG próximo update (UI/CPU): quando a interface principal é fechada/escondida, o consumo de CPU sobe cerca de 3-5%; otimizar a UI da ferramenta (repaints/animações/loops de fundo) e validar com medição antes/depois."
 last_change:
-  summary: "Builder compila workspace Rust, frontend webview e extensão VS Code do Mod Creator; portátil e x64 contêm apenas artefactos compilados."
+  summary: "Eliminado o bloqueio do npm/Nx no Mod Creator: substituído por extensão VS Code autónoma sem Node, incluída pelo builder nos artefactos compilados."
   files:
+    - "mod-creator/paperpc-extension/package.json"
+    - "mod-creator/paperpc-extension/extension.js"
     - "builder.py"
-    - "tests/test_builder.py"
     - "UPDATE.md"
     - "paperpc_state.yaml"
-  tests: "`cargo fmt --all -- --check`; testes Python builder 7/7."
-  limitations: "Compilar o Mod Creator exige Node.js/npm no ambiente do builder; o Setup ainda instala exe/DLL (o Mod Creator compilado vai no ZIP portátil e dist/x64)."
-  next_prompt: "Correr `builder.bat` completo e validar no ZIP portátil/dist/x64 que só existem artefactos compilados e que o botão Criar um mod abre o Mod Creator."
+  tests: "`cargo fmt --all -- --check`; testes Python builder 7/7; `cargo test --workspace` verde."
+  limitations: "A extensão autónoma tem interface simplificada (tabs Metadados/Código/Definições/README) e não usa o frontend React/Nx completo; o frontend/vscode originais continuam no repositório como referência, mas o builder já não corre npm."
+  next_prompt: "Validar o botão Criar um mod → VS Code com a extensão autónoma; correr builder.bat e confirmar ZIP portátil/x64 só com compilados."

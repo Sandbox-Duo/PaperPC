@@ -193,58 +193,28 @@ def ensure_npm_dependencies(directory: Path, required_bin: str) -> None:
 
 
 def build_mod_creator(version: str) -> Path:
-    """Compila o frontend (webview) e a extensão VS Code do Mod Creator e
-    devolve uma pasta de staging apenas com os artefactos compilados."""
+    """Empacota o PaperPC Mod Creator autónomo (sem npm/Node) — extensão VS Code
+    com interface webview própria e template PaperPC/Windhawk — e devolve a
+    pasta de staging apenas com os artefactos prontos a usar."""
     del version
-    if not MOD_CREATOR_FRONTEND.is_dir() or not MOD_CREATOR_EXTENSION.is_dir():
-        raise SystemExit("[builder] pasta mod-creator incompleta (frontend/vscode)")
-    # Contrato IPC: garantir dist/index.js
-    contract_dist = MOD_CREATOR_CONTRACT / "dist" / "index.js"
-    if not contract_dist.is_file():
-        ensure_npm_dependencies(MOD_CREATOR_CONTRACT, "tsc")
-        npm = npm_executable()
-        assert npm
-        run([npm, "run", "build"], cwd=MOD_CREATOR_CONTRACT)
-
-    ensure_npm_dependencies(MOD_CREATOR_FRONTEND, "cross-env")
-    npm = npm_executable()
-    assert npm
-    log("A compilar frontend do PaperPC Mod Creator (webview)...")
-    run([npm, "run", "build-ext"], cwd=MOD_CREATOR_FRONTEND)
-    frontend_out = MOD_CREATOR_FRONTEND / "dist" / "apps" / "paperpc-frontend"
-    if not (frontend_out / "index.html").is_file():
+    extension_source = MOD_CREATOR_DIR / "paperpc-extension"
+    package_json = extension_source / "package.json"
+    extension_js = extension_source / "extension.js"
+    if not package_json.is_file() or not extension_js.is_file():
         raise SystemExit(
-            f"[builder] build do frontend não gerou index.html em {frontend_out}"
+            "[builder] PaperPC Mod Creator autónomo em falta em mod-creator/paperpc-extension"
         )
-    webview = MOD_CREATOR_EXTENSION / "webview"
-    if webview.exists():
-        shutil.rmtree(webview)
-    shutil.copytree(frontend_out, webview)
-
-    ensure_npm_dependencies(MOD_CREATOR_EXTENSION, "webpack")
-    log("A compilar extensão VS Code do PaperPC Mod Creator...")
-    run([npm, "run", "webpack-prod"], cwd=MOD_CREATOR_EXTENSION)
-    extension_bundle = MOD_CREATOR_EXTENSION / "dist" / "extension.js"
-    if not extension_bundle.is_file():
-        raise SystemExit(
-            f"[builder] bundle da extensão em falta: {extension_bundle}"
-        )
-
     staging = MOD_CREATOR_COMPILED / "mod-creator" / "vscode"
     if MOD_CREATOR_COMPILED.exists():
         shutil.rmtree(MOD_CREATOR_COMPILED)
     staging.mkdir(parents=True, exist_ok=True)
-    for name in ["package.json", "package.nls.json"]:
-        source = MOD_CREATOR_EXTENSION / name
-        if source.is_file():
-            shutil.copy2(source, staging / name)
-    (staging / "dist").mkdir(parents=True, exist_ok=True)
-    shutil.copy2(extension_bundle, staging / "dist" / "extension.js")
-    for folder in ["assets", "files", "syntaxes", "webview"]:
-        source = MOD_CREATOR_EXTENSION / folder
-        if source.is_dir():
-            shutil.copytree(source, staging / folder)
-    log(f"PaperPC Mod Creator compilado: {staging.relative_to(ROOT)}")
+    shutil.copy2(package_json, staging / "package.json")
+    shutil.copy2(extension_js, staging / "extension.js")
+    template = MOD_CREATOR_DIR / "templates" / "paperpc-mod.cpp"
+    if template.is_file():
+        (staging / "files").mkdir(exist_ok=True)
+        shutil.copy2(template, staging / "files" / "mod_template.wh.cpp")
+    log(f"PaperPC Mod Creator pronto: {staging.relative_to(ROOT)}")
     return MOD_CREATOR_COMPILED
 
 

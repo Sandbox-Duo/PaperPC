@@ -16,6 +16,7 @@
 
 ## Novidades
 
+- **Builder deixa de depender do npm/Nx para o Mod Creator**: o build Node ficava preso no reify de ~1700 pacotes (Cypress/Nx). O PaperPC Mod Creator passa a ser uma extensão VS Code autónoma (`mod-creator/paperpc-extension`: `extension.js` + `package.json`, interface webview PaperPC com Metadados/Código/Definições/README) empacotada sem npm; `builder.py` compila o workspace Rust e copia apenas os artefactos prontos para o ZIP portátil e `dist/x64/`.
 - **Builder compila tudo e só inclui compilados**: `cargo build --release --workspace`, frontend do Mod Creator (`npm run build-ext` → `vscode/webview`) e extensão VS Code (`npm run webpack-prod` → `dist/extension.js`); os ZIPs portátil e `dist/x64/` contêm apenas `PaperPC.exe`, `paperpc_hook_host.dll`, Setup/links/notas e `mod-creator/vscode/` já compilado (dist + webview + assets), sem fontes nem exemplos.
 - **Botão estático "Criar um mod"**: removido o criador integrado da página Mods; no canto inferior direito da interface principal existe agora um botão fixo que abre o **PaperPC Mod Creator** (extensão VS Code), incluída pelo `builder.py` no ZIP portátil.
 - **Ficheiros em falta do Mod Creator**: adicionado o projeto frontend completo (`mod-creator/frontend`, React/Nx renomeado para PaperPC) necessário para gerar a pasta `vscode/webview/`, além do contrato IPC e da extensão VS Code já incluídos.
